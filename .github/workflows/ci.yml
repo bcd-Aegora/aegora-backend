@@ -1,0 +1,42 @@
+name: backend-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect package manifest
+        id: pkg
+        run: |
+          if [[ -f package.json && -f package-lock.json ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Scaffold only — package.json/lockfile not present; skipping npm checks."
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.pkg.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: steps.pkg.outputs.ready == 'true'
+      - run: npm run format:check --if-present
+        if: steps.pkg.outputs.ready == 'true'
+      - run: npm run lint
+        if: steps.pkg.outputs.ready == 'true'
+      - run: npm run typecheck --if-present
+        if: steps.pkg.outputs.ready == 'true'
+      - run: npm test -- --runInBand
+        if: steps.pkg.outputs.ready == 'true'
+      - run: npm run build
+        if: steps.pkg.outputs.ready == 'true'

@@ -1,0 +1,5 @@
+# Copy to `.github/CODEOWNERS` only once these real GitHub teams exist and have read access.
+* @bcd-Aegora/backend-reviewers
+/src/modules/policies/ @bcd-Aegora/backend-reviewers
+/src/modules/payments/ @bcd-Aegora/payment-reviewers
+/src/modules/preflight/ @bcd-Aegora/backend-reviewers

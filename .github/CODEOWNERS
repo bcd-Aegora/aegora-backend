@@ -1,0 +1,6 @@
+# Replace placeholders with real GitHub users/teams.
+* @bcd-Aegora/backend-reviewers
+/docs/adr/ @bcd-Aegora/architecture-reviewers
+/src/modules/policies/ @bcd-Aegora/backend-reviewers
+/src/modules/preflight/ @bcd-Aegora/backend-reviewers
+/src/modules/payments/ @bcd-Aegora/payment-reviewers
