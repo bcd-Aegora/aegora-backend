@@ -33,6 +33,8 @@ export type PersistPreflightInput = {
   decision: Decision;
   reasonCodes: ReasonCode[];
   evaluatedAt: Date;
+  /** When decision is REVIEW, create a pending approval that expires at this time. */
+  approvalExpiresAt: Date | null;
 };
 
 export type PreflightDecisionRepository = {

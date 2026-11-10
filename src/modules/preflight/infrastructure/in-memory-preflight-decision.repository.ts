@@ -1,5 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import {
+  APPROVAL_REPOSITORY,
+  type ApprovalRepository,
+} from '../../approvals/ports/approval.repository';
+import { Decisions } from '../../policies/domain/decision';
 import type { PreflightResult } from '../domain/preflight-result';
 import type {
   PersistPreflightInput,
@@ -10,6 +15,12 @@ import type {
 @Injectable()
 export class InMemoryPreflightDecisionRepository implements PreflightDecisionRepository {
   private readonly byKey = new Map<string, StoredPreflight>();
+
+  constructor(
+    @Optional()
+    @Inject(APPROVAL_REPOSITORY)
+    private readonly approvals?: ApprovalRepository,
+  ) {}
 
   clear(): void {
     this.byKey.clear();
@@ -26,6 +37,33 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
     const requestId = randomUUID();
     const decisionId = randomUUID();
+    let approvalId: string | null = null;
+
+    if (
+      input.decision === Decisions.REVIEW &&
+      input.approvalExpiresAt &&
+      this.approvals
+    ) {
+      const approval = await this.approvals.create({
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        paymentRequestId: requestId,
+        policyDecisionId: decisionId,
+        amountBaseUnits: input.amountBaseUnits,
+        asset: input.asset,
+        network: input.network,
+        providerId: input.providerId,
+        category: input.category,
+        reasonCodes: input.reasonCodes,
+        policyVersion: input.policyVersion,
+        policyHash: input.policyHash,
+        expiresAt: input.approvalExpiresAt,
+      });
+      approvalId = approval.id;
+    } else if (input.decision === Decisions.REVIEW && input.approvalExpiresAt) {
+      approvalId = randomUUID();
+    }
+
     const result: PreflightResult = {
       requestId,
       decisionId,
@@ -34,7 +72,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       policyId: input.policyId,
       policyVersion: input.policyVersion,
       policyHash: input.policyHash,
-      approvalId: null,
+      approvalId,
       evaluatedAt: input.evaluatedAt.toISOString(),
       correlationId: input.correlationId,
     };

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
+import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
 import { PoliciesService } from '../policies/policies.service';
 import { requestFingerprint } from './domain/request-fingerprint';
@@ -12,6 +13,9 @@ import {
 } from './ports/preflight-decision.repository';
 import { RISK_PORT, type RiskPort } from './ports/risk.port';
 import { TRUST_PORT, type TrustPort } from './ports/trust.port';
+
+/** Default human-review window for REVIEW decisions. */
+export const DEFAULT_APPROVAL_TTL_MS = 60 * 60 * 1000;
 
 export type RunPreflightCommand = {
   workspaceId: string;
@@ -104,6 +108,12 @@ export class PreflightService {
       now,
     });
 
+    const evaluatedAt = new Date(evaluation.evaluatedAt);
+    const approvalExpiresAt =
+      evaluation.decision === Decisions.REVIEW
+        ? new Date(evaluatedAt.getTime() + DEFAULT_APPROVAL_TTL_MS)
+        : null;
+
     return this.decisions.persist({
       workspaceId: command.workspaceId,
       agentId: agent.id,
@@ -121,7 +131,8 @@ export class PreflightService {
       policyHash: evaluation.policyHash,
       decision: evaluation.decision,
       reasonCodes: evaluation.reasonCodes,
-      evaluatedAt: new Date(evaluation.evaluatedAt),
+      evaluatedAt,
+      approvalExpiresAt,
     });
   }
 }

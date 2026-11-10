@@ -115,7 +115,7 @@ describe('PreflightService', () => {
     expect(result.approvalId).toBeNull();
   });
 
-  it('returns REVIEW above approval threshold', async () => {
+  it('returns REVIEW above approval threshold with an approvalId', async () => {
     const result = await service.run({
       workspaceId,
       userSubject,
@@ -130,6 +130,7 @@ describe('PreflightService', () => {
     });
     expect(result.decision).toBe(Decisions.REVIEW);
     expect(result.reasonCodes).toEqual([ReasonCodes.APPROVAL_REQUIRED]);
+    expect(result.approvalId).toEqual(expect.any(String));
   });
 
   it('returns the same decision id for identical idempotent retries', async () => {

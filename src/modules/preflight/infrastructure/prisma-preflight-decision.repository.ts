@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import type { Decision } from '../../policies/domain/decision';
+import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
 import type { PreflightResult } from '../domain/preflight-result';
 import type {
@@ -26,7 +26,7 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
           idempotencyKey,
         },
       },
-      include: { decision: true },
+      include: { decision: true, approval: true },
     });
     if (!row?.decision) {
       return null;
@@ -46,7 +46,7 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
         policyId: row.decision.policyId,
         policyVersion: row.decision.policyVersion,
         policyHash: row.decision.policyHash,
-        approvalId: null,
+        approvalId: row.approval?.id ?? null,
         evaluatedAt: row.decision.evaluatedAt.toISOString(),
         correlationId: row.correlationId,
       },
@@ -54,50 +54,82 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
   }
 
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
-    const created = await this.prisma.paymentRequest.create({
-      data: {
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        idempotencyKey: input.idempotencyKey,
-        amountBaseUnits: input.amountBaseUnits,
-        asset: input.asset,
-        network: input.network,
-        providerId: input.providerId,
-        category: input.category,
-        requestFingerprint: input.requestFingerprint,
-        createdBySubject: input.createdBySubject,
-        correlationId: input.correlationId,
-        decision: {
-          create: {
-            workspaceId: input.workspaceId,
-            agentId: input.agentId,
-            policyId: input.policyId,
-            policyVersion: input.policyVersion,
-            policyHash: input.policyHash,
-            decision: input.decision,
-            reasonCodes: input.reasonCodes,
-            evaluatedAt: input.evaluatedAt,
+    const created = await this.prisma.$transaction(async (tx) => {
+      const paymentRequest = await tx.paymentRequest.create({
+        data: {
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          idempotencyKey: input.idempotencyKey,
+          amountBaseUnits: input.amountBaseUnits,
+          asset: input.asset,
+          network: input.network,
+          providerId: input.providerId,
+          category: input.category,
+          requestFingerprint: input.requestFingerprint,
+          createdBySubject: input.createdBySubject,
+          correlationId: input.correlationId,
+          decision: {
+            create: {
+              workspaceId: input.workspaceId,
+              agentId: input.agentId,
+              policyId: input.policyId,
+              policyVersion: input.policyVersion,
+              policyHash: input.policyHash,
+              decision: input.decision,
+              reasonCodes: input.reasonCodes,
+              evaluatedAt: input.evaluatedAt,
+            },
           },
         },
-      },
-      include: { decision: true },
+        include: { decision: true },
+      });
+
+      if (!paymentRequest.decision) {
+        throw new Error(
+          'Policy decision was not persisted with payment request',
+        );
+      }
+
+      let approvalId: string | null = null;
+      if (
+        input.decision === Decisions.REVIEW &&
+        input.approvalExpiresAt !== null
+      ) {
+        const approval = await tx.approvalRequest.create({
+          data: {
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            paymentRequestId: paymentRequest.id,
+            policyDecisionId: paymentRequest.decision.id,
+            amountBaseUnits: input.amountBaseUnits,
+            asset: input.asset,
+            network: input.network,
+            providerId: input.providerId,
+            category: input.category,
+            reasonCodes: input.reasonCodes,
+            policyVersion: input.policyVersion,
+            policyHash: input.policyHash,
+            expiresAt: input.approvalExpiresAt,
+          },
+        });
+        approvalId = approval.id;
+      }
+
+      return { paymentRequest, approvalId };
     });
 
-    if (!created.decision) {
-      throw new Error('Policy decision was not persisted with payment request');
-    }
-
+    const decision = created.paymentRequest.decision!;
     return {
-      requestId: created.id,
-      decisionId: created.decision.id,
-      decision: created.decision.decision as Decision,
-      reasonCodes: created.decision.reasonCodes as ReasonCode[],
-      policyId: created.decision.policyId,
-      policyVersion: created.decision.policyVersion,
-      policyHash: created.decision.policyHash,
-      approvalId: null,
-      evaluatedAt: created.decision.evaluatedAt.toISOString(),
-      correlationId: created.correlationId,
+      requestId: created.paymentRequest.id,
+      decisionId: decision.id,
+      decision: decision.decision as Decision,
+      reasonCodes: decision.reasonCodes as ReasonCode[],
+      policyId: decision.policyId,
+      policyVersion: decision.policyVersion,
+      policyHash: decision.policyHash,
+      approvalId: created.approvalId,
+      evaluatedAt: decision.evaluatedAt.toISOString(),
+      correlationId: created.paymentRequest.correlationId,
     };
   }
 }

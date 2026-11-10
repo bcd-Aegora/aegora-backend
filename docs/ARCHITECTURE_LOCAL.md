@@ -12,9 +12,9 @@ src/
 │   ├── agents/           # Role A — lifecycle APIs (implemented)
 │   ├── policies/         # Role A — immutable versions + hash (implemented)
 │   ├── preflight/        # Role A — evaluate + persist decision (implemented)
+│   ├── approvals/        # Role A — human REVIEW decisions (implemented)
 │   ├── risk/             # shared integration
 │   ├── trust/
-│   ├── approvals/
 │   ├── providers/
 │   ├── payments/
 │   ├── transactions/

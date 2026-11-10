@@ -35,6 +35,13 @@ enum Decision {
   BLOCK
 }
 
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -98,20 +105,21 @@ model Policy {
 }
 
 model PaymentRequest {
-  id                 String          @id @default(cuid())
-  workspaceId        String          @map("workspace_id")
-  agentId            String          @map("agent_id")
-  idempotencyKey     String          @map("idempotency_key")
-  amountBaseUnits    String          @map("amount_base_units")
+  id                 String           @id @default(cuid())
+  workspaceId        String           @map("workspace_id")
+  agentId            String           @map("agent_id")
+  idempotencyKey     String           @map("idempotency_key")
+  amountBaseUnits    String           @map("amount_base_units")
   asset              String
   network            String
-  providerId         String          @map("provider_id")
+  providerId         String           @map("provider_id")
   category           String?
-  requestFingerprint String          @map("request_fingerprint")
-  createdBySubject   String          @map("created_by_subject")
-  correlationId      String?         @map("correlation_id")
-  createdAt          DateTime        @default(now()) @map("created_at")
+  requestFingerprint String           @map("request_fingerprint")
+  createdBySubject   String           @map("created_by_subject")
+  correlationId      String?          @map("correlation_id")
+  createdAt          DateTime         @default(now()) @map("created_at")
   decision           PolicyDecision?
+  approval           ApprovalRequest?
 
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId])
@@ -119,20 +127,48 @@ model PaymentRequest {
 }
 
 model PolicyDecision {
-  id               String         @id @default(cuid())
-  paymentRequestId String         @unique @map("payment_request_id")
-  workspaceId      String         @map("workspace_id")
-  agentId          String         @map("agent_id")
-  policyId         String         @map("policy_id")
-  policyVersion    Int            @map("policy_version")
-  policyHash       String         @map("policy_hash")
+  id               String           @id @default(cuid())
+  paymentRequestId String           @unique @map("payment_request_id")
+  workspaceId      String           @map("workspace_id")
+  agentId          String           @map("agent_id")
+  policyId         String           @map("policy_id")
+  policyVersion    Int              @map("policy_version")
+  policyHash       String           @map("policy_hash")
   decision         Decision
-  reasonCodes      String[]       @map("reason_codes")
-  evaluatedAt      DateTime       @map("evaluated_at")
-  createdAt        DateTime       @default(now()) @map("created_at")
-  paymentRequest   PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  reasonCodes      String[]         @map("reason_codes")
+  evaluatedAt      DateTime         @map("evaluated_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  paymentRequest   PaymentRequest   @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  approval         ApprovalRequest?
 
   @@index([workspaceId, agentId])
   @@index([policyId, policyVersion])
   @@map("policy_decisions")
+}
+
+model ApprovalRequest {
+  id                 String         @id @default(cuid())
+  workspaceId        String         @map("workspace_id")
+  agentId            String         @map("agent_id")
+  paymentRequestId   String         @unique @map("payment_request_id")
+  policyDecisionId   String         @unique @map("policy_decision_id")
+  amountBaseUnits    String         @map("amount_base_units")
+  asset              String
+  network            String
+  providerId         String         @map("provider_id")
+  category           String?
+  reasonCodes        String[]       @map("reason_codes")
+  policyVersion      Int            @map("policy_version")
+  policyHash         String         @map("policy_hash")
+  status             ApprovalStatus @default(PENDING)
+  expiresAt          DateTime       @map("expires_at")
+  decidedBySubject   String?        @map("decided_by_subject")
+  decidedAt          DateTime?      @map("decided_at")
+  decisionNote       String?        @map("decision_note")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  paymentRequest     PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  policyDecision     PolicyDecision @relation(fields: [policyDecisionId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@map("approval_requests")
 }
