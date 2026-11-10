@@ -1,0 +1,141 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
+import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import type { AgentRecord, UpdateAgentInput } from './domain/agent';
+import {
+  AgentStatuses,
+  canTransitionAgentStatus,
+  type AgentStatus,
+} from './domain/agent-status';
+import {
+  AGENT_REPOSITORY,
+  type AgentRepository,
+} from './ports/agent.repository';
+
+export type CreateAgentCommand = {
+  workspaceId: string;
+  userSubject: string;
+  name: string;
+  walletLabel?: string;
+  network?: string;
+};
+
+export type WorkspaceScopedCommand = {
+  workspaceId: string;
+  userSubject: string;
+  agentId: string;
+};
+
+@Injectable()
+export class AgentsService {
+  constructor(
+    @Inject(AGENT_REPOSITORY) private readonly agents: AgentRepository,
+    @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+  ) {}
+
+  async create(command: CreateAgentCommand): Promise<AgentRecord> {
+    await this.workspaceAccess.assertMember(
+      command.userSubject,
+      command.workspaceId,
+    );
+
+    return this.agents.create({
+      workspaceId: command.workspaceId,
+      name: command.name,
+      walletLabel: command.walletLabel,
+      network: command.network,
+    });
+  }
+
+  async list(workspaceId: string, userSubject: string): Promise<AgentRecord[]> {
+    await this.workspaceAccess.assertMember(userSubject, workspaceId);
+    return this.agents.listByWorkspace(workspaceId);
+  }
+
+  async get(command: WorkspaceScopedCommand): Promise<AgentRecord> {
+    return this.requireWorkspaceAgent(command);
+  }
+
+  async update(
+    command: WorkspaceScopedCommand & UpdateAgentInput,
+  ): Promise<AgentRecord> {
+    const existing = await this.requireWorkspaceAgent(command);
+    if (existing.status === AgentStatuses.REVOKED) {
+      throw new AppError(
+        ErrorCodes.AGENT_INVALID_TRANSITION,
+        'Revoked agents cannot be updated',
+        409,
+      );
+    }
+
+    const updated = await this.agents.updateDetails(command.agentId, {
+      name: command.name,
+      walletLabel: command.walletLabel,
+      network: command.network,
+    });
+    if (!updated) {
+      throw new AppError(ErrorCodes.AGENT_NOT_FOUND, 'Agent not found', 404);
+    }
+    return updated;
+  }
+
+  async pause(command: WorkspaceScopedCommand): Promise<AgentRecord> {
+    return this.transition(command, AgentStatuses.PAUSED, {
+      pausedAt: new Date(),
+    });
+  }
+
+  async resume(command: WorkspaceScopedCommand): Promise<AgentRecord> {
+    return this.transition(command, AgentStatuses.ACTIVE, {
+      pausedAt: null,
+    });
+  }
+
+  async revoke(command: WorkspaceScopedCommand): Promise<AgentRecord> {
+    return this.transition(command, AgentStatuses.REVOKED, {
+      revokedAt: new Date(),
+    });
+  }
+
+  private async transition(
+    command: WorkspaceScopedCommand,
+    nextStatus: AgentStatus,
+    timestamps: { pausedAt?: Date | null; revokedAt?: Date | null },
+  ): Promise<AgentRecord> {
+    const existing = await this.requireWorkspaceAgent(command);
+    if (!canTransitionAgentStatus(existing.status, nextStatus)) {
+      throw new AppError(
+        ErrorCodes.AGENT_INVALID_TRANSITION,
+        `Cannot transition agent from ${existing.status} to ${nextStatus}`,
+        409,
+      );
+    }
+
+    const updated = await this.agents.updateStatus(
+      command.agentId,
+      nextStatus,
+      timestamps,
+    );
+    if (!updated) {
+      throw new AppError(ErrorCodes.AGENT_NOT_FOUND, 'Agent not found', 404);
+    }
+    return updated;
+  }
+
+  private async requireWorkspaceAgent(
+    command: WorkspaceScopedCommand,
+  ): Promise<AgentRecord> {
+    await this.workspaceAccess.assertMember(
+      command.userSubject,
+      command.workspaceId,
+    );
+
+    const agent = await this.agents.findById(command.agentId);
+    if (!agent || agent.workspaceId !== command.workspaceId) {
+      throw new AppError(ErrorCodes.AGENT_NOT_FOUND, 'Agent not found', 404);
+    }
+    return agent;
+  }
+}

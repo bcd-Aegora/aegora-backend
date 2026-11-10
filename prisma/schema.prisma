@@ -1,0 +1,65 @@
+// Domain tables land with feature migrations.
+// Canonical guidance: aegora-docs/architecture/DATA_MODEL.md
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  REVIEWER
+}
+
+enum AgentStatus {
+  ACTIVE
+  PAUSED
+  REVOKED
+}
+
+model Workspace {
+  id          String                @id @default(cuid())
+  name        String
+  createdAt   DateTime              @default(now()) @map("created_at")
+  memberships WorkspaceMembership[]
+  agents      Agent[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMembership {
+  id          String        @id @default(cuid())
+  workspaceId String        @map("workspace_id")
+  userSubject String        @map("user_subject")
+  role        WorkspaceRole
+  createdAt   DateTime      @default(now()) @map("created_at")
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userSubject])
+  @@index([userSubject])
+  @@map("workspace_memberships")
+}
+
+model Agent {
+  id          String      @id @default(cuid())
+  workspaceId String      @map("workspace_id")
+  name        String
+  status      AgentStatus @default(ACTIVE)
+  walletLabel String?     @map("wallet_label")
+  network     String?
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  pausedAt    DateTime?   @map("paused_at")
+  revokedAt   DateTime?   @map("revoked_at")
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@map("agents")
+}
