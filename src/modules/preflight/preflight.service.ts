@@ -1,0 +1,127 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import { AgentsService } from '../agents/agents.service';
+import { evaluatePolicy } from '../policies/domain/evaluate-policy';
+import { PoliciesService } from '../policies/policies.service';
+import { requestFingerprint } from './domain/request-fingerprint';
+import type { PreflightResult } from './domain/preflight-result';
+import {
+  PREFLIGHT_DECISION_REPOSITORY,
+  type PreflightDecisionRepository,
+} from './ports/preflight-decision.repository';
+import { RISK_PORT, type RiskPort } from './ports/risk.port';
+import { TRUST_PORT, type TrustPort } from './ports/trust.port';
+
+export type RunPreflightCommand = {
+  workspaceId: string;
+  userSubject: string;
+  agentId: string;
+  idempotencyKey: string;
+  amountBaseUnits: string;
+  asset: string;
+  network: string;
+  providerId: string;
+  category?: string | null;
+  correlationId?: string | null;
+  now?: Date;
+};
+
+@Injectable()
+export class PreflightService {
+  constructor(
+    private readonly agentsService: AgentsService,
+    private readonly policiesService: PoliciesService,
+    @Inject(PREFLIGHT_DECISION_REPOSITORY)
+    private readonly decisions: PreflightDecisionRepository,
+    @Inject(TRUST_PORT) private readonly trust: TrustPort,
+    @Inject(RISK_PORT) private readonly risk: RiskPort,
+  ) {}
+
+  async run(command: RunPreflightCommand): Promise<PreflightResult> {
+    const agent = await this.agentsService.get({
+      workspaceId: command.workspaceId,
+      userSubject: command.userSubject,
+      agentId: command.agentId,
+    });
+
+    const category = command.category?.trim() ? command.category.trim() : null;
+    const fingerprint = requestFingerprint({
+      agentId: agent.id,
+      amountBaseUnits: command.amountBaseUnits,
+      asset: command.asset,
+      network: command.network,
+      providerId: command.providerId,
+      category,
+    });
+
+    const existing = await this.decisions.findByIdempotencyKey(
+      command.workspaceId,
+      agent.id,
+      command.idempotencyKey,
+    );
+    if (existing) {
+      if (existing.requestFingerprint !== fingerprint) {
+        throw new AppError(
+          ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+          'Idempotency key was reused with a different payment request',
+          409,
+        );
+      }
+      return existing.result;
+    }
+
+    const policy = await this.policiesService.requireActiveForAgent(
+      command.workspaceId,
+      command.userSubject,
+      agent.id,
+    );
+
+    const [trust, risk] = await Promise.all([
+      this.trust.getProviderTrust(command.providerId),
+      this.risk.getRiskSnapshot({
+        workspaceId: command.workspaceId,
+        agentId: agent.id,
+        requestFingerprint: fingerprint,
+      }),
+    ]);
+
+    const now = command.now ?? new Date();
+    const evaluation = evaluatePolicy({
+      agentStatus: agent.status,
+      policyVersion: policy.version,
+      policyHash: policy.policyHash,
+      rules: policy.rules,
+      request: {
+        amountBaseUnits: command.amountBaseUnits,
+        asset: command.asset,
+        network: command.network,
+        providerId: command.providerId,
+        category,
+      },
+      trust,
+      risk,
+      now,
+    });
+
+    return this.decisions.persist({
+      workspaceId: command.workspaceId,
+      agentId: agent.id,
+      idempotencyKey: command.idempotencyKey,
+      amountBaseUnits: command.amountBaseUnits,
+      asset: command.asset.trim(),
+      network: command.network.trim(),
+      providerId: command.providerId.trim(),
+      category,
+      requestFingerprint: fingerprint,
+      createdBySubject: command.userSubject,
+      correlationId: command.correlationId ?? null,
+      policyId: policy.id,
+      policyVersion: evaluation.policyVersion,
+      policyHash: evaluation.policyHash,
+      decision: evaluation.decision,
+      reasonCodes: evaluation.reasonCodes,
+      evaluatedAt: new Date(evaluation.evaluatedAt),
+    });
+  }
+}

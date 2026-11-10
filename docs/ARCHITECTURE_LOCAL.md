@@ -11,7 +11,7 @@ src/
 │   ├── identity/         # OIDC auth + workspace membership port
 │   ├── agents/           # Role A — lifecycle APIs (implemented)
 │   ├── policies/         # Role A — immutable versions + hash (implemented)
-│   ├── preflight/        # Role A — next
+│   ├── preflight/        # Role A — evaluate + persist decision (implemented)
 │   ├── risk/             # shared integration
 │   ├── trust/
 │   ├── approvals/

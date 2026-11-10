@@ -1,0 +1,37 @@
+import { Module } from '@nestjs/common';
+import { DatabaseModule } from '../../infrastructure/database/database.module';
+import { AgentsModule } from '../agents/agents.module';
+import { PoliciesModule } from '../policies/policies.module';
+import { PrismaPreflightDecisionRepository } from './infrastructure/prisma-preflight-decision.repository';
+import { StubRiskAdapter } from './infrastructure/stub-risk.adapter';
+import { StubTrustAdapter } from './infrastructure/stub-trust.adapter';
+import { PreflightController } from './preflight.controller';
+import { PreflightService } from './preflight.service';
+import { PREFLIGHT_DECISION_REPOSITORY } from './ports/preflight-decision.repository';
+import { RISK_PORT } from './ports/risk.port';
+import { TRUST_PORT } from './ports/trust.port';
+
+@Module({
+  imports: [DatabaseModule, AgentsModule, PoliciesModule],
+  controllers: [PreflightController],
+  providers: [
+    PreflightService,
+    PrismaPreflightDecisionRepository,
+    StubTrustAdapter,
+    StubRiskAdapter,
+    {
+      provide: PREFLIGHT_DECISION_REPOSITORY,
+      useExisting: PrismaPreflightDecisionRepository,
+    },
+    {
+      provide: TRUST_PORT,
+      useExisting: StubTrustAdapter,
+    },
+    {
+      provide: RISK_PORT,
+      useExisting: StubRiskAdapter,
+    },
+  ],
+  exports: [PreflightService],
+})
+export class PreflightModule {}

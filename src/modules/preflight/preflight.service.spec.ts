@@ -1,0 +1,240 @@
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import { AgentsService } from '../agents/agents.service';
+import { InMemoryAgentRepository } from '../agents/infrastructure/in-memory-agent.repository';
+import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
+import { Decisions } from '../policies/domain/decision';
+import type { ProviderTrustSnapshot } from '../policies/domain/evaluate-policy';
+import type { RiskSnapshot } from '../policies/domain/evaluate-policy';
+import { ReasonCodes } from '../policies/domain/reason-codes';
+import { InMemoryPolicyRepository } from '../policies/infrastructure/in-memory-policy.repository';
+import { PoliciesService } from '../policies/policies.service';
+import { InMemoryPreflightDecisionRepository } from './infrastructure/in-memory-preflight-decision.repository';
+import type { RiskLookup, RiskPort } from './ports/risk.port';
+import type { TrustPort } from './ports/trust.port';
+import { PreflightService } from './preflight.service';
+
+class ControllableTrust implements TrustPort {
+  verified = true;
+  async getProviderTrust(): Promise<ProviderTrustSnapshot> {
+    return { verified: this.verified };
+  }
+}
+
+class ControllableRisk implements RiskPort {
+  snapshot: RiskSnapshot = {
+    isDuplicate: false,
+    spentTodayBaseUnits: '0',
+    spentMonthBaseUnits: '0',
+    requestsInLastHour: 0,
+  };
+  async getRiskSnapshot(_lookup: RiskLookup): Promise<RiskSnapshot> {
+    return this.snapshot;
+  }
+}
+
+const policyRules = {
+  dailyBudgetBaseUnits: '1000000',
+  monthlyBudgetBaseUnits: null as string | null,
+  perTransactionMaxBaseUnits: '250000',
+  approvalThresholdBaseUnits: '100000',
+  allowedAssets: ['USDC'],
+  allowedNetworks: ['eip155:84532'],
+  providerAllowlist: [] as string[],
+  providerDenylist: [] as string[],
+  allowedCategories: ['data'],
+  velocityLimitPerHour: 20 as number | null,
+  activeFrom: null as string | null,
+  expiresAt: null as string | null,
+};
+
+describe('PreflightService', () => {
+  const workspaceId = 'ws_1';
+  const userSubject = 'user-1';
+  const now = new Date('2026-11-10T12:00:00.000Z');
+
+  let agents: InMemoryAgentRepository;
+  let policies: InMemoryPolicyRepository;
+  let decisions: InMemoryPreflightDecisionRepository;
+  let trust: ControllableTrust;
+  let risk: ControllableRisk;
+  let service: PreflightService;
+  let agentId: string;
+
+  beforeEach(async () => {
+    agents = new InMemoryAgentRepository();
+    policies = new InMemoryPolicyRepository();
+    decisions = new InMemoryPreflightDecisionRepository();
+    trust = new ControllableTrust();
+    risk = new ControllableRisk();
+    const workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({ workspaceId, userSubject });
+    const agentsService = new AgentsService(agents, workspaceAccess);
+    const policiesService = new PoliciesService(policies, agentsService);
+    service = new PreflightService(
+      agentsService,
+      policiesService,
+      decisions,
+      trust,
+      risk,
+    );
+
+    const agent = await agentsService.create({
+      workspaceId,
+      userSubject,
+      name: 'ResearchBot',
+    });
+    agentId = agent.id;
+    await policiesService.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: policyRules,
+    });
+  });
+
+  it('returns ALLOW and persists policy version evidence', async () => {
+    const result = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-allow-001',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      correlationId: 'cor_1',
+      now,
+    });
+
+    expect(result.decision).toBe(Decisions.ALLOW);
+    expect(result.reasonCodes).toEqual([ReasonCodes.ALLOW_WITHIN_POLICY]);
+    expect(result.policyVersion).toBe(1);
+    expect(result.correlationId).toBe('cor_1');
+    expect(result.approvalId).toBeNull();
+  });
+
+  it('returns REVIEW above approval threshold', async () => {
+    const result = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-review-001',
+      amountBaseUnits: '150000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+    expect(result.decision).toBe(Decisions.REVIEW);
+    expect(result.reasonCodes).toEqual([ReasonCodes.APPROVAL_REQUIRED]);
+  });
+
+  it('returns the same decision id for identical idempotent retries', async () => {
+    const first = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-retry-001',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+    const second = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-retry-001',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+    expect(second).toEqual(first);
+  });
+
+  it('rejects idempotency key reuse with a different body', async () => {
+    await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-conflict-001',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+
+    await expect(
+      service.run({
+        workspaceId,
+        userSubject,
+        agentId,
+        idempotencyKey: 'idem-conflict-001',
+        amountBaseUnits: '60000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+    } satisfies Partial<AppError>);
+  });
+
+  it('blocks when trust says provider is unverified', async () => {
+    trust.verified = false;
+    const result = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-block-001',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+    expect(result.decision).toBe(Decisions.BLOCK);
+    expect(result.reasonCodes).toContain(ReasonCodes.PROVIDER_NOT_VERIFIED);
+  });
+
+  it('fails closed when the agent has no active policy', async () => {
+    const workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({ workspaceId, userSubject });
+    const agentsService = new AgentsService(agents, workspaceAccess);
+    const orphan = await agentsService.create({
+      workspaceId,
+      userSubject,
+      name: 'NoPolicyBot',
+    });
+
+    await expect(
+      service.run({
+        workspaceId,
+        userSubject,
+        agentId: orphan.id,
+        idempotencyKey: 'idem-nopolicy-001',
+        amountBaseUnits: '1000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.POLICY_NOT_FOUND,
+    } satisfies Partial<AppError>);
+  });
+});

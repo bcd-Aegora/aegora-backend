@@ -101,4 +101,21 @@ export class PoliciesService {
 
     return policy;
   }
+
+  async requireActiveForAgent(
+    workspaceId: string,
+    userSubject: string,
+    agentId: string,
+  ): Promise<PolicyRecord> {
+    await this.agentsService.get({ workspaceId, userSubject, agentId });
+    const policy = await this.policies.findActiveByAgent(agentId);
+    if (!policy || policy.workspaceId !== workspaceId) {
+      throw new AppError(
+        ErrorCodes.POLICY_NOT_FOUND,
+        'No active policy is available for this agent',
+        404,
+      );
+    }
+    return policy;
+  }
 }

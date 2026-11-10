@@ -8,6 +8,7 @@ import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
 import { PoliciesModule } from './modules/policies/policies.module';
+import { PreflightModule } from './modules/preflight/preflight.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { PoliciesModule } from './modules/policies/policies.module';
     HealthModule,
     AgentsModule,
     PoliciesModule,
+    PreflightModule,
   ],
   providers: [
     {

@@ -10,6 +10,7 @@ export const ErrorCodes = {
   AGENT_INVALID_TRANSITION: 'AGENT_INVALID_TRANSITION',
   POLICY_NOT_FOUND: 'POLICY_NOT_FOUND',
   POLICY_AGENT_REVOKED: 'POLICY_AGENT_REVOKED',
+  IDEMPOTENCY_KEY_REUSE: 'IDEMPOTENCY_KEY_REUSE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

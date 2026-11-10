@@ -1,0 +1,45 @@
+import type { Decision } from '../../policies/domain/decision';
+import type { ReasonCode } from '../../policies/domain/reason-codes';
+import type { PreflightResult } from '../domain/preflight-result';
+
+export const PREFLIGHT_DECISION_REPOSITORY = Symbol(
+  'PREFLIGHT_DECISION_REPOSITORY',
+);
+
+export type StoredPreflight = {
+  requestId: string;
+  workspaceId: string;
+  agentId: string;
+  idempotencyKey: string;
+  requestFingerprint: string;
+  result: PreflightResult;
+};
+
+export type PersistPreflightInput = {
+  workspaceId: string;
+  agentId: string;
+  idempotencyKey: string;
+  amountBaseUnits: string;
+  asset: string;
+  network: string;
+  providerId: string;
+  category: string | null;
+  requestFingerprint: string;
+  createdBySubject: string;
+  correlationId: string | null;
+  policyId: string;
+  policyVersion: number;
+  policyHash: string;
+  decision: Decision;
+  reasonCodes: ReasonCode[];
+  evaluatedAt: Date;
+};
+
+export type PreflightDecisionRepository = {
+  findByIdempotencyKey(
+    workspaceId: string,
+    agentId: string,
+    idempotencyKey: string,
+  ): Promise<StoredPreflight | null>;
+  persist(input: PersistPreflightInput): Promise<PreflightResult>;
+};

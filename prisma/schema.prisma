@@ -29,6 +29,12 @@ enum PolicyStatus {
   SUPERSEDED
 }
 
+enum Decision {
+  ALLOW
+  REVIEW
+  BLOCK
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -89,4 +95,44 @@ model Policy {
   @@index([agentId, status])
   @@index([workspaceId])
   @@map("policies")
+}
+
+model PaymentRequest {
+  id                 String          @id @default(cuid())
+  workspaceId        String          @map("workspace_id")
+  agentId            String          @map("agent_id")
+  idempotencyKey     String          @map("idempotency_key")
+  amountBaseUnits    String          @map("amount_base_units")
+  asset              String
+  network            String
+  providerId         String          @map("provider_id")
+  category           String?
+  requestFingerprint String          @map("request_fingerprint")
+  createdBySubject   String          @map("created_by_subject")
+  correlationId      String?         @map("correlation_id")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  decision           PolicyDecision?
+
+  @@unique([workspaceId, agentId, idempotencyKey])
+  @@index([workspaceId, agentId])
+  @@map("payment_requests")
+}
+
+model PolicyDecision {
+  id               String         @id @default(cuid())
+  paymentRequestId String         @unique @map("payment_request_id")
+  workspaceId      String         @map("workspace_id")
+  agentId          String         @map("agent_id")
+  policyId         String         @map("policy_id")
+  policyVersion    Int            @map("policy_version")
+  policyHash       String         @map("policy_hash")
+  decision         Decision
+  reasonCodes      String[]       @map("reason_codes")
+  evaluatedAt      DateTime       @map("evaluated_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  paymentRequest   PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, agentId])
+  @@index([policyId, policyVersion])
+  @@map("policy_decisions")
 }
