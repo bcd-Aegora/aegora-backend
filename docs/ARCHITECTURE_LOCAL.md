@@ -10,7 +10,7 @@ src/
 ├── modules/
 │   ├── identity/         # OIDC auth + workspace membership port
 │   ├── agents/           # Role A — lifecycle APIs (implemented)
-│   ├── policies/         # Role A — next
+│   ├── policies/         # Role A — immutable versions + hash (implemented)
 │   ├── preflight/        # Role A — next
 │   ├── risk/             # shared integration
 │   ├── trust/

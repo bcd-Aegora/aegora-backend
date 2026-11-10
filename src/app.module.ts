@@ -7,6 +7,7 @@ import { AgentsModule } from './modules/agents/agents.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
+import { PoliciesModule } from './modules/policies/policies.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
     IdentityModule,
     HealthModule,
     AgentsModule,
+    PoliciesModule,
   ],
   providers: [
     {

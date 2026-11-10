@@ -24,6 +24,11 @@ enum AgentStatus {
   REVOKED
 }
 
+enum PolicyStatus {
+  ACTIVE
+  SUPERSEDED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -59,7 +64,29 @@ model Agent {
   pausedAt    DateTime?   @map("paused_at")
   revokedAt   DateTime?   @map("revoked_at")
   workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  policies    Policy[]
 
   @@index([workspaceId, status])
   @@map("agents")
+}
+
+model Policy {
+  id                 String       @id @default(cuid())
+  agentId            String       @map("agent_id")
+  workspaceId        String       @map("workspace_id")
+  version            Int
+  status             PolicyStatus @default(ACTIVE)
+  policyJson         Json         @map("policy_json")
+  policyHash         String       @map("policy_hash")
+  supersedesPolicyId String?      @map("supersedes_policy_id")
+  activeFrom         DateTime?    @map("active_from")
+  expiresAt          DateTime?    @map("expires_at")
+  createdBySubject   String       @map("created_by_subject")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  agent              Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, version])
+  @@index([agentId, status])
+  @@index([workspaceId])
+  @@map("policies")
 }

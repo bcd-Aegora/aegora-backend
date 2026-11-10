@@ -26,7 +26,7 @@ export function configureApp(app: INestApplication): void {
   const openApiConfig = new DocumentBuilder()
     .setTitle('Aegora API')
     .setDescription(
-      'Financial governance control plane. Policy decisions are deterministic and are not taken from model output. Decision vocabulary is ALLOW | REVIEW | BLOCK (ADR-0009).',
+      'Financial governance control plane. Policy decisions are deterministic and are not taken from model output. Decision vocabulary is ALLOW | REVIEW | BLOCK.',
     )
     .setVersion('0.0.1')
     .addBearerAuth()
