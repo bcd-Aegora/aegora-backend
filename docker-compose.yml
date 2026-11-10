@@ -6,8 +6,8 @@ services:
       POSTGRES_PASSWORD: aegora
       POSTGRES_DB: aegora
     ports:
-      # Host 5433 avoids clashing with a local Windows PostgreSQL on 5432.
-      - "5433:5432"
+      # Host 5434 avoids Windows PostgreSQL on 5432 and any extra listener on 5433.
+      - "5434:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegora -d aegora"]
       interval: 5s

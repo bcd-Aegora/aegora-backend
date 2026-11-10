@@ -16,7 +16,7 @@ npx prisma migrate deploy
 npm run start:dev
 ```
 
-Postgres is published on **localhost:5433** (see `docker-compose.yml`) so it does not fight a Windows PostgreSQL install already bound to 5432. Redis stays on 6379.
+Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it does not fight a Windows PostgreSQL install on 5432/5433. Redis stays on 6379.
 
 - API: `http://localhost:4000/v1`
 - Liveness: `http://localhost:4000/health/live`
