@@ -2,7 +2,48 @@
 
 Aegora control-plane backend: agents, policies, preflight, approvals, trust/risk integration, payment orchestration, transactions, receipts, workers and PostgreSQL persistence.
 
-**Status:** scaffold / module placeholders — no runnable Node app yet (`package.json` lands in a follow-up).
+**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals. Settlement/payments come later.
+
+## Run locally
+
+Requires Node.js 24.9 or newer. Jest loads NestJS 12's ESM packages only on that line.
+
+```bash
+docker compose up -d
+cp .env.example .env
+npm install
+npx prisma migrate deploy
+npm run start:dev
+```
+
+Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it does not fight a Windows PostgreSQL install on 5432/5433. Redis stays on 6379.
+
+- API: `http://localhost:4000/v1`
+- Liveness: `http://localhost:4000/health/live`
+- Readiness: `http://localhost:4000/health/ready`
+- OpenAPI: `http://localhost:4000/docs`
+
+### Auth (local vs production)
+
+- **Local:** leave `JWT_ISSUER` empty. The API accepts `Authorization: Bearer dev` and maps it to subject `user_demo`. Never use this in production.
+- **Production:** set `JWT_ISSUER` and `JWT_AUDIENCE` to your OIDC issuer; only real JWTs are accepted.
+
+Seed the demo workspace once (idempotent):
+
+```bash
+curl -X POST http://localhost:4000/v1/dev/bootstrap
+```
+
+That creates workspace `ws_demo` and OWNER membership for `user_demo`. Protected routes also need `X-Workspace-Id: ws_demo`.
+
+```bash
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test:ci
+npm run test:e2e
+npm run build
+```
 
 Canonical product PRD, architecture and ADRs: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs).
 

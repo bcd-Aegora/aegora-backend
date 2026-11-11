@@ -1,0 +1,142 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
+import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import type { ApprovalRecord } from './domain/approval';
+import { ApprovalStatuses } from './domain/approval-status';
+import {
+  APPROVAL_REPOSITORY,
+  type ApprovalRepository,
+} from './ports/approval.repository';
+
+export type DecideApprovalCommand = {
+  workspaceId: string;
+  userSubject: string;
+  approvalId: string;
+  note?: string | null;
+  now?: Date;
+};
+
+@Injectable()
+export class ApprovalsService {
+  constructor(
+    @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
+    @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+  ) {}
+
+  async list(
+    workspaceId: string,
+    userSubject: string,
+    status?: (typeof ApprovalStatuses)[keyof typeof ApprovalStatuses],
+  ): Promise<ApprovalRecord[]> {
+    await this.workspaceAccess.assertMember(userSubject, workspaceId);
+    const rows = await this.approvals.listByWorkspace(workspaceId, status);
+    return Promise.all(
+      rows.map((row) => this.materializeExpiry(row, new Date())),
+    );
+  }
+
+  async get(
+    workspaceId: string,
+    userSubject: string,
+    approvalId: string,
+    now = new Date(),
+  ): Promise<ApprovalRecord> {
+    await this.workspaceAccess.assertMember(userSubject, workspaceId);
+    const row = await this.requireInWorkspace(workspaceId, approvalId);
+    return this.materializeExpiry(row, now);
+  }
+
+  async approve(command: DecideApprovalCommand): Promise<ApprovalRecord> {
+    return this.decide(command, ApprovalStatuses.APPROVED);
+  }
+
+  async reject(command: DecideApprovalCommand): Promise<ApprovalRecord> {
+    return this.decide(command, ApprovalStatuses.REJECTED);
+  }
+
+  private async decide(
+    command: DecideApprovalCommand,
+    nextStatus:
+      typeof ApprovalStatuses.APPROVED | typeof ApprovalStatuses.REJECTED,
+  ): Promise<ApprovalRecord> {
+    await this.workspaceAccess.assertMember(
+      command.userSubject,
+      command.workspaceId,
+    );
+    const now = command.now ?? new Date();
+    const current = await this.materializeExpiry(
+      await this.requireInWorkspace(command.workspaceId, command.approvalId),
+      now,
+    );
+
+    if (current.status === ApprovalStatuses.EXPIRED) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_EXPIRED,
+        'Approval has expired and cannot be decided',
+        409,
+      );
+    }
+    if (current.status !== ApprovalStatuses.PENDING) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_NOT_PENDING,
+        `Approval is ${current.status} and cannot be decided again`,
+        409,
+      );
+    }
+
+    const updated = await this.approvals.decide({
+      id: current.id,
+      status: nextStatus,
+      decidedBySubject: command.userSubject,
+      decidedAt: now,
+      decisionNote: command.note?.trim() ? command.note.trim() : null,
+    });
+    if (!updated) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_NOT_FOUND,
+        'Approval not found',
+        404,
+      );
+    }
+    return updated;
+  }
+
+  private async requireInWorkspace(
+    workspaceId: string,
+    approvalId: string,
+  ): Promise<ApprovalRecord> {
+    const row = await this.approvals.findById(approvalId);
+    if (!row || row.workspaceId !== workspaceId) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_NOT_FOUND,
+        'Approval not found',
+        404,
+      );
+    }
+    return row;
+  }
+
+  private async materializeExpiry(
+    row: ApprovalRecord,
+    now: Date,
+  ): Promise<ApprovalRecord> {
+    if (
+      row.status === ApprovalStatuses.PENDING &&
+      row.expiresAt.getTime() <= now.getTime()
+    ) {
+      const expired = await this.approvals.decide({
+        id: row.id,
+        status: ApprovalStatuses.EXPIRED,
+        decidedBySubject: null,
+        decidedAt: now,
+        decisionNote: null,
+      });
+      return (
+        expired ?? { ...row, status: ApprovalStatuses.EXPIRED, decidedAt: now }
+      );
+    }
+    return row;
+  }
+}

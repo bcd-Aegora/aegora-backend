@@ -1,0 +1,137 @@
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import { AgentsService } from '../agents/agents.service';
+import { InMemoryAgentRepository } from '../agents/infrastructure/in-memory-agent.repository';
+import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
+import { canonicalPolicyHash } from './domain/canonical-policy-hash';
+import { PolicyStatuses } from './domain/policy';
+import type { PolicyRules } from './domain/policy-rules';
+import { InMemoryPolicyRepository } from './infrastructure/in-memory-policy.repository';
+import { PoliciesService } from './policies.service';
+
+const rules = (overrides: Partial<PolicyRules> = {}): PolicyRules => ({
+  dailyBudgetBaseUnits: '1000000',
+  monthlyBudgetBaseUnits: null,
+  perTransactionMaxBaseUnits: '250000',
+  approvalThresholdBaseUnits: '100000',
+  allowedAssets: ['USDC'],
+  allowedNetworks: ['eip155:84532'],
+  providerAllowlist: [],
+  providerDenylist: [],
+  allowedCategories: ['data'],
+  velocityLimitPerHour: 20,
+  activeFrom: null,
+  expiresAt: null,
+  ...overrides,
+});
+
+describe('PoliciesService', () => {
+  const workspaceId = 'ws_1';
+  const userSubject = 'user-1';
+
+  let agents: InMemoryAgentRepository;
+  let policies: InMemoryPolicyRepository;
+  let workspaceAccess: InMemoryWorkspaceAccess;
+  let service: PoliciesService;
+  let agentId: string;
+
+  beforeEach(async () => {
+    agents = new InMemoryAgentRepository();
+    policies = new InMemoryPolicyRepository();
+    workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({ workspaceId, userSubject });
+    const agentsService = new AgentsService(agents, workspaceAccess);
+    service = new PoliciesService(policies, agentsService);
+
+    const agent = await agentsService.create({
+      workspaceId,
+      userSubject,
+      name: 'ResearchBot',
+    });
+    agentId = agent.id;
+  });
+
+  it('creates v1 then v2 with active pointer and stable hash', async () => {
+    const v1 = await service.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: rules(),
+    });
+
+    expect(v1.version).toBe(1);
+    expect(v1.status).toBe(PolicyStatuses.ACTIVE);
+    expect(v1.policyHash).toBe(canonicalPolicyHash(rules()));
+
+    const v2 = await service.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: rules({ perTransactionMaxBaseUnits: '300000' }),
+    });
+
+    expect(v2.version).toBe(2);
+    expect(v2.status).toBe(PolicyStatuses.ACTIVE);
+    expect(v2.supersedesPolicyId).toBe(v1.id);
+
+    const history = await service.listForAgent(
+      workspaceId,
+      userSubject,
+      agentId,
+    );
+    expect(history.map((row) => [row.version, row.status])).toEqual([
+      [2, PolicyStatuses.ACTIVE],
+      [1, PolicyStatuses.SUPERSEDED],
+    ]);
+  });
+
+  it('rejects policy creation for revoked agents', async () => {
+    const agentsService = new AgentsService(agents, workspaceAccess);
+    await agentsService.revoke({ workspaceId, userSubject, agentId });
+
+    await expect(
+      service.createVersion({
+        workspaceId,
+        userSubject,
+        agentId,
+        rules: rules(),
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.POLICY_AGENT_REVOKED,
+    } satisfies Partial<AppError>);
+  });
+
+  it('hides policies outside the caller workspace', async () => {
+    const created = await service.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: rules(),
+    });
+
+    await expect(
+      service.getById('ws_other', userSubject, created.id),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.POLICY_NOT_FOUND,
+    } satisfies Partial<AppError>);
+  });
+
+  it('still loads historical superseded versions by id', async () => {
+    const v1 = await service.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: rules(),
+    });
+    await service.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: rules({ dailyBudgetBaseUnits: '2000000' }),
+    });
+
+    const historical = await service.getById(workspaceId, userSubject, v1.id);
+    expect(historical.status).toBe(PolicyStatuses.SUPERSEDED);
+    expect(historical.version).toBe(1);
+  });
+});

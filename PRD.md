@@ -157,6 +157,8 @@ Output:
 - policy version;
 - timestamp.
 
+Canonical decision vocabulary is `ALLOW` / `REVIEW` / `BLOCK` (aegora-docs ADR-0009 / architecture/NAMING.md).
+
 Example reason codes:
 - `AGENT_INACTIVE`
 - `POLICY_EXPIRED`

@@ -1,0 +1,104 @@
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
+import { AgentsService } from './agents.service';
+import { AgentStatuses } from './domain/agent-status';
+import { InMemoryAgentRepository } from './infrastructure/in-memory-agent.repository';
+
+describe('AgentsService', () => {
+  const workspaceId = 'ws_1';
+  const otherWorkspaceId = 'ws_2';
+  const userSubject = 'user-1';
+
+  let agents: InMemoryAgentRepository;
+  let workspaceAccess: InMemoryWorkspaceAccess;
+  let service: AgentsService;
+
+  beforeEach(() => {
+    agents = new InMemoryAgentRepository();
+    workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({ workspaceId, userSubject });
+    service = new AgentsService(agents, workspaceAccess);
+  });
+
+  it('creates and lists agents inside the caller workspace', async () => {
+    const created = await service.create({
+      workspaceId,
+      userSubject,
+      name: 'ResearchBot',
+      walletLabel: 'test-wallet',
+      network: 'base-sepolia',
+    });
+
+    expect(created.status).toBe(AgentStatuses.ACTIVE);
+    const listed = await service.list(workspaceId, userSubject);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.id).toBe(created.id);
+  });
+
+  it('denies cross-workspace access even when the agent id is known', async () => {
+    const created = await service.create({
+      workspaceId,
+      userSubject,
+      name: 'ResearchBot',
+    });
+    workspaceAccess.seed({
+      workspaceId: otherWorkspaceId,
+      userSubject,
+    });
+
+    await expect(
+      service.get({
+        workspaceId: otherWorkspaceId,
+        userSubject,
+        agentId: created.id,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.AGENT_NOT_FOUND,
+    } satisfies Partial<AppError>);
+  });
+
+  it('pauses and revokes agents through valid transitions only', async () => {
+    const created = await service.create({
+      workspaceId,
+      userSubject,
+      name: 'ResearchBot',
+    });
+
+    const paused = await service.pause({
+      workspaceId,
+      userSubject,
+      agentId: created.id,
+    });
+    expect(paused.status).toBe(AgentStatuses.PAUSED);
+
+    const revoked = await service.revoke({
+      workspaceId,
+      userSubject,
+      agentId: created.id,
+    });
+    expect(revoked.status).toBe(AgentStatuses.REVOKED);
+
+    await expect(
+      service.pause({
+        workspaceId,
+        userSubject,
+        agentId: created.id,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.AGENT_INVALID_TRANSITION,
+    } satisfies Partial<AppError>);
+  });
+
+  it('rejects callers without workspace membership', async () => {
+    await expect(
+      service.create({
+        workspaceId,
+        userSubject: 'outsider',
+        name: 'Nope',
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ACCESS_DENIED,
+    } satisfies Partial<AppError>);
+  });
+});
