@@ -23,6 +23,14 @@ Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it doe
 - Readiness: `http://localhost:4000/health/ready`
 - OpenAPI: `http://localhost:4000/docs`
 
+Export the OpenAPI document for frontend type generation (writes `openapi/openapi.json`):
+
+```bash
+npm run openapi:export
+```
+
+Sibling frontend checkout: `npm run openapi:sync` in `aegora-frontend` copies this file and regenerates TS types.
+
 ### Auth (local vs production)
 
 - **Local:** leave `JWT_ISSUER` empty. The API accepts `Authorization: Bearer dev` (subject `user_demo`) or `Bearer dev:<subject>`. Never use this in production.
