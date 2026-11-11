@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { AgentsModule } from '../agents/agents.module';
+import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { PoliciesModule } from '../policies/policies.module';
 import { PrismaPreflightDecisionRepository } from './infrastructure/prisma-preflight-decision.repository';
 import { StubRiskAdapter } from './infrastructure/stub-risk.adapter';
@@ -12,7 +13,8 @@ import { RISK_PORT } from './ports/risk.port';
 import { TRUST_PORT } from './ports/trust.port';
 
 @Module({
-  imports: [DatabaseModule, AgentsModule, PoliciesModule],
+  imports: [DatabaseModule, AgentsModule, PoliciesModule, WorkspaceAccessModule],
+
   controllers: [PreflightController],
   providers: [
     PreflightService,

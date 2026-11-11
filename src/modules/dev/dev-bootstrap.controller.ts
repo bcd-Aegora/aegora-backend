@@ -23,10 +23,24 @@ export class DevBootstrapController {
       properties: {
         workspaceId: { type: 'string' },
         userSubject: { type: 'string' },
+        memberships: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              userSubject: { type: 'string' },
+              role: { type: 'string' },
+            },
+          },
+        },
       },
     },
   })
-  async bootstrapDemo(): Promise<{ workspaceId: string; userSubject: string }> {
+  async bootstrapDemo(): Promise<{
+    workspaceId: string;
+    userSubject: string;
+    memberships: ReadonlyArray<{ userSubject: string; role: string }>;
+  }> {
     const nodeEnv = this.config.get<string>('NODE_ENV') ?? 'development';
     if (nodeEnv === 'production') {
       throw new ForbiddenException('Dev bootstrap is disabled in production');

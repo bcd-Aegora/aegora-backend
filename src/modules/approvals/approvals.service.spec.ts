@@ -18,7 +18,7 @@ describe('ApprovalsService', () => {
   beforeEach(async () => {
     approvals = new InMemoryApprovalRepository();
     const workspaceAccess = new InMemoryWorkspaceAccess();
-    workspaceAccess.seed({ workspaceId, userSubject });
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     service = new ApprovalsService(approvals, workspaceAccess);
 
     const created = await approvals.create({
@@ -103,6 +103,33 @@ describe('ApprovalsService', () => {
       service.get('ws_other', userSubject, approvalId),
     ).rejects.toMatchObject({
       code: ErrorCodes.WORKSPACE_ACCESS_DENIED,
+    } satisfies Partial<AppError>);
+  });
+
+  it('denies DEVELOPER approve and approvals read', async () => {
+    const workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'dev-1',
+      role: 'DEVELOPER',
+    });
+    const denied = new ApprovalsService(approvals, workspaceAccess);
+
+    await expect(
+      denied.list(workspaceId, 'dev-1'),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
+    } satisfies Partial<AppError>);
+
+    await expect(
+      denied.approve({
+        workspaceId,
+        userSubject: 'dev-1',
+        approvalId,
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
     } satisfies Partial<AppError>);
   });
 });

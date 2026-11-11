@@ -2,18 +2,27 @@ import { Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from './ports/workspace-access.port';
+import {
+  roleAllows,
+  type WorkspacePermission,
+  type WorkspaceRoleName,
+} from './workspace-permissions';
 
 export type InMemoryMembership = {
   workspaceId: string;
   userSubject: string;
+  role: WorkspaceRoleName;
 };
 
 @Injectable()
 export class InMemoryWorkspaceAccess implements WorkspaceAccess {
-  private readonly memberships = new Set<string>();
+  private readonly memberships = new Map<string, WorkspaceRoleName>();
 
   seed(membership: InMemoryMembership): void {
-    this.memberships.add(key(membership.workspaceId, membership.userSubject));
+    this.memberships.set(
+      key(membership.workspaceId, membership.userSubject),
+      membership.role,
+    );
   }
 
   clear(): void {
@@ -25,6 +34,29 @@ export class InMemoryWorkspaceAccess implements WorkspaceAccess {
       throw new AppError(
         ErrorCodes.WORKSPACE_ACCESS_DENIED,
         'Caller is not a member of this workspace',
+        403,
+      );
+    }
+  }
+
+  async assertCan(
+    userSubject: string,
+    workspaceId: string,
+    permission: WorkspacePermission,
+  ): Promise<void> {
+    const role = this.memberships.get(key(workspaceId, userSubject));
+    if (!role) {
+      throw new AppError(
+        ErrorCodes.WORKSPACE_ACCESS_DENIED,
+        'Caller is not a member of this workspace',
+        403,
+      );
+    }
+
+    if (!roleAllows(role, permission)) {
+      throw new AppError(
+        ErrorCodes.WORKSPACE_ROLE_DENIED,
+        `Role ${role} is not permitted to ${permission}`,
         403,
       );
     }

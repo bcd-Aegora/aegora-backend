@@ -17,7 +17,7 @@ describe('AgentsService', () => {
   beforeEach(() => {
     agents = new InMemoryAgentRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
-    workspaceAccess.seed({ workspaceId, userSubject });
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     service = new AgentsService(agents, workspaceAccess);
   });
 
@@ -45,6 +45,7 @@ describe('AgentsService', () => {
     workspaceAccess.seed({
       workspaceId: otherWorkspaceId,
       userSubject,
+      role: 'OWNER',
     });
 
     await expect(
@@ -99,6 +100,39 @@ describe('AgentsService', () => {
       }),
     ).rejects.toMatchObject({
       code: ErrorCodes.WORKSPACE_ACCESS_DENIED,
+    } satisfies Partial<AppError>);
+  });
+
+  it('denies ADMIN agent lifecycle and write', async () => {
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'admin-1',
+      role: 'ADMIN',
+    });
+    const created = await service.create({
+      workspaceId,
+      userSubject,
+      name: 'ResearchBot',
+    });
+
+    await expect(
+      service.create({
+        workspaceId,
+        userSubject: 'admin-1',
+        name: 'Nope',
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
+    } satisfies Partial<AppError>);
+
+    await expect(
+      service.pause({
+        workspaceId,
+        userSubject: 'admin-1',
+        agentId: created.id,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
     } satisfies Partial<AppError>);
   });
 });

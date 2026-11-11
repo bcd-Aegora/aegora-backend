@@ -81,7 +81,11 @@ describe('Preflight API (e2e)', () => {
 
     workspaceAccess = moduleRef.get(InMemoryWorkspaceAccess);
     workspaceAccess.clear();
-    workspaceAccess.seed({ workspaceId, userSubject: 'user-1' });
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'user-1',
+      role: 'OWNER',
+    });
 
     app = moduleRef.createNestApplication();
     configureApp(app);

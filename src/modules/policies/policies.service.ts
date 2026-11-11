@@ -3,6 +3,9 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
 import { AgentStatuses } from '../agents/domain/agent-status';
+import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
+import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { canonicalPolicyHash } from './domain/canonical-policy-hash';
 import type { PolicyRecord } from './domain/policy';
 import { normalizePolicyRules, type PolicyRules } from './domain/policy-rules';
@@ -23,9 +26,16 @@ export class PoliciesService {
   constructor(
     @Inject(POLICY_REPOSITORY) private readonly policies: PolicyRepository,
     private readonly agentsService: AgentsService,
+    @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
   ) {}
 
   async createVersion(command: CreatePolicyCommand): Promise<PolicyRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.POLICIES_WRITE,
+    );
+
     const agent = await this.agentsService.get({
       workspaceId: command.workspaceId,
       userSubject: command.userSubject,
@@ -79,6 +89,11 @@ export class PoliciesService {
     userSubject: string,
     agentId: string,
   ): Promise<PolicyRecord[]> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.POLICIES_READ,
+    );
     await this.agentsService.get({ workspaceId, userSubject, agentId });
     return this.policies.listByAgent(agentId);
   }
@@ -88,6 +103,12 @@ export class PoliciesService {
     userSubject: string,
     policyId: string,
   ): Promise<PolicyRecord> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.POLICIES_READ,
+    );
+
     const policy = await this.policies.findById(policyId);
     if (!policy || policy.workspaceId !== workspaceId) {
       throw new AppError(ErrorCodes.POLICY_NOT_FOUND, 'Policy not found', 404);

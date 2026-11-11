@@ -59,10 +59,15 @@ describe('Agents API (e2e)', () => {
     agents = moduleRef.get(InMemoryAgentRepository);
     workspaceAccess.clear();
     agents.clear();
-    workspaceAccess.seed({ workspaceId, userSubject: 'user-1' });
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'user-1',
+      role: 'OWNER',
+    });
     workspaceAccess.seed({
       workspaceId: otherWorkspaceId,
       userSubject: 'user-1',
+      role: 'OWNER',
     });
 
     app = moduleRef.createNestApplication();

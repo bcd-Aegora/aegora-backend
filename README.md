@@ -25,8 +25,9 @@ Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it doe
 
 ### Auth (local vs production)
 
-- **Local:** leave `JWT_ISSUER` empty. The API accepts `Authorization: Bearer dev` and maps it to subject `user_demo`. Never use this in production.
+- **Local:** leave `JWT_ISSUER` empty. The API accepts `Authorization: Bearer dev` (subject `user_demo`) or `Bearer dev:<subject>`. Never use this in production.
 - **Production:** set `JWT_ISSUER` and `JWT_AUDIENCE` to your OIDC issuer; only real JWTs are accepted.
+- **RBAC:** after identity + workspace membership, services enforce Matrix A permissions from `workspace_memberships.role` (`OWNER` / `ADMIN` / `DEVELOPER` / `REVIEWER`). See `aegora-docs/PRD.md` §5.
 
 Seed the demo workspace once (idempotent):
 
@@ -34,7 +35,16 @@ Seed the demo workspace once (idempotent):
 curl -X POST http://localhost:4000/v1/dev/bootstrap
 ```
 
-That creates workspace `ws_demo` and OWNER membership for `user_demo`. Protected routes also need `X-Workspace-Id: ws_demo`.
+That creates workspace `ws_demo` and memberships:
+
+| Subject | Role | Local bearer |
+| --- | --- | --- |
+| `user_demo` | OWNER | `Bearer dev` or `Bearer dev:user_demo` |
+| `user_admin` | ADMIN | `Bearer dev:user_admin` |
+| `user_developer` | DEVELOPER | `Bearer dev:user_developer` |
+| `user_reviewer` | REVIEWER | `Bearer dev:user_reviewer` |
+
+Protected routes also need `X-Workspace-Id: ws_demo`.
 
 ```bash
 npm run format:check

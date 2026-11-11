@@ -3,6 +3,7 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { ApprovalRecord } from './domain/approval';
 import { ApprovalStatuses } from './domain/approval-status';
 import {
@@ -30,7 +31,11 @@ export class ApprovalsService {
     userSubject: string,
     status?: (typeof ApprovalStatuses)[keyof typeof ApprovalStatuses],
   ): Promise<ApprovalRecord[]> {
-    await this.workspaceAccess.assertMember(userSubject, workspaceId);
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.APPROVALS_READ,
+    );
     const rows = await this.approvals.listByWorkspace(workspaceId, status);
     return Promise.all(
       rows.map((row) => this.materializeExpiry(row, new Date())),
@@ -43,7 +48,11 @@ export class ApprovalsService {
     approvalId: string,
     now = new Date(),
   ): Promise<ApprovalRecord> {
-    await this.workspaceAccess.assertMember(userSubject, workspaceId);
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.APPROVALS_READ,
+    );
     const row = await this.requireInWorkspace(workspaceId, approvalId);
     return this.materializeExpiry(row, now);
   }
@@ -59,11 +68,13 @@ export class ApprovalsService {
   private async decide(
     command: DecideApprovalCommand,
     nextStatus:
-      typeof ApprovalStatuses.APPROVED | typeof ApprovalStatuses.REJECTED,
+      | typeof ApprovalStatuses.APPROVED
+      | typeof ApprovalStatuses.REJECTED,
   ): Promise<ApprovalRecord> {
-    await this.workspaceAccess.assertMember(
+    await this.workspaceAccess.assertCan(
       command.userSubject,
       command.workspaceId,
+      WorkspacePermissions.APPROVALS_DECIDE,
     );
     const now = command.now ?? new Date();
     const current = await this.materializeExpiry(
