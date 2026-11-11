@@ -3,6 +3,10 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import {
+  WorkspacePermissions,
+  type WorkspacePermission,
+} from '../identity/workspace-permissions';
 import type { AgentRecord, UpdateAgentInput } from './domain/agent';
 import {
   AgentStatuses,
@@ -36,9 +40,10 @@ export class AgentsService {
   ) {}
 
   async create(command: CreateAgentCommand): Promise<AgentRecord> {
-    await this.workspaceAccess.assertMember(
+    await this.workspaceAccess.assertCan(
       command.userSubject,
       command.workspaceId,
+      WorkspacePermissions.AGENTS_WRITE,
     );
 
     return this.agents.create({
@@ -50,18 +55,28 @@ export class AgentsService {
   }
 
   async list(workspaceId: string, userSubject: string): Promise<AgentRecord[]> {
-    await this.workspaceAccess.assertMember(userSubject, workspaceId);
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.AGENTS_READ,
+    );
     return this.agents.listByWorkspace(workspaceId);
   }
 
   async get(command: WorkspaceScopedCommand): Promise<AgentRecord> {
-    return this.requireWorkspaceAgent(command);
+    return this.requireWorkspaceAgent(
+      command,
+      WorkspacePermissions.AGENTS_READ,
+    );
   }
 
   async update(
     command: WorkspaceScopedCommand & UpdateAgentInput,
   ): Promise<AgentRecord> {
-    const existing = await this.requireWorkspaceAgent(command);
+    const existing = await this.requireWorkspaceAgent(
+      command,
+      WorkspacePermissions.AGENTS_WRITE,
+    );
     if (existing.status === AgentStatuses.REVOKED) {
       throw new AppError(
         ErrorCodes.AGENT_INVALID_TRANSITION,
@@ -104,7 +119,10 @@ export class AgentsService {
     nextStatus: AgentStatus,
     timestamps: { pausedAt?: Date | null; revokedAt?: Date | null },
   ): Promise<AgentRecord> {
-    const existing = await this.requireWorkspaceAgent(command);
+    const existing = await this.requireWorkspaceAgent(
+      command,
+      WorkspacePermissions.AGENTS_LIFECYCLE,
+    );
     if (!canTransitionAgentStatus(existing.status, nextStatus)) {
       throw new AppError(
         ErrorCodes.AGENT_INVALID_TRANSITION,
@@ -126,10 +144,12 @@ export class AgentsService {
 
   private async requireWorkspaceAgent(
     command: WorkspaceScopedCommand,
+    permission: WorkspacePermission,
   ): Promise<AgentRecord> {
-    await this.workspaceAccess.assertMember(
+    await this.workspaceAccess.assertCan(
       command.userSubject,
       command.workspaceId,
+      permission,
     );
 
     const agent = await this.agents.findById(command.agentId);

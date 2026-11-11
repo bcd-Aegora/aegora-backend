@@ -68,15 +68,20 @@ describe('PreflightService', () => {
     trust = new ControllableTrust();
     risk = new ControllableRisk();
     const workspaceAccess = new InMemoryWorkspaceAccess();
-    workspaceAccess.seed({ workspaceId, userSubject });
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     const agentsService = new AgentsService(agents, workspaceAccess);
-    const policiesService = new PoliciesService(policies, agentsService);
+    const policiesService = new PoliciesService(
+      policies,
+      agentsService,
+      workspaceAccess,
+    );
     service = new PreflightService(
       agentsService,
       policiesService,
       decisions,
       trust,
       risk,
+      workspaceAccess,
     );
 
     const agent = await agentsService.create({
@@ -213,8 +218,21 @@ describe('PreflightService', () => {
 
   it('fails closed when the agent has no active policy', async () => {
     const workspaceAccess = new InMemoryWorkspaceAccess();
-    workspaceAccess.seed({ workspaceId, userSubject });
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     const agentsService = new AgentsService(agents, workspaceAccess);
+    const policiesService = new PoliciesService(
+      policies,
+      agentsService,
+      workspaceAccess,
+    );
+    const localService = new PreflightService(
+      agentsService,
+      policiesService,
+      decisions,
+      trust,
+      risk,
+      workspaceAccess,
+    );
     const orphan = await agentsService.create({
       workspaceId,
       userSubject,
@@ -222,7 +240,7 @@ describe('PreflightService', () => {
     });
 
     await expect(
-      service.run({
+      localService.run({
         workspaceId,
         userSubject,
         agentId: orphan.id,
@@ -236,6 +254,47 @@ describe('PreflightService', () => {
       }),
     ).rejects.toMatchObject({
       code: ErrorCodes.POLICY_NOT_FOUND,
+    } satisfies Partial<AppError>);
+  });
+
+  it('denies REVIEWER preflight runs', async () => {
+    const workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'reviewer-1',
+      role: 'REVIEWER',
+    });
+    const agentsService = new AgentsService(agents, workspaceAccess);
+    const policiesService = new PoliciesService(
+      policies,
+      agentsService,
+      workspaceAccess,
+    );
+    const localService = new PreflightService(
+      agentsService,
+      policiesService,
+      decisions,
+      trust,
+      risk,
+      workspaceAccess,
+    );
+
+    await expect(
+      localService.run({
+        workspaceId,
+        userSubject: 'reviewer-1',
+        agentId,
+        idempotencyKey: 'idem-reviewer-denied',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
     } satisfies Partial<AppError>);
   });
 });

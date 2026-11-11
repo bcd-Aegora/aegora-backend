@@ -2,6 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
+import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
+import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
 import { PoliciesService } from '../policies/policies.service';
@@ -40,9 +43,16 @@ export class PreflightService {
     private readonly decisions: PreflightDecisionRepository,
     @Inject(TRUST_PORT) private readonly trust: TrustPort,
     @Inject(RISK_PORT) private readonly risk: RiskPort,
+    @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
   ) {}
 
   async run(command: RunPreflightCommand): Promise<PreflightResult> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PREFLIGHT_RUN,
+    );
+
     const agent = await this.agentsService.get({
       workspaceId: command.workspaceId,
       userSubject: command.userSubject,

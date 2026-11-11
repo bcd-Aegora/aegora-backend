@@ -39,9 +39,9 @@ describe('PoliciesService', () => {
     agents = new InMemoryAgentRepository();
     policies = new InMemoryPolicyRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
-    workspaceAccess.seed({ workspaceId, userSubject });
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     const agentsService = new AgentsService(agents, workspaceAccess);
-    service = new PoliciesService(policies, agentsService);
+    service = new PoliciesService(policies, agentsService, workspaceAccess);
 
     const agent = await agentsService.create({
       workspaceId,
@@ -112,8 +112,46 @@ describe('PoliciesService', () => {
     await expect(
       service.getById('ws_other', userSubject, created.id),
     ).rejects.toMatchObject({
-      code: ErrorCodes.POLICY_NOT_FOUND,
+      code: ErrorCodes.WORKSPACE_ACCESS_DENIED,
     } satisfies Partial<AppError>);
+  });
+
+  it('denies DEVELOPER policy write and allows REVIEWER policy read', async () => {
+    await service.createVersion({
+      workspaceId,
+      userSubject,
+      agentId,
+      rules: rules(),
+    });
+
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'dev-1',
+      role: 'DEVELOPER',
+    });
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'reviewer-1',
+      role: 'REVIEWER',
+    });
+
+    await expect(
+      service.createVersion({
+        workspaceId,
+        userSubject: 'dev-1',
+        agentId,
+        rules: rules({ perTransactionMaxBaseUnits: '1000' }),
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
+    } satisfies Partial<AppError>);
+
+    const listed = await service.listForAgent(
+      workspaceId,
+      'reviewer-1',
+      agentId,
+    );
+    expect(listed.length).toBeGreaterThan(0);
   });
 
   it('still loads historical superseded versions by id', async () => {

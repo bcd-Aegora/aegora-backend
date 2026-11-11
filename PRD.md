@@ -64,23 +64,24 @@ Do not add these until the core flow is stable:
 
 ## 5. Actors
 
-### Workspace Owner / Finance Admin
-Creates agents, sets budgets/policies, approves high-risk requests, pauses/revokes agents and monitors exposure.
+Canonical copy: `aegora-docs/PRD.md` §5.
 
-### Developer / Agent Operator
-Integrates an agent through Aegora's SDK/gateway and consumes decision/error codes.
+### Workspace members (`WorkspaceRole`)
 
-### Security / Risk Reviewer
-Investigates unusual spend, policy versions, risk events and transaction evidence.
+| `WorkspaceRole` | Persona | Responsibility |
+| --- | --- | --- |
+| `OWNER` | Workspace Owner | Creates agents, associates wallets, sets policies/budgets, pauses/revokes agents, monitors exposure; full workspace authority |
+| `ADMIN` | Finance Admin | Sets budgets/policies, approves high-risk requests, monitors exposure within the workspace (not platform ops) |
+| `DEVELOPER` | Developer / Agent Operator | Integrates an agent through Aegora's SDK/gateway and consumes decision/error codes |
+| `REVIEWER` | Security / Risk Reviewer | Investigates unusual spend, policy versions, risk events and transaction evidence |
 
-### Service Provider
-Registers a service/payment destination and views verified usage.
+Matrix A permissions (enforced server-side): `agents:read|write|lifecycle`, `policies:read|write`, `preflight:run`, `approvals:read|decide`. Full table: `aegora-docs/PRD.md` §5.
 
-### Platform Admin
-Handles operational controls, provider verification, incidents and emergency actions.
+### Non-membership actors
 
-### AI Agent
-Automated actor requesting paid services.
+- **Service Provider** — provider/account relationship, not a workspace membership role
+- **Platform Admin** — platform-scoped ops authorization (future), not `WorkspaceRole`
+- **AI Agent** — runtime agent identity, not a human membership role
 
 ## 6. Flagship flow
 
@@ -112,10 +113,11 @@ Automated actor requesting paid services.
 ## 7. Requirements
 
 ### F01 Authentication and workspace authorization — P0
-- authenticated user is scoped to workspace;
-- server enforces role permissions;
+- authenticated user is scoped to workspace (Bearer/OIDC identity + `X-Workspace-Id`);
+- server enforces Matrix A `WorkspaceRole` permissions (`OWNER`, `ADMIN`, `DEVELOPER`, `REVIEWER`) — see §5;
 - cross-workspace access is rejected;
-- frontend role state is never treated as authoritative.
+- frontend role state is never treated as authoritative;
+- Service Provider, Platform Admin and AI Agent are authorized outside `WorkspaceRole` (see §5).
 
 ### F02 Agent management — P0 — Role A
 - create/list/get/update;
