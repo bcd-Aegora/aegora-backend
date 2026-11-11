@@ -1,5 +1,6 @@
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { InMemoryApprovalRepository } from '../approvals/infrastructure/in-memory-approval.repository';
 import { AgentsService } from '../agents/agents.service';
 import { InMemoryAgentRepository } from '../agents/infrastructure/in-memory-agent.repository';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
@@ -16,7 +17,12 @@ import { PreflightService } from './preflight.service';
 
 class ControllableTrust implements TrustPort {
   verified = true;
+  /** Artificial latency so concurrent runs both miss the initial idempotency find. */
+  delayMs = 0;
   async getProviderTrust(): Promise<ProviderTrustSnapshot> {
+    if (this.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    }
     return { verified: this.verified };
   }
 }
@@ -28,7 +34,11 @@ class ControllableRisk implements RiskPort {
     spentMonthBaseUnits: '0',
     requestsInLastHour: 0,
   };
+  delayMs = 0;
   async getRiskSnapshot(_lookup: RiskLookup): Promise<RiskSnapshot> {
+    if (this.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    }
     return this.snapshot;
   }
 }
@@ -296,5 +306,84 @@ describe('PreflightService', () => {
     ).rejects.toMatchObject({
       code: ErrorCodes.WORKSPACE_ROLE_DENIED,
     } satisfies Partial<AppError>);
+  });
+
+  it('collapses concurrent identical ALLOW preflights to one decision', async () => {
+    trust.delayMs = 25;
+    risk.delayMs = 25;
+    const command = {
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-concurrent-allow',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    };
+
+    const [first, second] = await Promise.all([
+      service.run(command),
+      service.run(command),
+    ]);
+
+    expect(first.decision).toBe(Decisions.ALLOW);
+    expect(second.requestId).toBe(first.requestId);
+    expect(second.decisionId).toBe(first.decisionId);
+  });
+
+  it('creates only one approval for concurrent identical REVIEW preflights', async () => {
+    const approvals = new InMemoryApprovalRepository();
+    const concurrentDecisions = new InMemoryPreflightDecisionRepository(
+      approvals,
+    );
+    const workspaceAccess = new InMemoryWorkspaceAccess();
+    workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+    const agentsService = new AgentsService(agents, workspaceAccess);
+    const policiesService = new PoliciesService(
+      policies,
+      agentsService,
+      workspaceAccess,
+    );
+    const slowTrust = new ControllableTrust();
+    const slowRisk = new ControllableRisk();
+    slowTrust.delayMs = 25;
+    slowRisk.delayMs = 25;
+    const concurrentService = new PreflightService(
+      agentsService,
+      policiesService,
+      concurrentDecisions,
+      slowTrust,
+      slowRisk,
+      workspaceAccess,
+    );
+
+    const command = {
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-concurrent-review',
+      amountBaseUnits: '150000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    };
+
+    const [first, second] = await Promise.all([
+      concurrentService.run(command),
+      concurrentService.run(command),
+    ]);
+
+    expect(first.decision).toBe(Decisions.REVIEW);
+    expect(second.decisionId).toBe(first.decisionId);
+    expect(second.approvalId).toBe(first.approvalId);
+    expect(first.approvalId).toEqual(expect.any(String));
+    const pending = await approvals.listByWorkspace(workspaceId, 'PENDING');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.id).toBe(first.approvalId);
   });
 });

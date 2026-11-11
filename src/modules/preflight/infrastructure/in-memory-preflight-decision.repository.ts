@@ -1,5 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AppError } from '../../../app/errors/app-error';
+import { ErrorCodes } from '../../../app/errors/error-codes';
 import {
   APPROVAL_REPOSITORY,
   type ApprovalRepository,
@@ -15,6 +17,8 @@ import type {
 @Injectable()
 export class InMemoryPreflightDecisionRepository implements PreflightDecisionRepository {
   private readonly byKey = new Map<string, StoredPreflight>();
+  /** Coalesce concurrent persist calls for the same idempotency key. */
+  private readonly inflight = new Map<string, Promise<PreflightResult>>();
 
   constructor(
     @Optional()
@@ -24,6 +28,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
 
   clear(): void {
     this.byKey.clear();
+    this.inflight.clear();
   }
 
   async findByIdempotencyKey(
@@ -35,6 +40,61 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
   }
 
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
+    const mapKey = key(
+      input.workspaceId,
+      input.agentId,
+      input.idempotencyKey,
+    );
+    const existing = this.returnExistingOrThrow(mapKey, input);
+    if (existing) {
+      return existing;
+    }
+
+    const pending = this.inflight.get(mapKey);
+    if (pending) {
+      await pending;
+      const after = this.returnExistingOrThrow(mapKey, input);
+      if (after) {
+        return after;
+      }
+      throw new AppError(
+        ErrorCodes.INTERNAL_ERROR,
+        'Idempotency conflict could not be resolved',
+        500,
+      );
+    }
+
+    const work = this.createAndStore(mapKey, input);
+    this.inflight.set(mapKey, work);
+    try {
+      return await work;
+    } finally {
+      this.inflight.delete(mapKey);
+    }
+  }
+
+  private returnExistingOrThrow(
+    mapKey: string,
+    input: PersistPreflightInput,
+  ): PreflightResult | null {
+    const existing = this.byKey.get(mapKey);
+    if (!existing) {
+      return null;
+    }
+    if (existing.requestFingerprint !== input.requestFingerprint) {
+      throw new AppError(
+        ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+        'Idempotency key was reused with a different payment request',
+        409,
+      );
+    }
+    return existing.result;
+  }
+
+  private async createAndStore(
+    mapKey: string,
+    input: PersistPreflightInput,
+  ): Promise<PreflightResult> {
     const requestId = randomUUID();
     const decisionId = randomUUID();
     let approvalId: string | null = null;
@@ -76,17 +136,14 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       evaluatedAt: input.evaluatedAt.toISOString(),
       correlationId: input.correlationId,
     };
-    this.byKey.set(
-      key(input.workspaceId, input.agentId, input.idempotencyKey),
-      {
-        requestId,
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        idempotencyKey: input.idempotencyKey,
-        requestFingerprint: input.requestFingerprint,
-        result,
-      },
-    );
+    this.byKey.set(mapKey, {
+      requestId,
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      idempotencyKey: input.idempotencyKey,
+      requestFingerprint: input.requestFingerprint,
+      result,
+    });
     return result;
   }
 }
