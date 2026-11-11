@@ -1,0 +1,60 @@
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  CurrentWorkspace,
+  type WorkspaceContext,
+} from '../identity/workspace-context';
+import { SettlePaymentDto } from './dto/settle-payment.dto';
+import {
+  TransactionResponseDto,
+  toTransactionResponse,
+} from './dto/transaction-response.dto';
+import { PaymentsService } from './payments.service';
+
+@ApiTags('payments')
+@ApiBearerAuth()
+@ApiSecurity('workspace-id')
+@Controller('payments')
+export class PaymentsController {
+  constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Post('settle')
+  @ApiOperation({
+    summary:
+      'Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.',
+  })
+  @ApiCreatedResponse({ type: TransactionResponseDto })
+  async settle(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Body() body: SettlePaymentDto,
+  ): Promise<TransactionResponseDto> {
+    const row = await this.paymentsService.settle({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      paymentRequestId: body.paymentRequestId,
+    });
+    return toTransactionResponse(row);
+  }
+
+  @Get('transactions/:id')
+  @ApiOperation({ summary: 'Get one settlement transaction by id' })
+  @ApiOkResponse({ type: TransactionResponseDto })
+  async get(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<TransactionResponseDto> {
+    const row = await this.paymentsService.get(
+      workspace.workspaceId,
+      workspace.userSubject,
+      id,
+    );
+    return toTransactionResponse(row);
+  }
+}

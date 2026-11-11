@@ -9,6 +9,7 @@ import { DevModule } from './modules/dev/dev.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { PoliciesModule } from './modules/policies/policies.module';
 import { PreflightModule } from './modules/preflight/preflight.module';
 
@@ -25,6 +26,7 @@ import { PreflightModule } from './modules/preflight/preflight.module';
     PoliciesModule,
     PreflightModule,
     ApprovalsModule,
+    PaymentsModule,
     DevModule,
   ],
   providers: [

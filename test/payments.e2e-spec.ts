@@ -1,0 +1,277 @@
+import { INestApplication, Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { configureApp } from '../src/app/http/configure-app';
+import { ErrorCodes } from '../src/app/errors/error-codes';
+import { AgentsController } from '../src/modules/agents/agents.controller';
+import { AgentsService } from '../src/modules/agents/agents.service';
+import { InMemoryAgentRepository } from '../src/modules/agents/infrastructure/in-memory-agent.repository';
+import { AGENT_REPOSITORY } from '../src/modules/agents/ports/agent.repository';
+import { InMemoryApprovalRepository } from '../src/modules/approvals/infrastructure/in-memory-approval.repository';
+import { APPROVAL_REPOSITORY } from '../src/modules/approvals/ports/approval.repository';
+import { InMemoryWorkspaceAccess } from '../src/modules/identity/in-memory-workspace-access';
+import { OidcAuthGuard } from '../src/modules/identity/oidc-auth.guard';
+import { WORKSPACE_ACCESS } from '../src/modules/identity/ports/workspace-access.port';
+import { TOKEN_VERIFIER } from '../src/modules/identity/token-verifier.port';
+import { InMemoryTransactionRepository } from '../src/modules/payments/infrastructure/in-memory-transaction.repository';
+import { InMemorySettlementContext } from '../src/modules/payments/infrastructure/in-memory-settlement-context';
+import { StubPaymentAdapter } from '../src/modules/payments/infrastructure/stub-payment.adapter';
+import { PaymentsController } from '../src/modules/payments/payments.controller';
+import { PaymentsService } from '../src/modules/payments/payments.service';
+import { PAYMENT_PORT } from '../src/modules/payments/ports/payment.port';
+import { SETTLEMENT_CONTEXT_PORT } from '../src/modules/payments/ports/settlement-context.port';
+import { TRANSACTION_REPOSITORY } from '../src/modules/payments/ports/transaction.repository';
+import { InMemoryPolicyRepository } from '../src/modules/policies/infrastructure/in-memory-policy.repository';
+import { PoliciesController } from '../src/modules/policies/policies.controller';
+import { PoliciesService } from '../src/modules/policies/policies.service';
+import { POLICY_REPOSITORY } from '../src/modules/policies/ports/policy.repository';
+import { InMemoryPreflightDecisionRepository } from '../src/modules/preflight/infrastructure/in-memory-preflight-decision.repository';
+import { StubRiskAdapter } from '../src/modules/preflight/infrastructure/stub-risk.adapter';
+import { StubTrustAdapter } from '../src/modules/preflight/infrastructure/stub-trust.adapter';
+import { PreflightController } from '../src/modules/preflight/preflight.controller';
+import { PreflightService } from '../src/modules/preflight/preflight.service';
+import { PREFLIGHT_DECISION_REPOSITORY } from '../src/modules/preflight/ports/preflight-decision.repository';
+import { RISK_PORT } from '../src/modules/preflight/ports/risk.port';
+import { TRUST_PORT } from '../src/modules/preflight/ports/trust.port';
+import { Decisions } from '../src/modules/policies/domain/decision';
+
+const workspaceId = 'ws_demo';
+const authState = { subject: 'user-1' };
+
+const sampleRules = {
+  dailyBudgetBaseUnits: '1000000',
+  perTransactionMaxBaseUnits: '250000',
+  approvalThresholdBaseUnits: '100000',
+  allowedAssets: ['USDC'],
+  allowedNetworks: ['eip155:84532'],
+  allowedCategories: ['data'],
+  velocityLimitPerHour: 20,
+};
+
+@Module({
+  controllers: [
+    AgentsController,
+    PoliciesController,
+    PreflightController,
+    PaymentsController,
+  ],
+  providers: [
+    AgentsService,
+    PoliciesService,
+    PreflightService,
+    PaymentsService,
+    InMemoryAgentRepository,
+    InMemoryPolicyRepository,
+    InMemoryPreflightDecisionRepository,
+    InMemoryApprovalRepository,
+    InMemoryTransactionRepository,
+    InMemorySettlementContext,
+    InMemoryWorkspaceAccess,
+    StubTrustAdapter,
+    StubRiskAdapter,
+    StubPaymentAdapter,
+    { provide: AGENT_REPOSITORY, useExisting: InMemoryAgentRepository },
+    { provide: POLICY_REPOSITORY, useExisting: InMemoryPolicyRepository },
+    {
+      provide: PREFLIGHT_DECISION_REPOSITORY,
+      useExisting: InMemoryPreflightDecisionRepository,
+    },
+    { provide: APPROVAL_REPOSITORY, useExisting: InMemoryApprovalRepository },
+    {
+      provide: TRANSACTION_REPOSITORY,
+      useExisting: InMemoryTransactionRepository,
+    },
+    {
+      provide: SETTLEMENT_CONTEXT_PORT,
+      useExisting: InMemorySettlementContext,
+    },
+    { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
+    { provide: TRUST_PORT, useExisting: StubTrustAdapter },
+    { provide: RISK_PORT, useExisting: StubRiskAdapter },
+    { provide: PAYMENT_PORT, useExisting: StubPaymentAdapter },
+    {
+      provide: TOKEN_VERIFIER,
+      useValue: {
+        verify: () => Promise.resolve({ subject: authState.subject }),
+      },
+    },
+    { provide: APP_GUARD, useClass: OidcAuthGuard },
+  ],
+})
+class PaymentsHttpTestModule {}
+
+describe('Payments API (e2e)', () => {
+  let app: INestApplication<App>;
+  let workspaceAccess: InMemoryWorkspaceAccess;
+  let settlementContexts: InMemorySettlementContext;
+  let agentId: string;
+
+  beforeEach(async () => {
+    authState.subject = 'user-1';
+    const moduleRef = await Test.createTestingModule({
+      imports: [PaymentsHttpTestModule],
+    }).compile();
+
+    workspaceAccess = moduleRef.get(InMemoryWorkspaceAccess);
+    settlementContexts = moduleRef.get(InMemorySettlementContext);
+    workspaceAccess.clear();
+    settlementContexts.clear();
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'user-1',
+      role: 'OWNER',
+    });
+
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+
+    const agent = await request(app.getHttpServer())
+      .post('/v1/agents')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ name: 'ResearchBot' })
+      .expect(201);
+    agentId = agent.body.id;
+
+    await request(app.getHttpServer())
+      .post(`/v1/agents/${agentId}/policies`)
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ rules: sampleRules })
+      .expect(201);
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('settles an ALLOW preflight and is idempotent', async () => {
+    const preflight = await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({
+        agentId,
+        idempotencyKey: 'e2e-pay-allow-001',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+      })
+      .expect(201);
+
+    expect(preflight.body.decision).toBe('ALLOW');
+
+    settlementContexts.seed({
+      paymentRequestId: preflight.body.requestId,
+      workspaceId,
+      agentId,
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      decision: Decisions.ALLOW,
+      policyVersion: preflight.body.policyVersion,
+      policyHash: preflight.body.policyHash,
+      approvalId: null,
+      correlationId: preflight.body.correlationId,
+    });
+
+    const first = await request(app.getHttpServer())
+      .post('/v1/payments/settle')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ paymentRequestId: preflight.body.requestId })
+      .expect(201);
+
+    expect(first.body.status).toBe('SETTLED');
+    expect(first.body.settlementReference).toMatch(/^stub:/);
+
+    const second = await request(app.getHttpServer())
+      .post('/v1/payments/settle')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ paymentRequestId: preflight.body.requestId })
+      .expect(201);
+
+    expect(second.body.id).toBe(first.body.id);
+
+    await request(app.getHttpServer())
+      .get(`/v1/payments/transactions/${first.body.id}`)
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.id).toBe(first.body.id);
+        expect(body.status).toBe('SETTLED');
+      });
+  });
+
+  it('refuses settlement for BLOCK decisions', async () => {
+    settlementContexts.seed({
+      paymentRequestId: 'prq_block_e2e',
+      workspaceId,
+      agentId,
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      decision: Decisions.BLOCK,
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    await request(app.getHttpServer())
+      .post('/v1/payments/settle')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ paymentRequestId: 'prq_block_e2e' })
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.PAYMENT_SETTLEMENT_DENIED);
+      });
+  });
+
+  it('rejects REVIEWER settlement attempts', async () => {
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'reviewer-1',
+      role: 'REVIEWER',
+    });
+    authState.subject = 'reviewer-1';
+
+    settlementContexts.seed({
+      paymentRequestId: 'prq_role_e2e',
+      workspaceId,
+      agentId,
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: null,
+      decision: Decisions.ALLOW,
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    await request(app.getHttpServer())
+      .post('/v1/payments/settle')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ paymentRequestId: 'prq_role_e2e' })
+      .expect(403)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
+      });
+  });
+});

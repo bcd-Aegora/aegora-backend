@@ -1,0 +1,25 @@
+export const PAYMENT_PORT = Symbol('PAYMENT_PORT');
+
+export type PaymentExecuteInput = {
+  paymentRequestId: string;
+  workspaceId: string;
+  agentId: string;
+  amountBaseUnits: string;
+  asset: string;
+  network: string;
+  providerId: string;
+  category: string | null;
+};
+
+export type PaymentExecuteOutcome = 'SETTLED' | 'FAILED';
+
+export type PaymentExecuteResult = {
+  outcome: PaymentExecuteOutcome;
+  /** Adapter-specific reference (stub uses `stub:<uuid>`). Never a signing key. */
+  settlementReference: string | null;
+  failureDetail: string | null;
+};
+
+export type PaymentPort = {
+  execute(input: PaymentExecuteInput): Promise<PaymentExecuteResult>;
+};

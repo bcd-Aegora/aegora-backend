@@ -667,6 +667,85 @@
         ]
       }
     },
+    "/v1/payments/settle": {
+      "post": {
+        "operationId": "PaymentsController_settle",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettlePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/transactions/{id}": {
+      "get": {
+        "operationId": "PaymentsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one settlement transaction by id",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/dev/bootstrap": {
       "post": {
         "operationId": "DevBootstrapController_bootstrapDemo",
@@ -1216,6 +1295,106 @@
             "description": "Optional note recorded with the human decision"
           }
         }
+      },
+      "SettlePaymentDto": {
+        "type": "object",
+        "properties": {
+          "paymentRequestId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Payment request id from preflight"
+          }
+        },
+        "required": [
+          "paymentRequestId"
+        ]
+      },
+      "TransactionResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "CREATED",
+              "SUBMITTED",
+              "SETTLED",
+              "FAILED",
+              "UNCERTAIN"
+            ],
+            "type": "string"
+          },
+          "settlementReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBySubject": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "agentId",
+          "paymentRequestId",
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId",
+          "status",
+          "settlementReference",
+          "failureDetail",
+          "createdBySubject",
+          "correlationId",
+          "submittedAt",
+          "completedAt",
+          "createdAt",
+          "updatedAt"
+        ]
       },
       "ApiErrorDetailDto": {
         "type": "object",

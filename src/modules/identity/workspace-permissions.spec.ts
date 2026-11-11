@@ -60,6 +60,18 @@ describe('roleAllows Matrix A', () => {
       DEVELOPER: false,
       REVIEWER: false,
     },
+    [WorkspacePermissions.PAYMENTS_READ]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: true,
+      REVIEWER: true,
+    },
+    [WorkspacePermissions.PAYMENTS_EXECUTE]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: true,
+      REVIEWER: false,
+    },
   };
 
   for (const permission of Object.values(WorkspacePermissions)) {

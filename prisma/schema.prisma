@@ -42,6 +42,14 @@ enum ApprovalStatus {
   EXPIRED
 }
 
+enum TransactionStatus {
+  CREATED
+  SUBMITTED
+  SETTLED
+  FAILED
+  UNCERTAIN
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -120,6 +128,7 @@ model PaymentRequest {
   createdAt          DateTime         @default(now()) @map("created_at")
   decision           PolicyDecision?
   approval           ApprovalRequest?
+  transaction        Transaction?
 
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId])
@@ -171,4 +180,29 @@ model ApprovalRequest {
 
   @@index([workspaceId, status])
   @@map("approval_requests")
+}
+
+model Transaction {
+  id                   String            @id @default(cuid())
+  workspaceId          String            @map("workspace_id")
+  agentId              String            @map("agent_id")
+  paymentRequestId     String            @unique @map("payment_request_id")
+  amountBaseUnits      String            @map("amount_base_units")
+  asset                String
+  network              String
+  providerId           String            @map("provider_id")
+  status               TransactionStatus @default(CREATED)
+  settlementReference  String?           @map("settlement_reference")
+  failureDetail        String?           @map("failure_detail")
+  createdBySubject     String            @map("created_by_subject")
+  correlationId        String?           @map("correlation_id")
+  submittedAt          DateTime?         @map("submitted_at")
+  completedAt          DateTime?         @map("completed_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+  paymentRequest       PaymentRequest    @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, agentId])
+  @@map("transactions")
 }

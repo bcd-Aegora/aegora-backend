@@ -2,7 +2,7 @@
 
 Aegora control-plane backend: agents, policies, preflight, approvals, trust/risk integration, payment orchestration, transactions, receipts, workers and PostgreSQL persistence.
 
-**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals. Settlement/payments come later.
+**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals → **stub** settlement (`POST /v1/payments/settle`). The stub adapter is not a real payment: no RPC, facilitator, or signing keys.
 
 ## Run locally
 
