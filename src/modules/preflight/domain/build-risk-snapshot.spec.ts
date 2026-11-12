@@ -6,17 +6,18 @@ import {
 } from './build-risk-snapshot';
 
 describe('buildRiskSnapshot', () => {
-  it('flags duplicates and sums settled spend', () => {
+  it('flags duplicates and sums settled spend plus open holds', () => {
     const snapshot = buildRiskSnapshot({
       fingerprintSeenBefore: true,
       requestsInLastHour: 3,
       settledTodayBaseUnits: ['100', '250'],
+      openHoldBaseUnits: ['50'],
       settledMonthBaseUnits: ['100', '250', '50'],
     });
 
     expect(snapshot).toEqual({
       isDuplicate: true,
-      spentTodayBaseUnits: '350',
+      spentTodayBaseUnits: '400',
       spentMonthBaseUnits: '400',
       requestsInLastHour: 3,
     });

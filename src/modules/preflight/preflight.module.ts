@@ -3,6 +3,7 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { AgentsModule } from '../agents/agents.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { PoliciesModule } from '../policies/policies.module';
+import { RiskModule } from '../risk/risk.module';
 import { PrismaPreflightDecisionRepository } from './infrastructure/prisma-preflight-decision.repository';
 import { PrismaRiskAdapter } from './infrastructure/prisma-risk.adapter';
 import { StubTrustAdapter } from './infrastructure/stub-trust.adapter';
@@ -13,7 +14,13 @@ import { RISK_PORT } from './ports/risk.port';
 import { TRUST_PORT } from './ports/trust.port';
 
 @Module({
-  imports: [DatabaseModule, AgentsModule, PoliciesModule, WorkspaceAccessModule],
+  imports: [
+    DatabaseModule,
+    AgentsModule,
+    PoliciesModule,
+    WorkspaceAccessModule,
+    RiskModule,
+  ],
 
   controllers: [PreflightController],
   providers: [

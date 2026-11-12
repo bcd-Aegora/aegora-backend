@@ -50,6 +50,12 @@ enum TransactionStatus {
   UNCERTAIN
 }
 
+enum BudgetHoldStatus {
+  OPEN
+  COMMITTED
+  RELEASED
+}
+
 enum PaymentAuthorizationStatus {
   AUTHORIZED
   CONSUMED
@@ -287,4 +293,22 @@ model PaidService {
   @@index([workspaceId, status])
   @@index([providerId])
   @@map("paid_services")
+}
+
+/// Daily budget hold for one payment intent (atomic reserve / commit / release).
+model BudgetHold {
+  id               String           @id @default(cuid())
+  workspaceId      String           @map("workspace_id")
+  agentId          String           @map("agent_id")
+  idempotencyKey   String           @map("idempotency_key")
+  paymentRequestId String           @unique @map("payment_request_id")
+  amountBaseUnits  String           @map("amount_base_units")
+  dayUtc           DateTime         @map("day_utc") @db.Date
+  status           BudgetHoldStatus @default(OPEN)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, agentId, idempotencyKey])
+  @@index([workspaceId, agentId, dayUtc, status])
+  @@map("budget_holds")
 }

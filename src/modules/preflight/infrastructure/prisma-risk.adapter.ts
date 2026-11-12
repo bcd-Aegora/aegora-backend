@@ -11,8 +11,7 @@ import {
 import type { RiskLookup, RiskPort } from '../ports/risk.port';
 
 /**
- * Deterministic risk facts from payment_requests + settled transactions.
- * Spend is SETTLED-only until atomic reservation lands (see R3 plan).
+ * Deterministic risk facts from payment_requests, settled txs, and OPEN budget holds.
  */
 @Injectable()
 export class PrismaRiskAdapter implements RiskPort {
@@ -24,7 +23,7 @@ export class PrismaRiskAdapter implements RiskPort {
     const dayStart = utcDayStart(now);
     const monthStart = utcMonthStart(now);
 
-    const [fingerprintCount, requestsInLastHour, settledRows] =
+    const [fingerprintCount, requestsInLastHour, settledRows, openHolds] =
       await Promise.all([
         this.prisma.paymentRequest.count({
           where: {
@@ -52,6 +51,15 @@ export class PrismaRiskAdapter implements RiskPort {
             completedAt: true,
           },
         }),
+        this.prisma.budgetHold.findMany({
+          where: {
+            workspaceId: lookup.workspaceId,
+            agentId: lookup.agentId,
+            dayUtc: dayStart,
+            status: 'OPEN',
+          },
+          select: { amountBaseUnits: true },
+        }),
       ]);
 
     const settledTodayBaseUnits = settledRows
@@ -65,6 +73,7 @@ export class PrismaRiskAdapter implements RiskPort {
       fingerprintSeenBefore: fingerprintCount > 0,
       requestsInLastHour,
       settledTodayBaseUnits,
+      openHoldBaseUnits: openHolds.map((h) => h.amountBaseUnits),
       settledMonthBaseUnits,
     });
   }

@@ -61,6 +61,9 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
       const created = await this.prisma.$transaction(async (tx) => {
         const paymentRequest = await tx.paymentRequest.create({
           data: {
+            ...(input.paymentRequestId?.trim()
+              ? { id: input.paymentRequestId.trim() }
+              : {}),
             workspaceId: input.workspaceId,
             agentId: input.agentId,
             idempotencyKey: input.idempotencyKey,

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import {
@@ -10,6 +10,10 @@ import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
+import {
+  BUDGET_PORT,
+  type BudgetPort,
+} from '../risk/ports/budget.port';
 import type { TransactionRecord } from './domain/transaction';
 import {
   TransactionStatuses,
@@ -67,6 +71,7 @@ export class PaymentsService {
     @Inject(PAYMENT_PORT) private readonly payments: PaymentPort,
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -232,6 +237,15 @@ export class PaymentsService {
         404,
       );
     }
+
+    if (this.budget) {
+      if (nextStatus === TransactionStatuses.SETTLED) {
+        await this.budget.commit(context.paymentRequestId);
+      } else {
+        await this.budget.release(context.paymentRequestId);
+      }
+    }
+
     return this.withDecisionEvidence(completed, context);
   }
 

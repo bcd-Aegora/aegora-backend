@@ -19,6 +19,8 @@ export type PersistPreflightInput = {
   workspaceId: string;
   agentId: string;
   idempotencyKey: string;
+  /** Stable id when budget reservation already allocated one. */
+  paymentRequestId?: string;
   amountBaseUnits: string;
   asset: string;
   network: string;

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
@@ -7,7 +7,12 @@ import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
+import { ReasonCodes } from '../policies/domain/reason-codes';
 import { PoliciesService } from '../policies/policies.service';
+import {
+  BUDGET_PORT,
+  type BudgetPort,
+} from '../risk/ports/budget.port';
 import { requestFingerprint } from './domain/request-fingerprint';
 import type { PreflightResult } from './domain/preflight-result';
 import {
@@ -44,6 +49,7 @@ export class PreflightService {
     @Inject(TRUST_PORT) private readonly trust: TrustPort,
     @Inject(RISK_PORT) private readonly risk: RiskPort,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
   ) {}
 
   async run(command: RunPreflightCommand): Promise<PreflightResult> {
@@ -101,7 +107,7 @@ export class PreflightService {
     ]);
 
     const now = command.now ?? new Date();
-    const evaluation = evaluatePolicy({
+    let evaluation = evaluatePolicy({
       agentStatus: agent.status,
       policyVersion: policy.version,
       policyHash: policy.policyHash,
@@ -118,6 +124,31 @@ export class PreflightService {
       now,
     });
 
+    let paymentRequestId: string | undefined;
+    if (
+      this.budget &&
+      (evaluation.decision === Decisions.ALLOW ||
+        evaluation.decision === Decisions.REVIEW)
+    ) {
+      const reserved = await this.budget.tryReserve({
+        workspaceId: command.workspaceId,
+        agentId: agent.id,
+        idempotencyKey: command.idempotencyKey,
+        amountBaseUnits: command.amountBaseUnits,
+        dailyBudgetBaseUnits: policy.rules.dailyBudgetBaseUnits,
+        now,
+      });
+      if (!reserved.ok) {
+        evaluation = {
+          ...evaluation,
+          decision: Decisions.BLOCK,
+          reasonCodes: [ReasonCodes.DAILY_BUDGET_EXCEEDED],
+        };
+      } else {
+        paymentRequestId = reserved.paymentRequestId;
+      }
+    }
+
     const evaluatedAt = new Date(evaluation.evaluatedAt);
     const approvalExpiresAt =
       evaluation.decision === Decisions.REVIEW
@@ -128,6 +159,7 @@ export class PreflightService {
       workspaceId: command.workspaceId,
       agentId: agent.id,
       idempotencyKey: command.idempotencyKey,
+      paymentRequestId,
       amountBaseUnits: command.amountBaseUnits,
       asset: command.asset.trim(),
       network: command.network.trim(),

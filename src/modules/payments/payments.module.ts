@@ -4,6 +4,7 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { ProvidersModule } from '../providers/providers.module';
+import { RiskModule } from '../risk/risk.module';
 import { CatalogPayToResolver } from './infrastructure/catalog-payto.resolver';
 import { InProcessPaymentManagerAdapter } from './infrastructure/in-process-payment-manager.adapter';
 import { PrismaPaymentAuthorizationRepository } from './infrastructure/prisma-payment-authorization.repository';
@@ -31,6 +32,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     WorkspaceAccessModule,
     ApprovalsModule,
     ProvidersModule,
+    RiskModule,
   ],
   controllers: [PaymentsController],
   providers: [

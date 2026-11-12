@@ -7,6 +7,8 @@ export type RiskFacts = {
   requestsInLastHour: number;
   /** SETTLED amounts (base units) completed today (UTC). */
   settledTodayBaseUnits: readonly string[];
+  /** OPEN budget holds for today (UTC) — reserved but not yet settled. */
+  openHoldBaseUnits?: readonly string[];
   /** SETTLED amounts (base units) completed this calendar month (UTC). */
   settledMonthBaseUnits: readonly string[];
 };
@@ -15,7 +17,10 @@ export type RiskFacts = {
 export function buildRiskSnapshot(facts: RiskFacts): RiskSnapshot {
   return {
     isDuplicate: facts.fingerprintSeenBefore,
-    spentTodayBaseUnits: sumBaseUnits(facts.settledTodayBaseUnits),
+    spentTodayBaseUnits: sumBaseUnits([
+      ...facts.settledTodayBaseUnits,
+      ...(facts.openHoldBaseUnits ?? []),
+    ]),
     spentMonthBaseUnits: sumBaseUnits(facts.settledMonthBaseUnits),
     requestsInLastHour: Math.max(0, Math.floor(facts.requestsInLastHour)),
   };

@@ -130,7 +130,9 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
     mapKey: string,
     input: PersistPreflightInput,
   ): Promise<PreflightResult> {
-    const requestId = randomUUID();
+    const requestId = input.paymentRequestId?.trim()
+      ? input.paymentRequestId.trim()
+      : randomUUID();
     const decisionId = randomUUID();
     let approvalId: string | null = null;
 
