@@ -18,13 +18,24 @@ import { TOKEN_VERIFIER } from '../src/modules/identity/token-verifier.port';
 import { InMemoryPaymentAuthorizationRepository } from '../src/modules/payments/infrastructure/in-memory-payment-authorization.repository';
 import { InMemoryTransactionRepository } from '../src/modules/payments/infrastructure/in-memory-transaction.repository';
 import { InMemorySettlementContext } from '../src/modules/payments/infrastructure/in-memory-settlement-context';
+import { InProcessPaymentManagerAdapter } from '../src/modules/payments/infrastructure/in-process-payment-manager.adapter';
+import {
+  StaticAssetAddressResolver,
+  StaticPayToResolver,
+} from '../src/modules/payments/infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from '../src/modules/payments/infrastructure/stub-payment.adapter';
 import { PaymentsController } from '../src/modules/payments/payments.controller';
 import { PaymentsService } from '../src/modules/payments/payments.service';
 import { PAYMENT_AUTHORIZATION_PORT } from '../src/modules/payments/ports/payment-authorization.port';
+import { PAYMENT_MANAGER_PORT } from '../src/modules/payments/ports/payment-manager.port';
 import { PAYMENT_PORT } from '../src/modules/payments/ports/payment.port';
+import {
+  ASSET_ADDRESS_RESOLVER_PORT,
+  PAYTO_RESOLVER_PORT,
+} from '../src/modules/payments/ports/payto.resolver.port';
 import { SETTLEMENT_CONTEXT_PORT } from '../src/modules/payments/ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from '../src/modules/payments/ports/transaction.repository';
+import { ConfigModule } from '@nestjs/config';
 import { InMemoryPolicyRepository } from '../src/modules/policies/infrastructure/in-memory-policy.repository';
 import { PoliciesController } from '../src/modules/policies/policies.controller';
 import { PoliciesService } from '../src/modules/policies/policies.service';
@@ -53,6 +64,7 @@ const sampleRules = {
 };
 
 @Module({
+  imports: [ConfigModule.forRoot({ isGlobal: true })],
   controllers: [
     AgentsController,
     PoliciesController,
@@ -71,6 +83,9 @@ const sampleRules = {
     InMemoryTransactionRepository,
     InMemorySettlementContext,
     InMemoryPaymentAuthorizationRepository,
+    InProcessPaymentManagerAdapter,
+    StaticPayToResolver,
+    StaticAssetAddressResolver,
     InMemoryWorkspaceAccess,
     StubTrustAdapter,
     StubRiskAdapter,
@@ -93,6 +108,15 @@ const sampleRules = {
     {
       provide: PAYMENT_AUTHORIZATION_PORT,
       useExisting: InMemoryPaymentAuthorizationRepository,
+    },
+    {
+      provide: PAYMENT_MANAGER_PORT,
+      useExisting: InProcessPaymentManagerAdapter,
+    },
+    { provide: PAYTO_RESOLVER_PORT, useExisting: StaticPayToResolver },
+    {
+      provide: ASSET_ADDRESS_RESOLVER_PORT,
+      useExisting: StaticAssetAddressResolver,
     },
     { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
     { provide: TRUST_PORT, useExisting: StubTrustAdapter },

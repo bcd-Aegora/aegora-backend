@@ -19,7 +19,17 @@ import {
   PAYMENT_AUTHORIZATION_PORT,
   type PaymentAuthorizationPort,
 } from './ports/payment-authorization.port';
+import {
+  PAYMENT_MANAGER_PORT,
+  type PaymentManagerPort,
+} from './ports/payment-manager.port';
 import { PAYMENT_PORT, type PaymentPort } from './ports/payment.port';
+import {
+  ASSET_ADDRESS_RESOLVER_PORT,
+  PAYTO_RESOLVER_PORT,
+  type AssetAddressResolverPort,
+  type PayToResolverPort,
+} from './ports/payto.resolver.port';
 import {
   SETTLEMENT_CONTEXT_PORT,
   type SettlementContextPort,
@@ -48,6 +58,12 @@ export class PaymentsService {
     private readonly settlementContexts: SettlementContextPort,
     @Inject(PAYMENT_AUTHORIZATION_PORT)
     private readonly authorizations: PaymentAuthorizationPort,
+    @Inject(PAYMENT_MANAGER_PORT)
+    private readonly paymentManager: PaymentManagerPort,
+    @Inject(PAYTO_RESOLVER_PORT)
+    private readonly payToResolver: PayToResolverPort,
+    @Inject(ASSET_ADDRESS_RESOLVER_PORT)
+    private readonly assetResolver: AssetAddressResolverPort,
     @Inject(PAYMENT_PORT) private readonly payments: PaymentPort,
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
@@ -88,6 +104,7 @@ export class PaymentsService {
     const now = command.now ?? new Date();
     await this.assertSettlementAllowed(context, now);
 
+    const expiresAt = new Date(now.getTime() + AUTHORIZATION_TTL_MS);
     const authorization = await this.authorizations.authorize({
       paymentRequestId: context.paymentRequestId,
       workspaceId: context.workspaceId,
@@ -99,7 +116,29 @@ export class PaymentsService {
       policyVersion: context.policyVersion,
       policyHash: context.policyHash,
       approvalId: context.approvalId,
-      expiresAt: new Date(now.getTime() + AUTHORIZATION_TTL_MS),
+      expiresAt,
+    });
+
+    const payTo = await this.payToResolver.resolve(context.providerId);
+    const assetAddress = await this.assetResolver.resolve(
+      context.asset,
+      context.network,
+    );
+    const bound = {
+      paymentId: authorization.nonce,
+      agentId: context.agentId,
+      payTo,
+      assetAddress,
+      amountBaseUnits: context.amountBaseUnits,
+    };
+
+    await this.paymentManager.authorize({
+      ...bound,
+      policyHash: context.policyHash,
+      policyVersion: context.policyVersion,
+      approvalRef: context.approvalId,
+      expiresAt,
+      now,
     });
 
     const created = await this.transactions.create({
@@ -141,6 +180,15 @@ export class PaymentsService {
       );
     }
 
+    const ready = await this.paymentManager.isReady(bound, now);
+    if (!ready) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        'PaymentManager authorization is not ready for settlement',
+        409,
+      );
+    }
+
     const result = await this.payments.execute({
       authorizationId: authorization.id,
       paymentRequestId: context.paymentRequestId,
@@ -154,7 +202,8 @@ export class PaymentsService {
       now,
     });
 
-    await this.authorizations.consume(authorization.id, new Date());
+    await this.paymentManager.consume(bound, now);
+    await this.authorizations.consume(authorization.id, now);
 
     const nextStatus =
       result.outcome === 'SETTLED'

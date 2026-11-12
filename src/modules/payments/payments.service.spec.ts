@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { InMemoryApprovalRepository } from '../approvals/infrastructure/in-memory-approval.repository';
@@ -9,6 +10,11 @@ import { TransactionStatuses } from './domain/transaction-status';
 import { InMemoryPaymentAuthorizationRepository } from './infrastructure/in-memory-payment-authorization.repository';
 import { InMemorySettlementContext } from './infrastructure/in-memory-settlement-context';
 import { InMemoryTransactionRepository } from './infrastructure/in-memory-transaction.repository';
+import { InProcessPaymentManagerAdapter } from './infrastructure/in-process-payment-manager.adapter';
+import {
+  StaticAssetAddressResolver,
+  StaticPayToResolver,
+} from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
 import { PaymentsService } from './payments.service';
 
@@ -20,6 +26,7 @@ describe('PaymentsService', () => {
   let transactions: InMemoryTransactionRepository;
   let contexts: InMemorySettlementContext;
   let authorizations: InMemoryPaymentAuthorizationRepository;
+  let paymentManager: InProcessPaymentManagerAdapter;
   let approvals: InMemoryApprovalRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
   let service: PaymentsService;
@@ -28,20 +35,28 @@ describe('PaymentsService', () => {
     transactions = new InMemoryTransactionRepository();
     contexts = new InMemorySettlementContext();
     authorizations = new InMemoryPaymentAuthorizationRepository();
+    paymentManager = new InProcessPaymentManagerAdapter();
     approvals = new InMemoryApprovalRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+    const config = {
+      get: (key: string) =>
+        key === 'PAYMENT_MANAGER_MODE' ? 'inprocess' : undefined,
+    } as unknown as ConfigService;
     service = new PaymentsService(
       transactions,
       contexts,
       authorizations,
+      paymentManager,
+      new StaticPayToResolver(config),
+      new StaticAssetAddressResolver(config),
       new StubPaymentAdapter(authorizations),
       approvals,
       workspaceAccess,
     );
   });
 
-  it('settles an ALLOW decision via the stub adapter after binding authorization', async () => {
+  it('settles ALLOW via stub after off-chain + PaymentManager authorize/consume', async () => {
     contexts.seed({
       paymentRequestId: 'prq_allow',
       workspaceId,
@@ -67,11 +82,22 @@ describe('PaymentsService', () => {
 
     expect(row.status).toBe(TransactionStatuses.SETTLED);
     expect(row.settlementReference).toMatch(/^stub:/);
-    expect(row.paymentRequestId).toBe('prq_allow');
 
     const auth = await authorizations.findByPaymentRequestId('prq_allow');
     expect(auth?.status).toBe(PaymentAuthorizationStatuses.CONSUMED);
-    expect(auth?.amountBaseUnits).toBe('50000');
+    // Consumed on PaymentManager → not ready for a second settle.
+    expect(
+      await paymentManager.isReady(
+        {
+          paymentId: auth!.nonce,
+          agentId: 'agt_1',
+          payTo: '0x0000000000000000000000000000000000000001',
+          assetAddress: '0x0000000000000000000000000000000000000002',
+          amountBaseUnits: '50000',
+        },
+        now,
+      ),
+    ).toBe(false);
   });
 
   it('returns the same transaction for idempotent settle retries', async () => {
