@@ -2,7 +2,7 @@
 
 Aegora control-plane backend: agents, policies, preflight, approvals, trust/risk integration, payment orchestration, transactions, receipts, workers and PostgreSQL persistence.
 
-**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals → bound payment authorization → PaymentManager gate → settlement (`POST /v1/payments/settle`). Default `PAYMENT_ADAPTER=stub` is not a real payment. Default `PAYMENT_MANAGER_MODE=inprocess` mirrors authorize/consume rules locally (not a chain tx). Set `PAYMENT_MANAGER_MODE=rpc` with `BLOCKCHAIN_RPC_URL`, `AEGORA_PAYMENT_MANAGER_ADDRESS`, and `PAYMENT_AUTHORIZER_PRIVATE_KEY` to submit real PaymentManager txs (never commit keys). `PAYMENT_ADAPTER=x402` remains fail-closed until facilitator + signer settlement is enabled.
+**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → providers/services (`payTo`) → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals → bound payment authorization → PaymentManager gate → settlement (`POST /v1/payments/settle`). Default `PAYMENT_ADAPTER=stub` is not a real payment. Default `PAYMENT_MANAGER_MODE=inprocess` mirrors authorize/consume rules locally (not a chain tx). Set `PAYMENT_MANAGER_MODE=rpc` with RPC URL, PaymentManager address, and authorizer key for on-chain auth txs. Set `PAYMENT_ADAPTER=x402` with facilitator URL + `PAYMENT_SIGNER_MODE=env` + `PAYMENT_SIGNER_PRIVATE_KEY` (+ PaymentManager address) for sandbox exact settlement via `@x402/*` (never commit keys).
 
 ## Run locally
 

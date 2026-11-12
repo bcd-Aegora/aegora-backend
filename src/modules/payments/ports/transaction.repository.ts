@@ -28,6 +28,7 @@ export type TransactionRepository = {
     paymentRequestId: string,
   ): Promise<TransactionRecord | null>;
   findById(id: string): Promise<TransactionRecord | null>;
+  listByWorkspace(workspaceId: string): Promise<TransactionRecord[]>;
   create(input: CreateTransactionInput): Promise<TransactionRecord>;
   markSubmitted(id: string, submittedAt: Date): Promise<TransactionRecord | null>;
   complete(input: CompleteTransactionInput): Promise<TransactionRecord | null>;

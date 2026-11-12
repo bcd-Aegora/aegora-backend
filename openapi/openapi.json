@@ -667,6 +667,237 @@
         ]
       }
     },
+    "/v1/providers": {
+      "post": {
+        "operationId": "ProvidersController_createProvider",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProviderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register a provider in the workspace",
+        "tags": [
+          "providers"
+        ]
+      },
+      "get": {
+        "operationId": "ProvidersController_listProviders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List providers in the workspace",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/providers/{providerId}/services": {
+      "post": {
+        "operationId": "ProvidersController_createService",
+        "parameters": [
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePaidServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register a paid service with payTo address",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services": {
+      "get": {
+        "operationId": "ProvidersController_listServices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaidServiceResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List paid services in the workspace",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services/{serviceId}/pause": {
+      "post": {
+        "operationId": "ProvidersController_pauseService",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause a paid service (agents should not pay it)",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services/{serviceId}/resume": {
+      "post": {
+        "operationId": "ProvidersController_resumeService",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume a paused paid service",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/v1/payments/settle": {
       "post": {
         "operationId": "PaymentsController_settle",
@@ -702,6 +933,39 @@
           }
         ],
         "summary": "Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/transactions": {
+      "get": {
+        "operationId": "PaymentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransactionResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List settlement transactions in the workspace",
         "tags": [
           "payments"
         ]
@@ -1295,6 +1559,162 @@
             "description": "Optional note recorded with the human decision"
           }
         }
+      },
+      "CreateProviderDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Acme Data API"
+          },
+          "verified": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ProviderResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "name",
+          "status",
+          "verified",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreatePaidServiceDto": {
+        "type": "object",
+        "properties": {
+          "externalKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "example": "prov_demo",
+            "description": "Stable key used as paymentRequest.providerId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Research feed"
+          },
+          "payTo": {
+            "type": "string",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "example": "0x00000000000000000000000000000000000000a1"
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "eip155:84532"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "example": "data"
+          }
+        },
+        "required": [
+          "externalKey",
+          "name",
+          "payTo",
+          "network"
+        ]
+      },
+      "PaidServiceResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "externalKey": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payTo": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "providerId",
+          "externalKey",
+          "name",
+          "payTo",
+          "network",
+          "category",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ]
       },
       "SettlePaymentDto": {
         "type": "object",

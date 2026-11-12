@@ -3,15 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
+import { ProvidersModule } from '../providers/providers.module';
+import { CatalogPayToResolver } from './infrastructure/catalog-payto.resolver';
 import { InProcessPaymentManagerAdapter } from './infrastructure/in-process-payment-manager.adapter';
 import { PrismaPaymentAuthorizationRepository } from './infrastructure/prisma-payment-authorization.repository';
 import { PrismaSettlementContextAdapter } from './infrastructure/prisma-settlement-context.adapter';
 import { PrismaTransactionRepository } from './infrastructure/prisma-transaction.repository';
 import { RpcPaymentManagerAdapter } from './infrastructure/rpc-payment-manager.adapter';
-import {
-  StaticAssetAddressResolver,
-  StaticPayToResolver,
-} from './infrastructure/static-payto.resolver';
+import { StaticAssetAddressResolver } from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
 import { PaymentsController } from './payments.controller';
@@ -27,7 +26,12 @@ import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
 
 @Module({
-  imports: [DatabaseModule, WorkspaceAccessModule, ApprovalsModule],
+  imports: [
+    DatabaseModule,
+    WorkspaceAccessModule,
+    ApprovalsModule,
+    ProvidersModule,
+  ],
   controllers: [PaymentsController],
   providers: [
     PaymentsService,
@@ -36,7 +40,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     PrismaPaymentAuthorizationRepository,
     InProcessPaymentManagerAdapter,
     RpcPaymentManagerAdapter,
-    StaticPayToResolver,
+    CatalogPayToResolver,
     StaticAssetAddressResolver,
     StubPaymentAdapter,
     X402SandboxPaymentAdapter,
@@ -54,7 +58,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     },
     {
       provide: PAYTO_RESOLVER_PORT,
-      useExisting: StaticPayToResolver,
+      useExisting: CatalogPayToResolver,
     },
     {
       provide: ASSET_ADDRESS_RESOLVER_PORT,

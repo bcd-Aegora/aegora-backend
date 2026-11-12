@@ -10,6 +10,10 @@ export type PaymentExecuteInput = {
   network: string;
   providerId: string;
   category: string | null;
+  /** Resolved on-chain recipient (catalog / map). Required for x402. */
+  payTo?: string;
+  /** Resolved ERC-20 (or asset) contract address. Required for x402. */
+  assetAddress?: string;
   now?: Date;
 };
 

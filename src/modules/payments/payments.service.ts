@@ -119,7 +119,10 @@ export class PaymentsService {
       expiresAt,
     });
 
-    const payTo = await this.payToResolver.resolve(context.providerId);
+    const payTo = await this.payToResolver.resolve(
+      context.workspaceId,
+      context.providerId,
+    );
     const assetAddress = await this.assetResolver.resolve(
       context.asset,
       context.network,
@@ -199,6 +202,8 @@ export class PaymentsService {
       network: context.network,
       providerId: context.providerId,
       category: context.category,
+      payTo,
+      assetAddress,
       now,
     });
 
@@ -246,6 +251,18 @@ export class PaymentsService {
       );
     }
     return row;
+  }
+
+  async list(
+    workspaceId: string,
+    userSubject: string,
+  ): Promise<TransactionRecord[]> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.PAYMENTS_READ,
+    );
+    return this.transactions.listByWorkspace(workspaceId);
   }
 
   private async assertSettlementAllowed(

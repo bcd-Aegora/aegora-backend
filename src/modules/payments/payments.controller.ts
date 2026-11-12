@@ -43,6 +43,19 @@ export class PaymentsController {
     return toTransactionResponse(row);
   }
 
+  @Get('transactions')
+  @ApiOperation({ summary: 'List settlement transactions in the workspace' })
+  @ApiOkResponse({ type: TransactionResponseDto, isArray: true })
+  async list(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+  ): Promise<TransactionResponseDto[]> {
+    const rows = await this.paymentsService.list(
+      workspace.workspaceId,
+      workspace.userSubject,
+    );
+    return rows.map(toTransactionResponse);
+  }
+
   @Get('transactions/:id')
   @ApiOperation({ summary: 'Get one settlement transaction by id' })
   @ApiOkResponse({ type: TransactionResponseDto })

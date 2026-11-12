@@ -6,22 +6,20 @@ import type {
   AssetAddressResolverPort,
   PayToResolverPort,
 } from '../ports/payto.resolver.port';
+import { parseAddressMap } from './address-map';
 import { syntheticAddressFromId } from './in-process-payment-manager.adapter';
 
 /**
- * Resolves providerId → payTo address.
- * 1) providerId already an address
- * 2) AEGORA_PAYTO_MAP JSON object { "prov_1": "0x..." }
- * 3) if PAYMENT_MANAGER_MODE=inprocess (default), synthetic address from id
+ * Env/synthetic payTo resolver (no catalog). Kept for unit tests without ProvidersModule.
  */
 @Injectable()
 export class StaticPayToResolver implements PayToResolverPort {
   constructor(private readonly config: ConfigService) {}
 
-  async resolve(providerId: string): Promise<string> {
+  async resolve(_workspaceId: string, providerId: string): Promise<string> {
     const trimmed = providerId.trim();
     if (/^0x[a-fA-F0-9]{40}$/.test(trimmed)) {
-      return trimmed;
+      return trimmed.toLowerCase();
     }
 
     const map = parseAddressMap(this.config.get<string>('AEGORA_PAYTO_MAP'));
@@ -76,28 +74,6 @@ export class StaticAssetAddressResolver implements AssetAddressResolverPort {
       ErrorCodes.PAYMENT_ASSET_UNRESOLVED,
       `No asset contract address for ${asset} on ${network} (set AEGORA_ASSET_ADDRESS_MAP)`,
       409,
-    );
-  }
-}
-
-function parseAddressMap(raw: string | undefined): Record<string, string> {
-  if (!raw?.trim()) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'string' && /^0x[a-fA-F0-9]{40}$/.test(v)) {
-        out[k] = v;
-      }
-    }
-    return out;
-  } catch {
-    throw new AppError(
-      ErrorCodes.VALIDATION_ERROR,
-      'Invalid address map JSON in env',
-      500,
     );
   }
 }

@@ -48,7 +48,10 @@ describe('PaymentsService', () => {
       contexts,
       authorizations,
       paymentManager,
-      new StaticPayToResolver(config),
+      {
+        resolve: (_workspaceId: string, providerId: string) =>
+          new StaticPayToResolver(config).resolve(workspaceId, providerId),
+      },
       new StaticAssetAddressResolver(config),
       new StubPaymentAdapter(authorizations),
       approvals,
@@ -319,5 +322,56 @@ describe('PaymentsService', () => {
     expect(
       (await authorizations.findByPaymentRequestId('prq_fail'))?.status,
     ).toBe(PaymentAuthorizationStatuses.CONSUMED);
+  });
+
+  it('lists workspace transactions newest first', async () => {
+    contexts.seed({
+      paymentRequestId: 'prq_list_a',
+      workspaceId,
+      agentId: 'agt_1',
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: null,
+      decision: Decisions.ALLOW,
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+    contexts.seed({
+      paymentRequestId: 'prq_list_b',
+      workspaceId,
+      agentId: 'agt_1',
+      amountBaseUnits: '2000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: null,
+      decision: Decisions.ALLOW,
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    await service.settle({
+      workspaceId,
+      userSubject,
+      paymentRequestId: 'prq_list_a',
+      now,
+    });
+    await service.settle({
+      workspaceId,
+      userSubject,
+      paymentRequestId: 'prq_list_b',
+      now,
+    });
+
+    const rows = await service.list(workspaceId, userSubject);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.paymentRequestId).toBe('prq_list_b');
+    expect(rows[1]!.paymentRequestId).toBe('prq_list_a');
   });
 });

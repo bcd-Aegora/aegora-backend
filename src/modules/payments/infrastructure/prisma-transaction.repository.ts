@@ -26,6 +26,14 @@ export class PrismaTransactionRepository implements TransactionRepository {
     return row ? toRecord(row) : null;
   }
 
+  async listByWorkspace(workspaceId: string): Promise<TransactionRecord[]> {
+    const rows = await this.prisma.transaction.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(toRecord);
+  }
+
   async create(input: CreateTransactionInput): Promise<TransactionRecord> {
     try {
       const row = await this.prisma.transaction.create({

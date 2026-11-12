@@ -12,10 +12,13 @@ import type {
 export class InMemoryTransactionRepository implements TransactionRepository {
   private readonly byId = new Map<string, TransactionRecord>();
   private readonly byPaymentRequestId = new Map<string, string>();
+  /** Monotonic clock so same-tick creates still sort newest-first. */
+  private nextMs = Date.parse('2026-11-11T12:00:00.000Z');
 
   clear(): void {
     this.byId.clear();
     this.byPaymentRequestId.clear();
+    this.nextMs = Date.parse('2026-11-11T12:00:00.000Z');
   }
 
   async findByPaymentRequestId(
@@ -30,13 +33,20 @@ export class InMemoryTransactionRepository implements TransactionRepository {
     return row ? clone(row) : null;
   }
 
+  async listByWorkspace(workspaceId: string): Promise<TransactionRecord[]> {
+    return [...this.byId.values()]
+      .filter((row) => row.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map(clone);
+  }
+
   async create(input: CreateTransactionInput): Promise<TransactionRecord> {
     const existing = this.byPaymentRequestId.get(input.paymentRequestId);
     if (existing) {
       return clone(this.byId.get(existing)!);
     }
 
-    const now = new Date();
+    const now = new Date(this.nextMs++);
     const record: TransactionRecord = {
       id: randomUUID(),
       workspaceId: input.workspaceId,

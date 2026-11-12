@@ -19,10 +19,8 @@ import { InMemoryPaymentAuthorizationRepository } from '../src/modules/payments/
 import { InMemoryTransactionRepository } from '../src/modules/payments/infrastructure/in-memory-transaction.repository';
 import { InMemorySettlementContext } from '../src/modules/payments/infrastructure/in-memory-settlement-context';
 import { InProcessPaymentManagerAdapter } from '../src/modules/payments/infrastructure/in-process-payment-manager.adapter';
-import {
-  StaticAssetAddressResolver,
-  StaticPayToResolver,
-} from '../src/modules/payments/infrastructure/static-payto.resolver';
+import { CatalogPayToResolver } from '../src/modules/payments/infrastructure/catalog-payto.resolver';
+import { StaticAssetAddressResolver } from '../src/modules/payments/infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from '../src/modules/payments/infrastructure/stub-payment.adapter';
 import { PaymentsController } from '../src/modules/payments/payments.controller';
 import { PaymentsService } from '../src/modules/payments/payments.service';
@@ -33,6 +31,9 @@ import {
   ASSET_ADDRESS_RESOLVER_PORT,
   PAYTO_RESOLVER_PORT,
 } from '../src/modules/payments/ports/payto.resolver.port';
+import { InMemoryProviderRepository } from '../src/modules/providers/infrastructure/in-memory-provider.repository';
+import { PROVIDER_REPOSITORY } from '../src/modules/providers/ports/provider.repository';
+import { ProvidersService } from '../src/modules/providers/providers.service';
 import { SETTLEMENT_CONTEXT_PORT } from '../src/modules/payments/ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from '../src/modules/payments/ports/transaction.repository';
 import { ConfigModule } from '@nestjs/config';
@@ -84,7 +85,9 @@ const sampleRules = {
     InMemorySettlementContext,
     InMemoryPaymentAuthorizationRepository,
     InProcessPaymentManagerAdapter,
-    StaticPayToResolver,
+    InMemoryProviderRepository,
+    ProvidersService,
+    CatalogPayToResolver,
     StaticAssetAddressResolver,
     InMemoryWorkspaceAccess,
     StubTrustAdapter,
@@ -113,7 +116,11 @@ const sampleRules = {
       provide: PAYMENT_MANAGER_PORT,
       useExisting: InProcessPaymentManagerAdapter,
     },
-    { provide: PAYTO_RESOLVER_PORT, useExisting: StaticPayToResolver },
+    {
+      provide: PROVIDER_REPOSITORY,
+      useExisting: InMemoryProviderRepository,
+    },
+    { provide: PAYTO_RESOLVER_PORT, useExisting: CatalogPayToResolver },
     {
       provide: ASSET_ADDRESS_RESOLVER_PORT,
       useExisting: StaticAssetAddressResolver,
@@ -240,6 +247,18 @@ describe('Payments API (e2e)', () => {
       .expect(({ body }) => {
         expect(body.id).toBe(first.body.id);
         expect(body.status).toBe('SETTLED');
+      });
+
+    await request(app.getHttpServer())
+      .get('/v1/payments/transactions')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(Array.isArray(body)).toBe(true);
+        expect(body.some((row: { id: string }) => row.id === first.body.id)).toBe(
+          true,
+        );
       });
   });
 

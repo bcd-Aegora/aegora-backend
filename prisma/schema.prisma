@@ -57,6 +57,18 @@ enum PaymentAuthorizationStatus {
   REVOKED
 }
 
+enum ProviderStatus {
+  ACTIVE
+  PAUSED
+  REVOKED
+}
+
+enum ServiceStatus {
+  ACTIVE
+  PAUSED
+  REVOKED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -237,4 +249,39 @@ model PaymentAuthorization {
 
   @@index([workspaceId, status])
   @@map("payment_authorizations")
+}
+
+model Provider {
+  id          String         @id @default(cuid())
+  workspaceId String         @map("workspace_id")
+  name        String
+  status      ProviderStatus @default(ACTIVE)
+  verified    Boolean        @default(false)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  services    PaidService[]
+
+  @@index([workspaceId, status])
+  @@map("providers")
+}
+
+/// Paid resource / service with on-chain recipient (`payTo`).
+model PaidService {
+  id          String        @id @default(cuid())
+  workspaceId String        @map("workspace_id")
+  providerId  String        @map("provider_id")
+  externalKey String        @map("external_key")
+  name        String
+  payTo       String        @map("pay_to")
+  network     String
+  category    String?
+  status      ServiceStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  provider    Provider      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, externalKey])
+  @@index([workspaceId, status])
+  @@index([providerId])
+  @@map("paid_services")
 }
