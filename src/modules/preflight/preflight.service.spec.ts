@@ -226,6 +226,52 @@ describe('PreflightService', () => {
     expect(result.reasonCodes).toContain(ReasonCodes.PROVIDER_NOT_VERIFIED);
   });
 
+  it('blocks duplicate/replay when risk reports the fingerprint was seen', async () => {
+    risk.snapshot = {
+      isDuplicate: true,
+      spentTodayBaseUnits: '0',
+      spentMonthBaseUnits: '0',
+      requestsInLastHour: 0,
+    };
+    const result = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-dup-001',
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+    expect(result.decision).toBe(Decisions.BLOCK);
+    expect(result.reasonCodes).toContain(ReasonCodes.DUPLICATE_REQUEST);
+  });
+
+  it('blocks when velocity window is already at the policy limit', async () => {
+    risk.snapshot = {
+      isDuplicate: false,
+      spentTodayBaseUnits: '0',
+      spentMonthBaseUnits: '0',
+      requestsInLastHour: 20,
+    };
+    const result = await service.run({
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-velocity-001',
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    });
+    expect(result.decision).toBe(Decisions.BLOCK);
+    expect(result.reasonCodes).toContain(ReasonCodes.VELOCITY_LIMIT_EXCEEDED);
+  });
+
   it('fails closed when the agent has no active policy', async () => {
     const workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });

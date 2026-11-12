@@ -39,6 +39,41 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
     return this.byKey.get(key(workspaceId, agentId, idempotencyKey)) ?? null;
   }
 
+  /** Used by {@link InMemoryRiskAdapter} — same semantics as Prisma fingerprint count. */
+  countByFingerprint(
+    workspaceId: string,
+    agentId: string,
+    requestFingerprint: string,
+  ): number {
+    let count = 0;
+    for (const row of this.byKey.values()) {
+      if (
+        row.workspaceId === workspaceId &&
+        row.agentId === agentId &&
+        row.requestFingerprint === requestFingerprint
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /** Used by {@link InMemoryRiskAdapter} for velocity windows. */
+  countCreatedSince(workspaceId: string, agentId: string, since: Date): number {
+    const sinceMs = since.getTime();
+    let count = 0;
+    for (const row of this.byKey.values()) {
+      if (
+        row.workspaceId === workspaceId &&
+        row.agentId === agentId &&
+        new Date(row.result.evaluatedAt).getTime() >= sinceMs
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
     const mapKey = key(
       input.workspaceId,

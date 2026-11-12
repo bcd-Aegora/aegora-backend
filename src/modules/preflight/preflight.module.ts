@@ -4,7 +4,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { PoliciesModule } from '../policies/policies.module';
 import { PrismaPreflightDecisionRepository } from './infrastructure/prisma-preflight-decision.repository';
-import { StubRiskAdapter } from './infrastructure/stub-risk.adapter';
+import { PrismaRiskAdapter } from './infrastructure/prisma-risk.adapter';
 import { StubTrustAdapter } from './infrastructure/stub-trust.adapter';
 import { PreflightController } from './preflight.controller';
 import { PreflightService } from './preflight.service';
@@ -20,7 +20,7 @@ import { TRUST_PORT } from './ports/trust.port';
     PreflightService,
     PrismaPreflightDecisionRepository,
     StubTrustAdapter,
-    StubRiskAdapter,
+    PrismaRiskAdapter,
     {
       provide: PREFLIGHT_DECISION_REPOSITORY,
       useExisting: PrismaPreflightDecisionRepository,
@@ -31,7 +31,7 @@ import { TRUST_PORT } from './ports/trust.port';
     },
     {
       provide: RISK_PORT,
-      useExisting: StubRiskAdapter,
+      useExisting: PrismaRiskAdapter,
     },
   ],
   exports: [PreflightService],

@@ -152,6 +152,8 @@ model PaymentRequest {
 
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId])
+  @@index([workspaceId, agentId, requestFingerprint])
+  @@index([workspaceId, agentId, createdAt])
   @@map("payment_requests")
 }
 
@@ -224,6 +226,7 @@ model Transaction {
 
   @@index([workspaceId, status])
   @@index([workspaceId, agentId])
+  @@index([workspaceId, agentId, status, completedAt])
   @@map("transactions")
 }
 

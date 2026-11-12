@@ -18,7 +18,7 @@ import { PoliciesController } from '../src/modules/policies/policies.controller'
 import { PoliciesService } from '../src/modules/policies/policies.service';
 import { POLICY_REPOSITORY } from '../src/modules/policies/ports/policy.repository';
 import { InMemoryPreflightDecisionRepository } from '../src/modules/preflight/infrastructure/in-memory-preflight-decision.repository';
-import { StubRiskAdapter } from '../src/modules/preflight/infrastructure/stub-risk.adapter';
+import { InMemoryRiskAdapter } from '../src/modules/preflight/infrastructure/in-memory-risk.adapter';
 import { StubTrustAdapter } from '../src/modules/preflight/infrastructure/stub-trust.adapter';
 import { PreflightController } from '../src/modules/preflight/preflight.controller';
 import { PreflightService } from '../src/modules/preflight/preflight.service';
@@ -52,7 +52,7 @@ const sampleRules = {
     InMemoryPreflightDecisionRepository,
     InMemoryWorkspaceAccess,
     StubTrustAdapter,
-    StubRiskAdapter,
+    InMemoryRiskAdapter,
     { provide: AGENT_REPOSITORY, useExisting: InMemoryAgentRepository },
     { provide: POLICY_REPOSITORY, useExisting: InMemoryPolicyRepository },
     {
@@ -61,7 +61,7 @@ const sampleRules = {
     },
     { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
     { provide: TRUST_PORT, useExisting: StubTrustAdapter },
-    { provide: RISK_PORT, useExisting: StubRiskAdapter },
+    { provide: RISK_PORT, useExisting: InMemoryRiskAdapter },
     {
       provide: TOKEN_VERIFIER,
       useValue: {
@@ -178,6 +178,38 @@ describe('Preflight API (e2e)', () => {
       .expect(({ body }) => {
         expect(body.decision).toBe('REVIEW');
         expect(body.reasonCodes).toEqual(['APPROVAL_REQUIRED']);
+      });
+  });
+
+  it('blocks a duplicate fingerprint submitted with a new idempotency key', async () => {
+    const body = {
+      agentId,
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+    };
+
+    await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ ...body, idempotencyKey: 'e2e-idem-dup-first' })
+      .expect(201)
+      .expect(({ body: res }) => {
+        expect(res.decision).toBe('ALLOW');
+      });
+
+    await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ ...body, idempotencyKey: 'e2e-idem-dup-second' })
+      .expect(201)
+      .expect(({ body: res }) => {
+        expect(res.decision).toBe('BLOCK');
+        expect(res.reasonCodes).toContain('DUPLICATE_REQUEST');
       });
   });
 
