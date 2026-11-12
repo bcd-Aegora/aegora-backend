@@ -36,6 +36,7 @@ export const ErrorCodes = {
   SERVICE_NOT_FOUND: 'SERVICE_NOT_FOUND',
   TRANSACTION_NOT_FOUND: 'TRANSACTION_NOT_FOUND',
   TRANSACTION_INVALID_TRANSITION: 'TRANSACTION_INVALID_TRANSITION',
+  RECEIPT_NOT_FOUND: 'RECEIPT_NOT_FOUND',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

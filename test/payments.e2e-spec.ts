@@ -36,6 +36,10 @@ import { PROVIDER_REPOSITORY } from '../src/modules/providers/ports/provider.rep
 import { ProvidersService } from '../src/modules/providers/providers.service';
 import { SETTLEMENT_CONTEXT_PORT } from '../src/modules/payments/ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from '../src/modules/payments/ports/transaction.repository';
+import { InMemoryReceiptRepository } from '../src/modules/receipts/infrastructure/in-memory-receipt.repository';
+import { RECEIPT_REPOSITORY } from '../src/modules/receipts/ports/receipt.repository';
+import { ReceiptsController } from '../src/modules/receipts/receipts.controller';
+import { ReceiptsService } from '../src/modules/receipts/receipts.service';
 import { ConfigModule } from '@nestjs/config';
 import { InMemoryPolicyRepository } from '../src/modules/policies/infrastructure/in-memory-policy.repository';
 import { PoliciesController } from '../src/modules/policies/policies.controller';
@@ -71,12 +75,14 @@ const sampleRules = {
     PoliciesController,
     PreflightController,
     PaymentsController,
+    ReceiptsController,
   ],
   providers: [
     AgentsService,
     PoliciesService,
     PreflightService,
     PaymentsService,
+    ReceiptsService,
     InMemoryAgentRepository,
     InMemoryPolicyRepository,
     InMemoryPreflightDecisionRepository,
@@ -84,6 +90,7 @@ const sampleRules = {
     InMemoryTransactionRepository,
     InMemorySettlementContext,
     InMemoryPaymentAuthorizationRepository,
+    InMemoryReceiptRepository,
     InProcessPaymentManagerAdapter,
     InMemoryProviderRepository,
     ProvidersService,
@@ -126,6 +133,7 @@ const sampleRules = {
       useExisting: StaticAssetAddressResolver,
     },
     { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
+    { provide: RECEIPT_REPOSITORY, useExisting: InMemoryReceiptRepository },
     { provide: TRUST_PORT, useExisting: StubTrustAdapter },
     { provide: RISK_PORT, useExisting: StubRiskAdapter },
     { provide: PAYMENT_PORT, useExisting: StubPaymentAdapter },
@@ -213,6 +221,7 @@ describe('Payments API (e2e)', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: preflight.body.policyVersion,
@@ -261,6 +270,16 @@ describe('Payments API (e2e)', () => {
           true,
         );
       });
+
+    const receipt = await request(app.getHttpServer())
+      .get(`/v1/receipts/by-payment-request/${preflight.body.requestId}`)
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .expect(200);
+
+    expect(receipt.body.transactionId).toBe(first.body.id);
+    expect(receipt.body.receiptHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(receipt.body.requestFingerprint).toBe('fp_test');
   });
 
   it('refuses settlement for BLOCK decisions', async () => {
@@ -273,6 +292,7 @@ describe('Payments API (e2e)', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      requestFingerprint: 'fp_test',
       decision: Decisions.BLOCK,
       reasonCodes: [],
       policyVersion: 1,
@@ -309,6 +329,7 @@ describe('Payments API (e2e)', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,

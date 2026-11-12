@@ -43,6 +43,8 @@ function baseInput(
       spentTodayBaseUnits: '0',
       spentMonthBaseUnits: '0',
       requestsInLastHour: 0,
+    recentFailedSettlements: 0,
+    incidentActive: false,
     },
     now,
     ...overrides,
@@ -204,6 +206,8 @@ describe('evaluatePolicy', () => {
           spentTodayBaseUnits: '900000',
           spentMonthBaseUnits: '0',
           requestsInLastHour: 0,
+        recentFailedSettlements: 0,
+        incidentActive: false,
         },
         request: {
           amountBaseUnits: '200000',
@@ -223,6 +227,8 @@ describe('evaluatePolicy', () => {
           spentTodayBaseUnits: '0',
           spentMonthBaseUnits: '4900000',
           requestsInLastHour: 0,
+        recentFailedSettlements: 0,
+        incidentActive: false,
         },
         request: {
           amountBaseUnits: '200000',
@@ -248,6 +254,8 @@ describe('evaluatePolicy', () => {
           spentTodayBaseUnits: '0',
           spentMonthBaseUnits: '0',
           requestsInLastHour: 20,
+          recentFailedSettlements: 0,
+          incidentActive: false,
         },
       }),
     );
@@ -260,10 +268,42 @@ describe('evaluatePolicy', () => {
           spentTodayBaseUnits: '0',
           spentMonthBaseUnits: '0',
           requestsInLastHour: 0,
+          recentFailedSettlements: 0,
+          incidentActive: false,
         },
       }),
     );
     expect(duplicate.reasonCodes).toContain(ReasonCodes.DUPLICATE_REQUEST);
+  });
+
+  it('blocks repeated failures and active incidents', () => {
+    const failures = evaluatePolicy(
+      baseInput({
+        risk: {
+          isDuplicate: false,
+          spentTodayBaseUnits: '0',
+          spentMonthBaseUnits: '0',
+          requestsInLastHour: 0,
+          recentFailedSettlements: 3,
+          incidentActive: false,
+        },
+      }),
+    );
+    expect(failures.reasonCodes).toContain(ReasonCodes.REPEATED_FAILURES);
+
+    const incident = evaluatePolicy(
+      baseInput({
+        risk: {
+          isDuplicate: false,
+          spentTodayBaseUnits: '0',
+          spentMonthBaseUnits: '0',
+          requestsInLastHour: 0,
+          recentFailedSettlements: 0,
+          incidentActive: true,
+        },
+      }),
+    );
+    expect(incident.reasonCodes).toContain(ReasonCodes.INCIDENT_ACTIVE);
   });
 
   it('never promotes REVIEW when any BLOCK reason exists', () => {

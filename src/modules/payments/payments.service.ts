@@ -10,6 +10,7 @@ import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
+import { ReceiptsService } from '../receipts/receipts.service';
 import {
   BUDGET_PORT,
   type BudgetPort,
@@ -72,6 +73,7 @@ export class PaymentsService {
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
+    @Optional() private readonly receipts?: ReceiptsService,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -244,6 +246,30 @@ export class PaymentsService {
       } else {
         await this.budget.release(context.paymentRequestId);
       }
+    }
+
+    if (
+      nextStatus === TransactionStatuses.SETTLED &&
+      this.receipts
+    ) {
+      await this.receipts.issue({
+        workspaceId: context.workspaceId,
+        agentId: context.agentId,
+        paymentRequestId: context.paymentRequestId,
+        transactionId: completed.id,
+        requestFingerprint: context.requestFingerprint,
+        policyVersion: context.policyVersion,
+        policyHash: context.policyHash,
+        decision: context.decision,
+        reasonCodes: context.reasonCodes,
+        approvalId: context.approvalId,
+        settlementReference: completed.settlementReference,
+        amountBaseUnits: context.amountBaseUnits,
+        asset: context.asset,
+        network: context.network,
+        providerId: context.providerId,
+        correlationId: context.correlationId,
+      });
     }
 
     return this.withDecisionEvidence(completed, context);

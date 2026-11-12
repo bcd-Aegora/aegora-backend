@@ -11,7 +11,7 @@ import {
 import type { RiskLookup, RiskPort } from '../ports/risk.port';
 
 /**
- * Deterministic risk facts from payment_requests, settled txs, and OPEN budget holds.
+ * Deterministic risk facts from payment_requests, txs, budget holds, and incidents.
  */
 @Injectable()
 export class PrismaRiskAdapter implements RiskPort {
@@ -29,6 +29,8 @@ export class PrismaRiskAdapter implements RiskPort {
       settledRows,
       openHoldsToday,
       openHoldsMonth,
+      recentFailedSettlements,
+      activeIncidents,
     ] = await Promise.all([
       this.prisma.paymentRequest.count({
         where: {
@@ -74,6 +76,21 @@ export class PrismaRiskAdapter implements RiskPort {
         },
         select: { amountBaseUnits: true },
       }),
+      this.prisma.transaction.count({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          status: TransactionStatuses.FAILED,
+          completedAt: { gte: sinceHour },
+        },
+      }),
+      this.prisma.riskIncident.count({
+        where: {
+          workspaceId: lookup.workspaceId,
+          status: 'ACTIVE',
+          OR: [{ agentId: null }, { agentId: lookup.agentId }],
+        },
+      }),
     ]);
 
     const settledTodayBaseUnits = settledRows
@@ -92,6 +109,8 @@ export class PrismaRiskAdapter implements RiskPort {
         ...settledMonthBaseUnits,
         ...openHoldsMonth.map((h) => h.amountBaseUnits),
       ],
+      recentFailedSettlements,
+      incidentActive: activeIncidents > 0,
     });
   }
 }

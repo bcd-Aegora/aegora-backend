@@ -12,6 +12,7 @@ export type SettlementContext = {
   network: string;
   providerId: string;
   category: string | null;
+  requestFingerprint: string;
   decision: Decision;
   reasonCodes: readonly string[];
   policyVersion: number;

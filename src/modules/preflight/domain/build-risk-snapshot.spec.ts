@@ -20,6 +20,8 @@ describe('buildRiskSnapshot', () => {
       spentTodayBaseUnits: '400',
       spentMonthBaseUnits: '400',
       requestsInLastHour: 3,
+      recentFailedSettlements: 0,
+      incidentActive: false,
     });
   });
 

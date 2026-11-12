@@ -11,6 +11,10 @@ export type RiskFacts = {
   openHoldBaseUnits?: readonly string[];
   /** SETTLED amounts (base units) completed this calendar month (UTC). */
   settledMonthBaseUnits: readonly string[];
+  /** FAILED settlements in the recent window. */
+  recentFailedSettlements?: number;
+  /** Active operational incident for workspace or agent. */
+  incidentActive?: boolean;
 };
 
 /** Pure risk projection used by adapters — no I/O. */
@@ -23,6 +27,11 @@ export function buildRiskSnapshot(facts: RiskFacts): RiskSnapshot {
     ]),
     spentMonthBaseUnits: sumBaseUnits(facts.settledMonthBaseUnits),
     requestsInLastHour: Math.max(0, Math.floor(facts.requestsInLastHour)),
+    recentFailedSettlements: Math.max(
+      0,
+      Math.floor(facts.recentFailedSettlements ?? 0),
+    ),
+    incidentActive: Boolean(facts.incidentActive),
   };
 }
 

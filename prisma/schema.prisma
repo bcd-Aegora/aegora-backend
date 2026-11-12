@@ -56,6 +56,11 @@ enum BudgetHoldStatus {
   RELEASED
 }
 
+enum RiskIncidentStatus {
+  ACTIVE
+  CLEARED
+}
+
 enum PaymentAuthorizationStatus {
   AUTHORIZED
   CONSUMED
@@ -154,6 +159,7 @@ model PaymentRequest {
   decision             PolicyDecision?
   approval             ApprovalRequest?
   transaction          Transaction?
+  receipt              Receipt?
   paymentAuthorization PaymentAuthorization?
 
   @@unique([workspaceId, agentId, idempotencyKey])
@@ -229,11 +235,41 @@ model Transaction {
   createdAt            DateTime          @default(now()) @map("created_at")
   updatedAt            DateTime          @updatedAt @map("updated_at")
   paymentRequest       PaymentRequest    @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  receipt              Receipt?
 
   @@index([workspaceId, status])
   @@index([workspaceId, agentId])
   @@index([workspaceId, agentId, status, completedAt])
   @@map("transactions")
+}
+
+/// Immutable settlement receipt (off-chain evidence). Anchor fields land in R4 M2.
+model Receipt {
+  id                   String   @id @default(cuid())
+  workspaceId          String   @map("workspace_id")
+  agentId              String   @map("agent_id")
+  paymentRequestId     String   @unique @map("payment_request_id")
+  transactionId        String   @unique @map("transaction_id")
+  receiptHash          String   @map("receipt_hash")
+  requestFingerprint   String   @map("request_fingerprint")
+  policyVersion        Int      @map("policy_version")
+  policyHash           String   @map("policy_hash")
+  decision             Decision
+  reasonCodes          String[] @map("reason_codes")
+  approvalId           String?  @map("approval_id")
+  settlementReference  String?  @map("settlement_reference")
+  amountBaseUnits      String   @map("amount_base_units")
+  asset                String
+  network              String
+  providerId           String   @map("provider_id")
+  correlationId        String?  @map("correlation_id")
+  createdAt            DateTime @default(now()) @map("created_at")
+  paymentRequest       PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  transaction          Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([receiptHash])
+  @@map("receipts")
 }
 
 /// Off-chain bound authorization gate (ADR-0010). On-chain AegoraPaymentManager follows.
@@ -311,4 +347,22 @@ model BudgetHold {
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId, dayUtc, status])
   @@map("budget_holds")
+}
+
+/// Operational incident that fail-closes preflight for an agent or whole workspace.
+model RiskIncident {
+  id          String             @id @default(cuid())
+  workspaceId String             @map("workspace_id")
+  /// Null = workspace-wide incident.
+  agentId     String?            @map("agent_id")
+  status      RiskIncidentStatus @default(ACTIVE)
+  summary     String
+  openedBySubject String         @map("opened_by_subject")
+  clearedBySubject String?       @map("cleared_by_subject")
+  openedAt    DateTime           @default(now()) @map("opened_at")
+  clearedAt   DateTime?          @map("cleared_at")
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, agentId, status])
+  @@map("risk_incidents")
 }

@@ -16,6 +16,8 @@ import {
   StaticPayToResolver,
 } from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
+import { InMemoryReceiptRepository } from '../receipts/infrastructure/in-memory-receipt.repository';
+import { ReceiptsService } from '../receipts/receipts.service';
 import { PaymentsService } from './payments.service';
 
 describe('PaymentsService', () => {
@@ -29,6 +31,8 @@ describe('PaymentsService', () => {
   let paymentManager: InProcessPaymentManagerAdapter;
   let approvals: InMemoryApprovalRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
+  let receipts: InMemoryReceiptRepository;
+  let receiptsService: ReceiptsService;
   let service: PaymentsService;
 
   beforeEach(() => {
@@ -39,6 +43,8 @@ describe('PaymentsService', () => {
     approvals = new InMemoryApprovalRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+    receipts = new InMemoryReceiptRepository();
+    receiptsService = new ReceiptsService(receipts, workspaceAccess);
     const config = {
       get: (key: string) =>
         key === 'PAYMENT_MANAGER_MODE' ? 'inprocess' : undefined,
@@ -56,6 +62,8 @@ describe('PaymentsService', () => {
       new StubPaymentAdapter(authorizations),
       approvals,
       workspaceAccess,
+      undefined,
+      receiptsService,
     );
   });
 
@@ -69,6 +77,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,
@@ -88,6 +97,11 @@ describe('PaymentsService', () => {
     expect(row.settlementReference).toMatch(/^stub:/);
     expect(row.decision).toBe(Decisions.ALLOW);
     expect(row.policyVersion).toBe(1);
+
+    const receipt = await receipts.findByPaymentRequestId('prq_allow');
+    expect(receipt?.transactionId).toBe(row.id);
+    expect(receipt?.receiptHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(receipt?.requestFingerprint).toBe('fp_test');
 
     const auth = await authorizations.findByPaymentRequestId('prq_allow');
     expect(auth?.status).toBe(PaymentAuthorizationStatuses.CONSUMED);
@@ -116,6 +130,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,
@@ -151,6 +166,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      requestFingerprint: 'fp_test',
       decision: Decisions.BLOCK,
       reasonCodes: [],
       policyVersion: 1,
@@ -198,6 +214,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      requestFingerprint: 'fp_test',
       decision: Decisions.REVIEW,
       reasonCodes: [],
       policyVersion: 1,
@@ -250,6 +267,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      requestFingerprint: 'fp_test',
       decision: Decisions.REVIEW,
       reasonCodes: [],
       policyVersion: 1,
@@ -282,6 +300,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,
@@ -312,6 +331,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_stub_fail',
       category: null,
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,
@@ -343,6 +363,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,
@@ -359,6 +380,7 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
       policyVersion: 1,
