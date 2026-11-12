@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { InMemoryWorkspaceAccess } from '../../identity/in-memory-workspace-access';
 import { InMemoryProviderRepository } from '../../providers/infrastructure/in-memory-provider.repository';
+import { InMemoryServiceMetricsAdapter } from '../../providers/infrastructure/in-memory-service-metrics.adapter';
 import { ProvidersService } from '../../providers/providers.service';
 import { CatalogPayToResolver } from './catalog-payto.resolver';
 
@@ -13,7 +14,11 @@ describe('CatalogPayToResolver', () => {
     const repo = new InMemoryProviderRepository();
     const access = new InMemoryWorkspaceAccess();
     access.seed({ workspaceId, userSubject: 'user-1', role: 'OWNER' });
-    providers = new ProvidersService(repo, access);
+    providers = new ProvidersService(
+      repo,
+      access,
+      new InMemoryServiceMetricsAdapter(),
+    );
     const config = {
       get: (key: string) =>
         key === 'PAYMENT_MANAGER_MODE' ? 'rpc' : undefined,

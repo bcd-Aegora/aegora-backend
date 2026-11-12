@@ -50,6 +50,25 @@ Optional env:
 5. BLOCK on per-transaction limit
 6. BLOCK on duplicate fingerprint with a new idempotency key
 
+## PRD §10 demo checklist
+
+| Criterion | How this repo covers it |
+| --- | --- |
+| One ALLOW | `demo:smoke` ALLOW path + settle |
+| One REVIEW → approval | smoke REVIEW → approve → settle |
+| One BLOCK | smoke per-tx limit BLOCK |
+| Duplicate/replay rejected | smoke DUPLICATE_REQUEST / fingerprint clash |
+| Exact policy version in evidence | receipt + audit timeline include `policyVersion` / `policyHash` |
+| On-chain evidence | **Partial:** `EVIDENCE_ANCHOR_MODE=inprocess` marks `inprocess:<hash>`; RPC/PaymentManager modes are optional and not required for smoke |
+| Frontend + real API/DB | sibling `aegora-frontend` against this API with Postgres via compose |
+| Frontend/backend↔contract | **Partial:** contract ABIs/adapters exist; stub/inprocess demo is not a live chain claim |
+| Reproducible setup | this doc + `npm run demo:smoke` |
+| Green CI | unit + `test:e2e` in CI (in-memory Nest; not Postgres/RPC proof) |
+
 ## Console
 
 Sibling `aegora-frontend` with `NEXT_PUBLIC_API_BASE_URL` / proxy token set can show the same flows on `/preflight`, `/approvals`, `/transactions`, and `/trust` (live receipt anchors).
+
+## Security
+
+Production fail-closed rules, header baseline, and residual risks: [`SECURITY.md`](SECURITY.md). Local demo uses `Bearer dev` only when `JWT_ISSUER` is empty — never on a shared network.

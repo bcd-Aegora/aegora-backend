@@ -1,6 +1,7 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
 import {
   APPROVAL_REPOSITORY,
   type ApprovalRepository,
@@ -60,6 +61,8 @@ export type SettlePaymentCommand = {
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     @Inject(TRANSACTION_REPOSITORY)
     private readonly transactions: TransactionRepository,
@@ -288,6 +291,23 @@ export class PaymentsService {
         at: completed.completedAt ?? new Date(),
       });
     }
+
+    this.logger.log(
+      formatGovernanceEvent({
+        event:
+          nextStatus === TransactionStatuses.SETTLED
+            ? 'payment.settled'
+            : 'payment.failed',
+        workspaceId: completed.workspaceId,
+        correlationId: completed.correlationId,
+        decision: context.decision,
+        reasonCodes: context.reasonCodes,
+        paymentRequestId: completed.paymentRequestId,
+        policyVersion: context.policyVersion,
+        transactionId: completed.id,
+        transactionStatus: completed.status,
+      }),
+    );
 
     return this.withDecisionEvidence(completed, context);
   }

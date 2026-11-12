@@ -1,6 +1,7 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
 import { AgentsService } from '../agents/agents.service';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
@@ -41,6 +42,8 @@ export type RunPreflightCommand = {
 
 @Injectable()
 export class PreflightService {
+  private readonly logger = new Logger(PreflightService.name);
+
   constructor(
     private readonly agentsService: AgentsService,
     private readonly policiesService: PoliciesService,
@@ -163,7 +166,7 @@ export class PreflightService {
         ? new Date(evaluatedAt.getTime() + DEFAULT_APPROVAL_TTL_MS)
         : null;
 
-    return this.decisions.persist({
+    const result = await this.decisions.persist({
       workspaceId: command.workspaceId,
       agentId: agent.id,
       idempotencyKey: command.idempotencyKey,
@@ -184,5 +187,19 @@ export class PreflightService {
       evaluatedAt,
       approvalExpiresAt,
     });
+
+    this.logger.log(
+      formatGovernanceEvent({
+        event: 'preflight.evaluated',
+        workspaceId: command.workspaceId,
+        correlationId: result.correlationId,
+        decision: result.decision,
+        reasonCodes: result.reasonCodes,
+        paymentRequestId: paymentRequestId ?? null,
+        policyVersion: result.policyVersion,
+      }),
+    );
+
+    return result;
   }
 }
