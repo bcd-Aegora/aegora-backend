@@ -50,6 +50,13 @@ enum TransactionStatus {
   UNCERTAIN
 }
 
+enum PaymentAuthorizationStatus {
+  AUTHORIZED
+  CONSUMED
+  EXPIRED
+  REVOKED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -126,9 +133,10 @@ model PaymentRequest {
   createdBySubject   String           @map("created_by_subject")
   correlationId      String?          @map("correlation_id")
   createdAt          DateTime         @default(now()) @map("created_at")
-  decision           PolicyDecision?
-  approval           ApprovalRequest?
-  transaction        Transaction?
+  decision             PolicyDecision?
+  approval             ApprovalRequest?
+  transaction          Transaction?
+  paymentAuthorization PaymentAuthorization?
 
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId])
@@ -205,4 +213,28 @@ model Transaction {
   @@index([workspaceId, status])
   @@index([workspaceId, agentId])
   @@map("transactions")
+}
+
+/// Off-chain bound authorization gate (ADR-0010). On-chain AegoraPaymentManager follows.
+model PaymentAuthorization {
+  id               String                      @id @default(cuid())
+  paymentRequestId String                      @unique @map("payment_request_id")
+  workspaceId      String                      @map("workspace_id")
+  agentId          String                      @map("agent_id")
+  amountBaseUnits  String                      @map("amount_base_units")
+  asset            String
+  network          String
+  providerId       String                      @map("provider_id")
+  policyVersion    Int                         @map("policy_version")
+  policyHash       String                      @map("policy_hash")
+  approvalId       String?                     @map("approval_id")
+  nonce            String
+  status           PaymentAuthorizationStatus  @default(AUTHORIZED)
+  expiresAt        DateTime                    @map("expires_at")
+  createdAt        DateTime                    @default(now()) @map("created_at")
+  consumedAt       DateTime?                   @map("consumed_at")
+  paymentRequest   PaymentRequest              @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@map("payment_authorizations")
 }

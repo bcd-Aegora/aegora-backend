@@ -1,12 +1,16 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
+import { PrismaPaymentAuthorizationRepository } from './infrastructure/prisma-payment-authorization.repository';
 import { PrismaSettlementContextAdapter } from './infrastructure/prisma-settlement-context.adapter';
 import { PrismaTransactionRepository } from './infrastructure/prisma-transaction.repository';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
+import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { PAYMENT_AUTHORIZATION_PORT } from './ports/payment-authorization.port';
 import { PAYMENT_PORT } from './ports/payment.port';
 import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
@@ -18,7 +22,9 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     PaymentsService,
     PrismaTransactionRepository,
     PrismaSettlementContextAdapter,
+    PrismaPaymentAuthorizationRepository,
     StubPaymentAdapter,
+    X402SandboxPaymentAdapter,
     {
       provide: TRANSACTION_REPOSITORY,
       useExisting: PrismaTransactionRepository,
@@ -28,8 +34,22 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
       useExisting: PrismaSettlementContextAdapter,
     },
     {
+      provide: PAYMENT_AUTHORIZATION_PORT,
+      useExisting: PrismaPaymentAuthorizationRepository,
+    },
+    {
       provide: PAYMENT_PORT,
-      useExisting: StubPaymentAdapter,
+      useFactory: (
+        config: ConfigService,
+        stub: StubPaymentAdapter,
+        x402: X402SandboxPaymentAdapter,
+      ) => {
+        const adapter = (config.get<string>('PAYMENT_ADAPTER') ?? 'stub')
+          .trim()
+          .toLowerCase();
+        return adapter === 'x402' ? x402 : stub;
+      },
+      inject: [ConfigService, StubPaymentAdapter, X402SandboxPaymentAdapter],
     },
   ],
   exports: [PaymentsService],

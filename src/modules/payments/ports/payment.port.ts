@@ -1,6 +1,7 @@
 export const PAYMENT_PORT = Symbol('PAYMENT_PORT');
 
 export type PaymentExecuteInput = {
+  authorizationId: string;
   paymentRequestId: string;
   workspaceId: string;
   agentId: string;
@@ -9,6 +10,7 @@ export type PaymentExecuteInput = {
   network: string;
   providerId: string;
   category: string | null;
+  now?: Date;
 };
 
 export type PaymentExecuteOutcome = 'SETTLED' | 'FAILED';

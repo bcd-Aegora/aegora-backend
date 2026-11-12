@@ -4,7 +4,9 @@ import { InMemoryApprovalRepository } from '../approvals/infrastructure/in-memor
 import { ApprovalStatuses } from '../approvals/domain/approval-status';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { Decisions } from '../policies/domain/decision';
+import { PaymentAuthorizationStatuses } from './domain/payment-authorization-status';
 import { TransactionStatuses } from './domain/transaction-status';
+import { InMemoryPaymentAuthorizationRepository } from './infrastructure/in-memory-payment-authorization.repository';
 import { InMemorySettlementContext } from './infrastructure/in-memory-settlement-context';
 import { InMemoryTransactionRepository } from './infrastructure/in-memory-transaction.repository';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
@@ -17,6 +19,7 @@ describe('PaymentsService', () => {
 
   let transactions: InMemoryTransactionRepository;
   let contexts: InMemorySettlementContext;
+  let authorizations: InMemoryPaymentAuthorizationRepository;
   let approvals: InMemoryApprovalRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
   let service: PaymentsService;
@@ -24,19 +27,21 @@ describe('PaymentsService', () => {
   beforeEach(() => {
     transactions = new InMemoryTransactionRepository();
     contexts = new InMemorySettlementContext();
+    authorizations = new InMemoryPaymentAuthorizationRepository();
     approvals = new InMemoryApprovalRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     service = new PaymentsService(
       transactions,
       contexts,
-      new StubPaymentAdapter(),
+      authorizations,
+      new StubPaymentAdapter(authorizations),
       approvals,
       workspaceAccess,
     );
   });
 
-  it('settles an ALLOW decision via the stub adapter', async () => {
+  it('settles an ALLOW decision via the stub adapter after binding authorization', async () => {
     contexts.seed({
       paymentRequestId: 'prq_allow',
       workspaceId,
@@ -63,6 +68,10 @@ describe('PaymentsService', () => {
     expect(row.status).toBe(TransactionStatuses.SETTLED);
     expect(row.settlementReference).toMatch(/^stub:/);
     expect(row.paymentRequestId).toBe('prq_allow');
+
+    const auth = await authorizations.findByPaymentRequestId('prq_allow');
+    expect(auth?.status).toBe(PaymentAuthorizationStatuses.CONSUMED);
+    expect(auth?.amountBaseUnits).toBe('50000');
   });
 
   it('returns the same transaction for idempotent settle retries', async () => {
@@ -99,7 +108,7 @@ describe('PaymentsService', () => {
     expect(second.settlementReference).toBe(first.settlementReference);
   });
 
-  it('refuses to settle BLOCK decisions', async () => {
+  it('refuses to settle BLOCK decisions and never authorizes', async () => {
     contexts.seed({
       paymentRequestId: 'prq_block',
       workspaceId,
@@ -126,6 +135,8 @@ describe('PaymentsService', () => {
     ).rejects.toMatchObject({
       code: ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
     } satisfies Partial<AppError>);
+
+    expect(await authorizations.findByPaymentRequestId('prq_block')).toBeNull();
   });
 
   it('refuses REVIEW while approval is still PENDING', async () => {
@@ -254,7 +265,7 @@ describe('PaymentsService', () => {
     } satisfies Partial<AppError>);
   });
 
-  it('records FAILED when the stub provider forces failure', async () => {
+  it('records FAILED when the stub provider forces failure and still consumes auth', async () => {
     contexts.seed({
       paymentRequestId: 'prq_fail',
       workspaceId,
@@ -279,5 +290,8 @@ describe('PaymentsService', () => {
     });
     expect(row.status).toBe(TransactionStatuses.FAILED);
     expect(row.failureDetail).toMatch(/forced failure/i);
+    expect(
+      (await authorizations.findByPaymentRequestId('prq_fail'))?.status,
+    ).toBe(PaymentAuthorizationStatuses.CONSUMED);
   });
 });

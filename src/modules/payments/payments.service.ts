@@ -15,6 +15,10 @@ import {
   TransactionStatuses,
   canTransitionTransactionStatus,
 } from './domain/transaction-status';
+import {
+  PAYMENT_AUTHORIZATION_PORT,
+  type PaymentAuthorizationPort,
+} from './ports/payment-authorization.port';
 import { PAYMENT_PORT, type PaymentPort } from './ports/payment.port';
 import {
   SETTLEMENT_CONTEXT_PORT,
@@ -24,6 +28,9 @@ import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
 } from './ports/transaction.repository';
+
+/** Bound authorization TTL after settle is requested (off-chain gate). */
+const AUTHORIZATION_TTL_MS = 15 * 60 * 1000;
 
 export type SettlePaymentCommand = {
   workspaceId: string;
@@ -39,6 +46,8 @@ export class PaymentsService {
     private readonly transactions: TransactionRepository,
     @Inject(SETTLEMENT_CONTEXT_PORT)
     private readonly settlementContexts: SettlementContextPort,
+    @Inject(PAYMENT_AUTHORIZATION_PORT)
+    private readonly authorizations: PaymentAuthorizationPort,
     @Inject(PAYMENT_PORT) private readonly payments: PaymentPort,
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
@@ -78,6 +87,20 @@ export class PaymentsService {
 
     const now = command.now ?? new Date();
     await this.assertSettlementAllowed(context, now);
+
+    const authorization = await this.authorizations.authorize({
+      paymentRequestId: context.paymentRequestId,
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      amountBaseUnits: context.amountBaseUnits,
+      asset: context.asset,
+      network: context.network,
+      providerId: context.providerId,
+      policyVersion: context.policyVersion,
+      policyHash: context.policyHash,
+      approvalId: context.approvalId,
+      expiresAt: new Date(now.getTime() + AUTHORIZATION_TTL_MS),
+    });
 
     const created = await this.transactions.create({
       workspaceId: context.workspaceId,
@@ -119,6 +142,7 @@ export class PaymentsService {
     }
 
     const result = await this.payments.execute({
+      authorizationId: authorization.id,
       paymentRequestId: context.paymentRequestId,
       workspaceId: context.workspaceId,
       agentId: context.agentId,
@@ -127,7 +151,10 @@ export class PaymentsService {
       network: context.network,
       providerId: context.providerId,
       category: context.category,
+      now,
     });
+
+    await this.authorizations.consume(authorization.id, new Date());
 
     const nextStatus =
       result.outcome === 'SETTLED'

@@ -15,11 +15,13 @@ import { InMemoryWorkspaceAccess } from '../src/modules/identity/in-memory-works
 import { OidcAuthGuard } from '../src/modules/identity/oidc-auth.guard';
 import { WORKSPACE_ACCESS } from '../src/modules/identity/ports/workspace-access.port';
 import { TOKEN_VERIFIER } from '../src/modules/identity/token-verifier.port';
+import { InMemoryPaymentAuthorizationRepository } from '../src/modules/payments/infrastructure/in-memory-payment-authorization.repository';
 import { InMemoryTransactionRepository } from '../src/modules/payments/infrastructure/in-memory-transaction.repository';
 import { InMemorySettlementContext } from '../src/modules/payments/infrastructure/in-memory-settlement-context';
 import { StubPaymentAdapter } from '../src/modules/payments/infrastructure/stub-payment.adapter';
 import { PaymentsController } from '../src/modules/payments/payments.controller';
 import { PaymentsService } from '../src/modules/payments/payments.service';
+import { PAYMENT_AUTHORIZATION_PORT } from '../src/modules/payments/ports/payment-authorization.port';
 import { PAYMENT_PORT } from '../src/modules/payments/ports/payment.port';
 import { SETTLEMENT_CONTEXT_PORT } from '../src/modules/payments/ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from '../src/modules/payments/ports/transaction.repository';
@@ -68,6 +70,7 @@ const sampleRules = {
     InMemoryApprovalRepository,
     InMemoryTransactionRepository,
     InMemorySettlementContext,
+    InMemoryPaymentAuthorizationRepository,
     InMemoryWorkspaceAccess,
     StubTrustAdapter,
     StubRiskAdapter,
@@ -86,6 +89,10 @@ const sampleRules = {
     {
       provide: SETTLEMENT_CONTEXT_PORT,
       useExisting: InMemorySettlementContext,
+    },
+    {
+      provide: PAYMENT_AUTHORIZATION_PORT,
+      useExisting: InMemoryPaymentAuthorizationRepository,
     },
     { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
     { provide: TRUST_PORT, useExisting: StubTrustAdapter },
