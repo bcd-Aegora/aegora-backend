@@ -2,10 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { Decision } from '../../policies/domain/decision';
+import type { ReceiptAnchorStatus } from '../domain/receipt-anchor-status';
 import type { ReceiptRecord } from '../domain/receipt';
 import type {
   CreateReceiptInput,
   ReceiptRepository,
+  UpdateReceiptAnchorInput,
 } from '../ports/receipt.repository';
 
 type ReceiptRow = {
@@ -27,6 +29,10 @@ type ReceiptRow = {
   network: string;
   providerId: string;
   correlationId: string | null;
+  anchorStatus: ReceiptAnchorStatus;
+  anchorReference: string | null;
+  anchorDetail: string | null;
+  anchoredAt: Date | null;
   createdAt: Date;
 };
 
@@ -74,6 +80,31 @@ export class PrismaReceiptRepository implements ReceiptRepository {
     }
   }
 
+  async updateAnchor(
+    input: UpdateReceiptAnchorInput,
+  ): Promise<ReceiptRecord | null> {
+    try {
+      const row = await this.prisma.receipt.update({
+        where: { id: input.id },
+        data: {
+          anchorStatus: input.anchorStatus,
+          anchorReference: input.anchorReference,
+          anchorDetail: input.anchorDetail,
+          anchoredAt: input.anchoredAt,
+        },
+      });
+      return mapRow(row);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async findById(id: string): Promise<ReceiptRecord | null> {
     const row = await this.prisma.receipt.findUnique({ where: { id } });
     return row ? mapRow(row) : null;
@@ -95,6 +126,14 @@ export class PrismaReceiptRepository implements ReceiptRepository {
       where: { transactionId },
     });
     return row ? mapRow(row) : null;
+  }
+
+  async listByWorkspace(workspaceId: string): Promise<ReceiptRecord[]> {
+    const rows = await this.prisma.receipt.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(mapRow);
   }
 }
 
@@ -118,6 +157,10 @@ function mapRow(row: ReceiptRow): ReceiptRecord {
     network: row.network,
     providerId: row.providerId,
     correlationId: row.correlationId,
+    anchorStatus: row.anchorStatus,
+    anchorReference: row.anchorReference,
+    anchorDetail: row.anchorDetail,
+    anchoredAt: row.anchoredAt,
     createdAt: row.createdAt,
   };
 }

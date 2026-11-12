@@ -10,6 +10,10 @@ import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
+import {
+  SERVICE_METRICS_PORT,
+  type ServiceMetricsPort,
+} from '../providers/ports/service-metrics.port';
 import { ReceiptsService } from '../receipts/receipts.service';
 import {
   BUDGET_PORT,
@@ -74,6 +78,9 @@ export class PaymentsService {
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
     @Optional() private readonly receipts?: ReceiptsService,
+    @Optional()
+    @Inject(SERVICE_METRICS_PORT)
+    private readonly serviceMetrics?: ServiceMetricsPort,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -269,6 +276,16 @@ export class PaymentsService {
         network: context.network,
         providerId: context.providerId,
         correlationId: context.correlationId,
+      });
+    }
+
+    if (this.serviceMetrics) {
+      await this.serviceMetrics.recordOutcome({
+        workspaceId: context.workspaceId,
+        providerKey: context.providerId,
+        outcome:
+          nextStatus === TransactionStatuses.SETTLED ? 'SETTLED' : 'FAILED',
+        at: completed.completedAt ?? new Date(),
       });
     }
 

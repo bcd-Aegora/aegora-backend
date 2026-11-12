@@ -32,11 +32,15 @@ import {
   PAYTO_RESOLVER_PORT,
 } from '../src/modules/payments/ports/payto.resolver.port';
 import { InMemoryProviderRepository } from '../src/modules/providers/infrastructure/in-memory-provider.repository';
+import { InMemoryServiceMetricsAdapter } from '../src/modules/providers/infrastructure/in-memory-service-metrics.adapter';
 import { PROVIDER_REPOSITORY } from '../src/modules/providers/ports/provider.repository';
+import { SERVICE_METRICS_PORT } from '../src/modules/providers/ports/service-metrics.port';
 import { ProvidersService } from '../src/modules/providers/providers.service';
 import { SETTLEMENT_CONTEXT_PORT } from '../src/modules/payments/ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from '../src/modules/payments/ports/transaction.repository';
 import { InMemoryReceiptRepository } from '../src/modules/receipts/infrastructure/in-memory-receipt.repository';
+import { InProcessEvidenceAnchorAdapter } from '../src/modules/receipts/infrastructure/in-process-evidence-anchor.adapter';
+import { EVIDENCE_ANCHOR_PORT } from '../src/modules/receipts/ports/evidence-anchor.port';
 import { RECEIPT_REPOSITORY } from '../src/modules/receipts/ports/receipt.repository';
 import { ReceiptsController } from '../src/modules/receipts/receipts.controller';
 import { ReceiptsService } from '../src/modules/receipts/receipts.service';
@@ -91,8 +95,10 @@ const sampleRules = {
     InMemorySettlementContext,
     InMemoryPaymentAuthorizationRepository,
     InMemoryReceiptRepository,
+    InProcessEvidenceAnchorAdapter,
     InProcessPaymentManagerAdapter,
     InMemoryProviderRepository,
+    InMemoryServiceMetricsAdapter,
     ProvidersService,
     CatalogPayToResolver,
     StaticAssetAddressResolver,
@@ -127,6 +133,10 @@ const sampleRules = {
       provide: PROVIDER_REPOSITORY,
       useExisting: InMemoryProviderRepository,
     },
+    {
+      provide: SERVICE_METRICS_PORT,
+      useExisting: InMemoryServiceMetricsAdapter,
+    },
     { provide: PAYTO_RESOLVER_PORT, useExisting: CatalogPayToResolver },
     {
       provide: ASSET_ADDRESS_RESOLVER_PORT,
@@ -134,6 +144,10 @@ const sampleRules = {
     },
     { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
     { provide: RECEIPT_REPOSITORY, useExisting: InMemoryReceiptRepository },
+    {
+      provide: EVIDENCE_ANCHOR_PORT,
+      useExisting: InProcessEvidenceAnchorAdapter,
+    },
     { provide: TRUST_PORT, useExisting: StubTrustAdapter },
     { provide: RISK_PORT, useExisting: StubRiskAdapter },
     { provide: PAYMENT_PORT, useExisting: StubPaymentAdapter },
@@ -280,6 +294,10 @@ describe('Payments API (e2e)', () => {
     expect(receipt.body.transactionId).toBe(first.body.id);
     expect(receipt.body.receiptHash).toMatch(/^[a-f0-9]{64}$/);
     expect(receipt.body.requestFingerprint).toBe('fp_test');
+    expect(receipt.body.anchorStatus).toBe('ANCHORED');
+    expect(receipt.body.anchorReference).toBe(
+      `inprocess:${receipt.body.receiptHash}`,
+    );
   });
 
   it('refuses settlement for BLOCK decisions', async () => {

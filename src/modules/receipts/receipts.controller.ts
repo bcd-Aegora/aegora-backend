@@ -23,6 +23,19 @@ import { ReceiptsService } from './receipts.service';
 export class ReceiptsController {
   constructor(private readonly receiptsService: ReceiptsService) {}
 
+  @Get()
+  @ApiOperation({ summary: 'List settlement receipts in the workspace' })
+  @ApiOkResponse({ type: ReceiptResponseDto, isArray: true })
+  async list(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+  ): Promise<ReceiptResponseDto[]> {
+    const rows = await this.receiptsService.list(
+      workspace.workspaceId,
+      workspace.userSubject,
+    );
+    return rows.map(toReceiptResponse);
+  }
+
   @Get('by-payment-request/:paymentRequestId')
   @ApiOperation({
     summary: 'Get the receipt for a payment request (if settle produced one)',

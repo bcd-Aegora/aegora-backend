@@ -19,7 +19,10 @@ class ControllableTrust implements TrustPort {
   verified = true;
   /** Artificial latency so concurrent runs both miss the initial idempotency find. */
   delayMs = 0;
-  async getProviderTrust(): Promise<ProviderTrustSnapshot> {
+  async getProviderTrust(_lookup: {
+    workspaceId: string;
+    providerId: string;
+  }): Promise<ProviderTrustSnapshot> {
     if (this.delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     }

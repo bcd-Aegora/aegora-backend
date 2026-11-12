@@ -9,10 +9,15 @@ import {
   ProviderStatuses,
   ServiceStatuses,
 } from './domain/provider-status';
+import type { ServiceMetricRecord } from './domain/service-metric';
 import {
   PROVIDER_REPOSITORY,
   type ProviderRepository,
 } from './ports/provider.repository';
+import {
+  SERVICE_METRICS_PORT,
+  type ServiceMetricsPort,
+} from './ports/service-metrics.port';
 
 @Injectable()
 export class ProvidersService {
@@ -20,6 +25,8 @@ export class ProvidersService {
     @Inject(PROVIDER_REPOSITORY)
     private readonly providers: ProviderRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(SERVICE_METRICS_PORT)
+    private readonly metrics: ServiceMetricsPort,
   ) {}
 
   async createProvider(command: {
@@ -113,13 +120,23 @@ export class ProvidersService {
   async listServices(
     workspaceId: string,
     userSubject: string,
-  ): Promise<PaidServiceRecord[]> {
+  ): Promise<
+    Array<{ service: PaidServiceRecord; metrics: ServiceMetricRecord | null }>
+  > {
     await this.workspaceAccess.assertCan(
       userSubject,
       workspaceId,
       WorkspacePermissions.PROVIDERS_READ,
     );
-    return this.providers.listServices(workspaceId);
+    const [services, metrics] = await Promise.all([
+      this.providers.listServices(workspaceId),
+      this.metrics.listByWorkspace(workspaceId),
+    ]);
+    const byKey = new Map(metrics.map((row) => [row.providerKey, row]));
+    return services.map((service) => ({
+      service,
+      metrics: byKey.get(service.externalKey) ?? null,
+    }));
   }
 
   async pauseService(command: {
@@ -171,16 +188,10 @@ export class ProvidersService {
     workspaceId: string,
     providerOrServiceKey: string,
   ): Promise<string | null> {
-    const byKey = await this.providers.findServiceByExternalKey(
+    const service = await this.findServiceByKey(
       workspaceId,
       providerOrServiceKey,
     );
-    const service =
-      byKey ??
-      (await this.providers.findServiceById(
-        workspaceId,
-        providerOrServiceKey,
-      ));
     if (!service || service.status !== ServiceStatuses.ACTIVE) {
       return null;
     }
@@ -192,5 +203,60 @@ export class ProvidersService {
       return null;
     }
     return service.payTo;
+  }
+
+  /**
+   * Internal preflight trust lookup — fail closed.
+   * Resolves service externalKey / service id, else provider id.
+   */
+  async resolveProviderTrust(
+    workspaceId: string,
+    providerOrServiceKey: string,
+  ): Promise<{ verified: boolean }> {
+    const service = await this.findServiceByKey(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    if (service) {
+      if (service.status !== ServiceStatuses.ACTIVE) {
+        return { verified: false };
+      }
+      const provider = await this.providers.findProviderById(
+        workspaceId,
+        service.providerId,
+      );
+      return {
+        verified:
+          !!provider &&
+          provider.status === ProviderStatuses.ACTIVE &&
+          provider.verified,
+      };
+    }
+
+    const provider = await this.providers.findProviderById(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    if (!provider) {
+      return { verified: false };
+    }
+    return {
+      verified:
+        provider.status === ProviderStatuses.ACTIVE && provider.verified,
+    };
+  }
+
+  private async findServiceByKey(
+    workspaceId: string,
+    providerOrServiceKey: string,
+  ) {
+    const byKey = await this.providers.findServiceByExternalKey(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    return (
+      byKey ??
+      (await this.providers.findServiceById(workspaceId, providerOrServiceKey))
+    );
   }
 }

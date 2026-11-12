@@ -17,7 +17,9 @@ export function stubTrustForProviderId(providerId: string): ProviderTrustSnapsho
 
 @Injectable()
 export class StubTrustAdapter implements TrustPort {
-  async getProviderTrust(providerId: string): Promise<ProviderTrustSnapshot> {
-    return stubTrustForProviderId(providerId);
+  async getProviderTrust(lookup: {
+    providerId: string;
+  }): Promise<ProviderTrustSnapshot> {
+    return stubTrustForProviderId(lookup.providerId);
   }
 }

@@ -98,7 +98,10 @@ export class PreflightService {
     );
 
     const [trust, risk] = await Promise.all([
-      this.trust.getProviderTrust(command.providerId),
+      this.trust.getProviderTrust({
+        workspaceId: command.workspaceId,
+        providerId: command.providerId,
+      }),
       this.risk.getRiskSnapshot({
         workspaceId: command.workspaceId,
         agentId: agent.id,

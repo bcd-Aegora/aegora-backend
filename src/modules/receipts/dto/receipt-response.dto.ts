@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Decisions, type Decision } from '../../policies/domain/decision';
+import {
+  ReceiptAnchorStatuses,
+  type ReceiptAnchorStatus,
+} from '../domain/receipt-anchor-status';
 import type { ReceiptRecord } from '../domain/receipt';
 
 export class ReceiptResponseDto {
@@ -60,6 +64,27 @@ export class ReceiptResponseDto {
   @ApiProperty({ nullable: true, type: String })
   correlationId!: string | null;
 
+  @ApiProperty({
+    enum: Object.values(ReceiptAnchorStatuses),
+    description:
+      'UNANCHORED until/unless an evidence anchor mode records a mark or chain tx.',
+  })
+  anchorStatus!: ReceiptAnchorStatus;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'inprocess:<hash> for local mode, or on-chain tx hash for rpc — never invented when rpc is unavailable.',
+  })
+  anchorReference!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  anchorDetail!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  anchoredAt!: string | null;
+
   @ApiProperty()
   createdAt!: string;
 }
@@ -84,6 +109,10 @@ export function toReceiptResponse(row: ReceiptRecord): ReceiptResponseDto {
     network: row.network,
     providerId: row.providerId,
     correlationId: row.correlationId,
+    anchorStatus: row.anchorStatus,
+    anchorReference: row.anchorReference,
+    anchorDetail: row.anchorDetail,
+    anchoredAt: row.anchoredAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

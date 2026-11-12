@@ -16,7 +16,10 @@ import {
   StaticPayToResolver,
 } from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
+import { InMemoryServiceMetricsAdapter } from '../providers/infrastructure/in-memory-service-metrics.adapter';
+import { ReceiptAnchorStatuses } from '../receipts/domain/receipt-anchor-status';
 import { InMemoryReceiptRepository } from '../receipts/infrastructure/in-memory-receipt.repository';
+import { InProcessEvidenceAnchorAdapter } from '../receipts/infrastructure/in-process-evidence-anchor.adapter';
 import { ReceiptsService } from '../receipts/receipts.service';
 import { PaymentsService } from './payments.service';
 
@@ -33,6 +36,7 @@ describe('PaymentsService', () => {
   let workspaceAccess: InMemoryWorkspaceAccess;
   let receipts: InMemoryReceiptRepository;
   let receiptsService: ReceiptsService;
+  let serviceMetrics: InMemoryServiceMetricsAdapter;
   let service: PaymentsService;
 
   beforeEach(() => {
@@ -44,7 +48,12 @@ describe('PaymentsService', () => {
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     receipts = new InMemoryReceiptRepository();
-    receiptsService = new ReceiptsService(receipts, workspaceAccess);
+    receiptsService = new ReceiptsService(
+      receipts,
+      workspaceAccess,
+      new InProcessEvidenceAnchorAdapter(),
+    );
+    serviceMetrics = new InMemoryServiceMetricsAdapter();
     const config = {
       get: (key: string) =>
         key === 'PAYMENT_MANAGER_MODE' ? 'inprocess' : undefined,
@@ -64,6 +73,7 @@ describe('PaymentsService', () => {
       workspaceAccess,
       undefined,
       receiptsService,
+      serviceMetrics,
     );
   });
 
@@ -102,6 +112,14 @@ describe('PaymentsService', () => {
     expect(receipt?.transactionId).toBe(row.id);
     expect(receipt?.receiptHash).toMatch(/^[a-f0-9]{64}$/);
     expect(receipt?.requestFingerprint).toBe('fp_test');
+    expect(receipt?.anchorStatus).toBe(ReceiptAnchorStatuses.ANCHORED);
+    expect(receipt?.anchorReference).toBe(
+      `inprocess:${receipt!.receiptHash}`,
+    );
+
+    const metric = await serviceMetrics.findByProviderKey(workspaceId, 'prov_1');
+    expect(metric?.settledCount).toBe(1);
+    expect(metric?.failedCount).toBe(0);
 
     const auth = await authorizations.findByPaymentRequestId('prq_allow');
     expect(auth?.status).toBe(PaymentAuthorizationStatuses.CONSUMED);

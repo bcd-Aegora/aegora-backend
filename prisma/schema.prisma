@@ -74,6 +74,12 @@ enum ProviderStatus {
   REVOKED
 }
 
+enum ReceiptAnchorStatus {
+  UNANCHORED
+  ANCHORED
+  FAILED
+}
+
 enum ServiceStatus {
   ACTIVE
   PAUSED
@@ -243,32 +249,38 @@ model Transaction {
   @@map("transactions")
 }
 
-/// Immutable settlement receipt (off-chain evidence). Anchor fields land in R4 M2.
+/// Immutable settlement receipt (off-chain evidence + optional registry anchor).
 model Receipt {
-  id                   String   @id @default(cuid())
-  workspaceId          String   @map("workspace_id")
-  agentId              String   @map("agent_id")
-  paymentRequestId     String   @unique @map("payment_request_id")
-  transactionId        String   @unique @map("transaction_id")
-  receiptHash          String   @map("receipt_hash")
-  requestFingerprint   String   @map("request_fingerprint")
-  policyVersion        Int      @map("policy_version")
-  policyHash           String   @map("policy_hash")
+  id                   String              @id @default(cuid())
+  workspaceId          String              @map("workspace_id")
+  agentId              String              @map("agent_id")
+  paymentRequestId     String              @unique @map("payment_request_id")
+  transactionId        String              @unique @map("transaction_id")
+  receiptHash          String              @map("receipt_hash")
+  requestFingerprint   String              @map("request_fingerprint")
+  policyVersion        Int                 @map("policy_version")
+  policyHash           String              @map("policy_hash")
   decision             Decision
-  reasonCodes          String[] @map("reason_codes")
-  approvalId           String?  @map("approval_id")
-  settlementReference  String?  @map("settlement_reference")
-  amountBaseUnits      String   @map("amount_base_units")
+  reasonCodes          String[]            @map("reason_codes")
+  approvalId           String?             @map("approval_id")
+  settlementReference  String?             @map("settlement_reference")
+  amountBaseUnits      String              @map("amount_base_units")
   asset                String
   network              String
-  providerId           String   @map("provider_id")
-  correlationId        String?  @map("correlation_id")
-  createdAt            DateTime @default(now()) @map("created_at")
-  paymentRequest       PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
-  transaction          Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  providerId           String              @map("provider_id")
+  correlationId        String?             @map("correlation_id")
+  anchorStatus         ReceiptAnchorStatus @default(UNANCHORED) @map("anchor_status")
+  /// inprocess:<hash> locally, or on-chain tx hash when EVIDENCE_ANCHOR_MODE=rpc.
+  anchorReference      String?             @map("anchor_reference")
+  anchorDetail         String?             @map("anchor_detail")
+  anchoredAt           DateTime?           @map("anchored_at")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  paymentRequest       PaymentRequest      @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  transaction          Transaction         @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
   @@index([receiptHash])
+  @@index([workspaceId, anchorStatus])
   @@map("receipts")
 }
 
@@ -329,6 +341,22 @@ model PaidService {
   @@index([workspaceId, status])
   @@index([providerId])
   @@map("paid_services")
+}
+
+/// Settlement outcome counters keyed by the payment `providerId` (usually service externalKey).
+model ServiceMetric {
+  id             String    @id @default(cuid())
+  workspaceId    String    @map("workspace_id")
+  providerKey    String    @map("provider_key")
+  settledCount   Int       @default(0) @map("settled_count")
+  failedCount    Int       @default(0) @map("failed_count")
+  lastOutcomeAt  DateTime? @map("last_outcome_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, providerKey])
+  @@index([workspaceId])
+  @@map("service_metrics")
 }
 
 /// Daily budget hold for one payment intent (atomic reserve / commit / release).

@@ -3,7 +3,9 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { AgentsModule } from '../agents/agents.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { PoliciesModule } from '../policies/policies.module';
+import { ProvidersModule } from '../providers/providers.module';
 import { RiskModule } from '../risk/risk.module';
+import { CatalogTrustAdapter } from './infrastructure/catalog-trust.adapter';
 import { PrismaPreflightDecisionRepository } from './infrastructure/prisma-preflight-decision.repository';
 import { PrismaRiskAdapter } from './infrastructure/prisma-risk.adapter';
 import { StubTrustAdapter } from './infrastructure/stub-trust.adapter';
@@ -19,6 +21,7 @@ import { TRUST_PORT } from './ports/trust.port';
     AgentsModule,
     PoliciesModule,
     WorkspaceAccessModule,
+    ProvidersModule,
     RiskModule,
   ],
 
@@ -26,6 +29,7 @@ import { TRUST_PORT } from './ports/trust.port';
   providers: [
     PreflightService,
     PrismaPreflightDecisionRepository,
+    CatalogTrustAdapter,
     StubTrustAdapter,
     PrismaRiskAdapter,
     {
@@ -34,7 +38,7 @@ import { TRUST_PORT } from './ports/trust.port';
     },
     {
       provide: TRUST_PORT,
-      useExisting: StubTrustAdapter,
+      useExisting: CatalogTrustAdapter,
     },
     {
       provide: RISK_PORT,

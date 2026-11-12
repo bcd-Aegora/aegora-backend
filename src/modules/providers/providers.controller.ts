@@ -88,7 +88,9 @@ export class ProvidersController {
       workspace.workspaceId,
       workspace.userSubject,
     );
-    return rows.map(toPaidServiceResponse);
+    return rows.map(({ service, metrics }) =>
+      toPaidServiceResponse(service, metrics),
+    );
   }
 
   @Post('services/:serviceId/pause')

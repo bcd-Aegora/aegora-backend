@@ -3,6 +3,7 @@ import { ErrorCodes } from '../../app/errors/error-codes';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { ProviderStatuses, ServiceStatuses } from './domain/provider-status';
 import { InMemoryProviderRepository } from './infrastructure/in-memory-provider.repository';
+import { InMemoryServiceMetricsAdapter } from './infrastructure/in-memory-service-metrics.adapter';
 import { ProvidersService } from './providers.service';
 
 describe('ProvidersService', () => {
@@ -10,13 +11,15 @@ describe('ProvidersService', () => {
   const userSubject = 'user-1';
   let repo: InMemoryProviderRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
+  let metrics: InMemoryServiceMetricsAdapter;
   let service: ProvidersService;
 
   beforeEach(() => {
     repo = new InMemoryProviderRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    service = new ProvidersService(repo, workspaceAccess);
+    metrics = new InMemoryServiceMetricsAdapter();
+    service = new ProvidersService(repo, workspaceAccess, metrics);
   });
 
   it('creates a provider and paid service with payTo', async () => {

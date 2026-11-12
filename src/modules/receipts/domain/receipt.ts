@@ -1,4 +1,5 @@
 import type { Decision } from '../../policies/domain/decision';
+import type { ReceiptAnchorStatus } from './receipt-anchor-status';
 
 export type ReceiptRecord = {
   id: string;
@@ -19,5 +20,9 @@ export type ReceiptRecord = {
   network: string;
   providerId: string;
   correlationId: string | null;
+  anchorStatus: ReceiptAnchorStatus;
+  anchorReference: string | null;
+  anchorDetail: string | null;
+  anchoredAt: Date | null;
   createdAt: Date;
 };
