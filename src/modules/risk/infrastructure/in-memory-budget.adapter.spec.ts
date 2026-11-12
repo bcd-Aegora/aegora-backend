@@ -144,4 +144,28 @@ describe('InMemoryBudgetAdapter', () => {
       ),
     ).toBe('900');
   });
+
+  it('enforces monthly budget even when the daily window still has room', async () => {
+    const first = await budget.tryReserve({
+      workspaceId,
+      agentId,
+      idempotencyKey: 'idem-m1',
+      amountBaseUnits: '800',
+      dailyBudgetBaseUnits: '5000',
+      monthlyBudgetBaseUnits: '1000',
+      now,
+    });
+    expect(first.ok).toBe(true);
+
+    const second = await budget.tryReserve({
+      workspaceId,
+      agentId,
+      idempotencyKey: 'idem-m2',
+      amountBaseUnits: '300',
+      dailyBudgetBaseUnits: '5000',
+      monthlyBudgetBaseUnits: '1000',
+      now,
+    });
+    expect(second).toEqual({ ok: false, reason: 'MONTHLY_BUDGET_EXCEEDED' });
+  });
 });

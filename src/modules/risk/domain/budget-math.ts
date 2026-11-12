@@ -16,10 +16,11 @@ export function sumBaseUnitStrings(values: readonly string[]): string {
   return total.toString();
 }
 
-export function wouldExceedDailyBudget(input: {
+export function wouldExceedBudget(input: {
   spentAndReservedBaseUnits: string;
   amountBaseUnits: string;
-  dailyBudgetBaseUnits: string;
+  budgetBaseUnits: string;
+  field?: string;
 }): boolean {
   const spent = parseBaseUnits(
     input.spentAndReservedBaseUnits,
@@ -27,8 +28,22 @@ export function wouldExceedDailyBudget(input: {
   );
   const amount = parseBaseUnits(input.amountBaseUnits, 'amountBaseUnits');
   const budget = parseBaseUnits(
-    input.dailyBudgetBaseUnits,
-    'dailyBudgetBaseUnits',
+    input.budgetBaseUnits,
+    input.field ?? 'budgetBaseUnits',
   );
   return spent + amount > budget;
+}
+
+/** @deprecated Prefer {@link wouldExceedBudget} */
+export function wouldExceedDailyBudget(input: {
+  spentAndReservedBaseUnits: string;
+  amountBaseUnits: string;
+  dailyBudgetBaseUnits: string;
+}): boolean {
+  return wouldExceedBudget({
+    spentAndReservedBaseUnits: input.spentAndReservedBaseUnits,
+    amountBaseUnits: input.amountBaseUnits,
+    budgetBaseUnits: input.dailyBudgetBaseUnits,
+    field: 'dailyBudgetBaseUnits',
+  });
 }

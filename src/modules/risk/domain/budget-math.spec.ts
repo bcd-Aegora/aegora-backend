@@ -1,24 +1,24 @@
 import {
   parseBaseUnits,
   sumBaseUnitStrings,
-  wouldExceedDailyBudget,
+  wouldExceedBudget,
 } from './budget-math';
 
 describe('budget-math', () => {
   it('sums and compares integer base units', () => {
     expect(sumBaseUnitStrings(['100', '250'])).toBe('350');
     expect(
-      wouldExceedDailyBudget({
+      wouldExceedBudget({
         spentAndReservedBaseUnits: '900',
         amountBaseUnits: '200',
-        dailyBudgetBaseUnits: '1000',
+        budgetBaseUnits: '1000',
       }),
     ).toBe(true);
     expect(
-      wouldExceedDailyBudget({
+      wouldExceedBudget({
         spentAndReservedBaseUnits: '800',
         amountBaseUnits: '200',
-        dailyBudgetBaseUnits: '1000',
+        budgetBaseUnits: '1000',
       }),
     ).toBe(false);
   });

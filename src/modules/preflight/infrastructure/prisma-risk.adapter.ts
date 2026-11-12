@@ -23,44 +23,58 @@ export class PrismaRiskAdapter implements RiskPort {
     const dayStart = utcDayStart(now);
     const monthStart = utcMonthStart(now);
 
-    const [fingerprintCount, requestsInLastHour, settledRows, openHolds] =
-      await Promise.all([
-        this.prisma.paymentRequest.count({
-          where: {
-            workspaceId: lookup.workspaceId,
-            agentId: lookup.agentId,
-            requestFingerprint: lookup.requestFingerprint,
-          },
-        }),
-        this.prisma.paymentRequest.count({
-          where: {
-            workspaceId: lookup.workspaceId,
-            agentId: lookup.agentId,
-            createdAt: { gte: sinceHour },
-          },
-        }),
-        this.prisma.transaction.findMany({
-          where: {
-            workspaceId: lookup.workspaceId,
-            agentId: lookup.agentId,
-            status: TransactionStatuses.SETTLED,
-            completedAt: { gte: monthStart },
-          },
-          select: {
-            amountBaseUnits: true,
-            completedAt: true,
-          },
-        }),
-        this.prisma.budgetHold.findMany({
-          where: {
-            workspaceId: lookup.workspaceId,
-            agentId: lookup.agentId,
-            dayUtc: dayStart,
-            status: 'OPEN',
-          },
-          select: { amountBaseUnits: true },
-        }),
-      ]);
+    const [
+      fingerprintCount,
+      requestsInLastHour,
+      settledRows,
+      openHoldsToday,
+      openHoldsMonth,
+    ] = await Promise.all([
+      this.prisma.paymentRequest.count({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          requestFingerprint: lookup.requestFingerprint,
+        },
+      }),
+      this.prisma.paymentRequest.count({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          createdAt: { gte: sinceHour },
+        },
+      }),
+      this.prisma.transaction.findMany({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          status: TransactionStatuses.SETTLED,
+          completedAt: { gte: monthStart },
+        },
+        select: {
+          amountBaseUnits: true,
+          completedAt: true,
+        },
+      }),
+      this.prisma.budgetHold.findMany({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          dayUtc: dayStart,
+          status: 'OPEN',
+        },
+        select: { amountBaseUnits: true },
+      }),
+      this.prisma.budgetHold.findMany({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          dayUtc: { gte: monthStart },
+          status: 'OPEN',
+        },
+        select: { amountBaseUnits: true },
+      }),
+    ]);
 
     const settledTodayBaseUnits = settledRows
       .filter(
@@ -73,8 +87,11 @@ export class PrismaRiskAdapter implements RiskPort {
       fingerprintSeenBefore: fingerprintCount > 0,
       requestsInLastHour,
       settledTodayBaseUnits,
-      openHoldBaseUnits: openHolds.map((h) => h.amountBaseUnits),
-      settledMonthBaseUnits,
+      openHoldBaseUnits: openHoldsToday.map((h) => h.amountBaseUnits),
+      settledMonthBaseUnits: [
+        ...settledMonthBaseUnits,
+        ...openHoldsMonth.map((h) => h.amountBaseUnits),
+      ],
     });
   }
 }

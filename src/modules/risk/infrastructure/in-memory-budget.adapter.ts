@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { utcDayStart } from '../../preflight/domain/build-risk-snapshot';
+import {
+  utcDayStart,
+  utcMonthStart,
+} from '../../preflight/domain/build-risk-snapshot';
 import {
   parseBaseUnits,
   sumBaseUnitStrings,
-  wouldExceedDailyBudget,
+  wouldExceedBudget,
 } from '../domain/budget-math';
 import type {
   BudgetPort,
@@ -61,28 +64,47 @@ export class InMemoryBudgetAdapter implements BudgetPort {
 
     const now = input.now ?? new Date();
     const dayStart = utcDayStart(now);
+    const monthStart = utcMonthStart(now);
     const dayKey = dayStart.toISOString().slice(0, 10);
-    const openTotal = this.sumOpenHoldsSync(
-      input.workspaceId,
-      input.agentId,
-      dayStart,
-    );
-    const committedTotal = this.sumCommittedBaseUnits(
-      input.workspaceId,
-      input.agentId,
-      dayStart,
-    );
-    const spentAndReserved = sumBaseUnitStrings([openTotal, committedTotal]);
 
+    const spentDay = sumBaseUnitStrings([
+      this.sumHoldsSync(input.workspaceId, input.agentId, dayStart, 'OPEN'),
+      this.sumHoldsSync(input.workspaceId, input.agentId, dayStart, 'COMMITTED'),
+    ]);
     if (
-      wouldExceedDailyBudget({
-        spentAndReservedBaseUnits: spentAndReserved,
+      wouldExceedBudget({
+        spentAndReservedBaseUnits: spentDay,
         amountBaseUnits: input.amountBaseUnits,
-        dailyBudgetBaseUnits: input.dailyBudgetBaseUnits,
+        budgetBaseUnits: input.dailyBudgetBaseUnits,
+        field: 'dailyBudgetBaseUnits',
       })
     ) {
       return { ok: false, reason: 'DAILY_BUDGET_EXCEEDED' };
     }
+
+    const monthlyLimit = input.monthlyBudgetBaseUnits?.trim();
+    if (monthlyLimit) {
+      const spentMonth = sumBaseUnitStrings([
+        this.sumHoldsSync(input.workspaceId, input.agentId, monthStart, 'OPEN'),
+        this.sumHoldsSync(
+          input.workspaceId,
+          input.agentId,
+          monthStart,
+          'COMMITTED',
+        ),
+      ]);
+      if (
+        wouldExceedBudget({
+          spentAndReservedBaseUnits: spentMonth,
+          amountBaseUnits: input.amountBaseUnits,
+          budgetBaseUnits: monthlyLimit,
+          field: 'monthlyBudgetBaseUnits',
+        })
+      ) {
+        return { ok: false, reason: 'MONTHLY_BUDGET_EXCEEDED' };
+      }
+    }
+
     const paymentRequestId = randomUUID();
     const hold: Hold = {
       paymentRequestId,
@@ -134,27 +156,7 @@ export class InMemoryBudgetAdapter implements BudgetPort {
     agentId: string,
     dayStart: Date,
   ): Promise<string> {
-    return this.sumOpenHoldsSync(workspaceId, agentId, dayStart);
-  }
-
-  private sumOpenHoldsSync(
-    workspaceId: string,
-    agentId: string,
-    dayStart: Date,
-  ): string {
-    const dayKey = dayStart.toISOString().slice(0, 10);
-    const amounts: string[] = [];
-    for (const hold of this.byPaymentRequestId.values()) {
-      if (
-        hold.workspaceId === workspaceId &&
-        hold.agentId === agentId &&
-        hold.dayUtc === dayKey &&
-        hold.status === 'OPEN'
-      ) {
-        amounts.push(hold.amountBaseUnits);
-      }
-    }
-    return sumBaseUnitStrings(amounts);
+    return this.sumHoldsSync(workspaceId, agentId, dayStart, 'OPEN');
   }
 
   /** Test helper: settled exposure counted like Prisma (COMMITTED holds). */
@@ -163,14 +165,23 @@ export class InMemoryBudgetAdapter implements BudgetPort {
     agentId: string,
     dayStart: Date,
   ): string {
-    const dayKey = dayStart.toISOString().slice(0, 10);
+    return this.sumHoldsSync(workspaceId, agentId, dayStart, 'COMMITTED');
+  }
+
+  private sumHoldsSync(
+    workspaceId: string,
+    agentId: string,
+    fromDay: Date,
+    status: HoldStatus,
+  ): string {
+    const fromKey = fromDay.toISOString().slice(0, 10);
     const amounts: string[] = [];
     for (const hold of this.byPaymentRequestId.values()) {
       if (
         hold.workspaceId === workspaceId &&
         hold.agentId === agentId &&
-        hold.dayUtc === dayKey &&
-        hold.status === 'COMMITTED'
+        hold.dayUtc >= fromKey &&
+        hold.status === status
       ) {
         amounts.push(hold.amountBaseUnits);
       }

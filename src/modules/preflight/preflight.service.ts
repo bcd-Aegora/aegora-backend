@@ -136,13 +136,18 @@ export class PreflightService {
         idempotencyKey: command.idempotencyKey,
         amountBaseUnits: command.amountBaseUnits,
         dailyBudgetBaseUnits: policy.rules.dailyBudgetBaseUnits,
+        monthlyBudgetBaseUnits: policy.rules.monthlyBudgetBaseUnits,
         now,
       });
       if (!reserved.ok) {
         evaluation = {
           ...evaluation,
           decision: Decisions.BLOCK,
-          reasonCodes: [ReasonCodes.DAILY_BUDGET_EXCEEDED],
+          reasonCodes: [
+            reserved.reason === 'MONTHLY_BUDGET_EXCEEDED'
+              ? ReasonCodes.MONTHLY_BUDGET_EXCEEDED
+              : ReasonCodes.DAILY_BUDGET_EXCEEDED,
+          ],
         };
       } else {
         paymentRequestId = reserved.paymentRequestId;

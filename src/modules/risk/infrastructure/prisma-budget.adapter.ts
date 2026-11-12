@@ -2,10 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { TransactionStatuses } from '../../payments/domain/transaction-status';
-import { utcDayStart } from '../../preflight/domain/build-risk-snapshot';
+import {
+  utcDayStart,
+  utcMonthStart,
+} from '../../preflight/domain/build-risk-snapshot';
 import {
   sumBaseUnitStrings,
-  wouldExceedDailyBudget,
+  wouldExceedBudget,
 } from '../domain/budget-math';
 import type {
   BudgetPort,
@@ -20,7 +23,9 @@ export class PrismaBudgetAdapter implements BudgetPort {
   async tryReserve(input: TryReserveBudgetInput): Promise<ReserveBudgetResult> {
     const now = input.now ?? new Date();
     const dayStart = utcDayStart(now);
-    const lockKey = `${input.workspaceId}:${input.agentId}:${dayStart.toISOString().slice(0, 10)}`;
+    const monthStart = utcMonthStart(now);
+    // One lock per agent so daily + monthly checks cannot race each other.
+    const lockKey = `${input.workspaceId}:${input.agentId}:budget`;
 
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
@@ -42,38 +47,79 @@ export class PrismaBudgetAdapter implements BudgetPort {
         };
       }
 
-      const openHolds = await tx.budgetHold.findMany({
-        where: {
-          workspaceId: input.workspaceId,
-          agentId: input.agentId,
-          dayUtc: dayStart,
-          status: 'OPEN',
-        },
-        select: { amountBaseUnits: true },
-      });
-      const settled = await tx.transaction.findMany({
-        where: {
-          workspaceId: input.workspaceId,
-          agentId: input.agentId,
-          status: TransactionStatuses.SETTLED,
-          completedAt: { gte: dayStart },
-        },
-        select: { amountBaseUnits: true },
-      });
-
-      const spentAndReserved = sumBaseUnitStrings([
-        ...openHolds.map((h) => h.amountBaseUnits),
-        ...settled.map((t) => t.amountBaseUnits),
+      const [openDay, settledDay, openMonth, settledMonth] = await Promise.all([
+        tx.budgetHold.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            dayUtc: dayStart,
+            status: 'OPEN',
+          },
+          select: { amountBaseUnits: true },
+        }),
+        tx.transaction.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            status: TransactionStatuses.SETTLED,
+            completedAt: { gte: dayStart },
+          },
+          select: { amountBaseUnits: true },
+        }),
+        tx.budgetHold.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            dayUtc: { gte: monthStart },
+            status: 'OPEN',
+          },
+          select: { amountBaseUnits: true },
+        }),
+        tx.transaction.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            status: TransactionStatuses.SETTLED,
+            completedAt: { gte: monthStart },
+          },
+          select: { amountBaseUnits: true },
+        }),
       ]);
 
+      const spentDay = sumBaseUnitStrings([
+        ...openDay.map((h) => h.amountBaseUnits),
+        ...settledDay.map((t) => t.amountBaseUnits),
+      ]);
       if (
-        wouldExceedDailyBudget({
-          spentAndReservedBaseUnits: spentAndReserved,
+        wouldExceedBudget({
+          spentAndReservedBaseUnits: spentDay,
           amountBaseUnits: input.amountBaseUnits,
-          dailyBudgetBaseUnits: input.dailyBudgetBaseUnits,
+          budgetBaseUnits: input.dailyBudgetBaseUnits,
+          field: 'dailyBudgetBaseUnits',
         })
       ) {
         return { ok: false as const, reason: 'DAILY_BUDGET_EXCEEDED' as const };
+      }
+
+      const monthlyLimit = input.monthlyBudgetBaseUnits?.trim();
+      if (monthlyLimit) {
+        const spentMonth = sumBaseUnitStrings([
+          ...openMonth.map((h) => h.amountBaseUnits),
+          ...settledMonth.map((t) => t.amountBaseUnits),
+        ]);
+        if (
+          wouldExceedBudget({
+            spentAndReservedBaseUnits: spentMonth,
+            amountBaseUnits: input.amountBaseUnits,
+            budgetBaseUnits: monthlyLimit,
+            field: 'monthlyBudgetBaseUnits',
+          })
+        ) {
+          return {
+            ok: false as const,
+            reason: 'MONTHLY_BUDGET_EXCEEDED' as const,
+          };
+        }
       }
 
       const paymentRequestId = randomUUID();
@@ -120,7 +166,7 @@ export class PrismaBudgetAdapter implements BudgetPort {
       where: {
         workspaceId,
         agentId,
-        dayUtc: dayStart,
+        dayUtc: { gte: dayStart },
         status: 'OPEN',
       },
       select: { amountBaseUnits: true },
