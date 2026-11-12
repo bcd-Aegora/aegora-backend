@@ -1794,6 +1794,34 @@
           },
           "updatedAt": {
             "type": "string"
+          },
+          "decision": {
+            "nullable": true,
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ],
+            "type": "string",
+            "description": "Policy decision that authorized settle (joined from payment request)."
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyVersion": {
+            "type": "number",
+            "nullable": true
+          },
+          "policyHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvalId": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -1813,7 +1841,12 @@
           "submittedAt",
           "completedAt",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "decision",
+          "reasonCodes",
+          "policyVersion",
+          "policyHash",
+          "approvalId"
         ]
       },
       "ApiErrorDetailDto": {

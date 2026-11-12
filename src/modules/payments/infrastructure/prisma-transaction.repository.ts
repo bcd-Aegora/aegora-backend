@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import type { Decision } from '../../policies/domain/decision';
 import type { TransactionRecord } from '../domain/transaction';
 import type { TransactionStatus } from '../domain/transaction-status';
 import type {
@@ -7,6 +8,15 @@ import type {
   CreateTransactionInput,
   TransactionRepository,
 } from '../ports/transaction.repository';
+
+const decisionInclude = {
+  paymentRequest: {
+    include: {
+      decision: true,
+      approval: true,
+    },
+  },
+} as const;
 
 @Injectable()
 export class PrismaTransactionRepository implements TransactionRepository {
@@ -17,12 +27,16 @@ export class PrismaTransactionRepository implements TransactionRepository {
   ): Promise<TransactionRecord | null> {
     const row = await this.prisma.transaction.findUnique({
       where: { paymentRequestId },
+      include: decisionInclude,
     });
     return row ? toRecord(row) : null;
   }
 
   async findById(id: string): Promise<TransactionRecord | null> {
-    const row = await this.prisma.transaction.findUnique({ where: { id } });
+    const row = await this.prisma.transaction.findUnique({
+      where: { id },
+      include: decisionInclude,
+    });
     return row ? toRecord(row) : null;
   }
 
@@ -30,6 +44,7 @@ export class PrismaTransactionRepository implements TransactionRepository {
     const rows = await this.prisma.transaction.findMany({
       where: { workspaceId },
       orderBy: { createdAt: 'desc' },
+      include: decisionInclude,
     });
     return rows.map(toRecord);
   }
@@ -48,6 +63,7 @@ export class PrismaTransactionRepository implements TransactionRepository {
           createdBySubject: input.createdBySubject,
           correlationId: input.correlationId,
         },
+        include: decisionInclude,
       });
       return toRecord(row);
     } catch {
@@ -70,6 +86,7 @@ export class PrismaTransactionRepository implements TransactionRepository {
           status: 'SUBMITTED',
           submittedAt,
         },
+        include: decisionInclude,
       });
       return toRecord(row);
     } catch {
@@ -89,6 +106,7 @@ export class PrismaTransactionRepository implements TransactionRepository {
           failureDetail: input.failureDetail,
           completedAt: input.completedAt,
         },
+        include: decisionInclude,
       });
       return toRecord(row);
     } catch {
@@ -97,7 +115,7 @@ export class PrismaTransactionRepository implements TransactionRepository {
   }
 }
 
-function toRecord(row: {
+type PrismaTxRow = {
   id: string;
   workspaceId: string;
   agentId: string;
@@ -115,7 +133,19 @@ function toRecord(row: {
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-}): TransactionRecord {
+  paymentRequest?: {
+    decision: {
+      decision: string;
+      reasonCodes: string[];
+      policyVersion: number;
+      policyHash: string;
+    } | null;
+    approval: { id: string } | null;
+  } | null;
+};
+
+function toRecord(row: PrismaTxRow): TransactionRecord {
+  const decision = row.paymentRequest?.decision ?? null;
   return {
     id: row.id,
     workspaceId: row.workspaceId,
@@ -134,5 +164,10 @@ function toRecord(row: {
     completedAt: row.completedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    decision: (decision?.decision as Decision | undefined) ?? null,
+    reasonCodes: decision?.reasonCodes ?? [],
+    policyVersion: decision?.policyVersion ?? null,
+    policyHash: decision?.policyHash ?? null,
+    approvalId: row.paymentRequest?.approval?.id ?? null,
   };
 }

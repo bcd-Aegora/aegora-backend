@@ -70,6 +70,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: 'data',
       decision: Decisions.ALLOW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,
@@ -85,6 +86,8 @@ describe('PaymentsService', () => {
 
     expect(row.status).toBe(TransactionStatuses.SETTLED);
     expect(row.settlementReference).toMatch(/^stub:/);
+    expect(row.decision).toBe(Decisions.ALLOW);
+    expect(row.policyVersion).toBe(1);
 
     const auth = await authorizations.findByPaymentRequestId('prq_allow');
     expect(auth?.status).toBe(PaymentAuthorizationStatuses.CONSUMED);
@@ -114,6 +117,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: null,
       decision: Decisions.ALLOW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,
@@ -148,6 +152,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: 'data',
       decision: Decisions.BLOCK,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,
@@ -194,6 +199,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: 'data',
       decision: Decisions.REVIEW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: pending.id,
@@ -245,6 +251,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: 'data',
       decision: Decisions.REVIEW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: approval.id,
@@ -276,6 +283,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: null,
       decision: Decisions.ALLOW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,
@@ -305,6 +313,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_stub_fail',
       category: null,
       decision: Decisions.ALLOW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,
@@ -335,6 +344,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: null,
       decision: Decisions.ALLOW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,
@@ -350,6 +360,7 @@ describe('PaymentsService', () => {
       providerId: 'prov_1',
       category: null,
       decision: Decisions.ALLOW,
+      reasonCodes: [],
       policyVersion: 1,
       policyHash: 'hash',
       approvalId: null,

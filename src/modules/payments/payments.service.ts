@@ -79,6 +79,10 @@ export class PaymentsService {
     const existing = await this.transactions.findByPaymentRequestId(
       command.paymentRequestId,
     );
+    const context = await this.settlementContexts.findByPaymentRequestId(
+      command.paymentRequestId,
+    );
+
     if (existing) {
       if (existing.workspaceId !== command.workspaceId) {
         throw new AppError(
@@ -87,12 +91,11 @@ export class PaymentsService {
           404,
         );
       }
-      return existing;
+      return context
+        ? this.withDecisionEvidence(existing, context)
+        : existing;
     }
 
-    const context = await this.settlementContexts.findByPaymentRequestId(
-      command.paymentRequestId,
-    );
     if (!context || context.workspaceId !== command.workspaceId) {
       throw new AppError(
         ErrorCodes.PAYMENT_REQUEST_NOT_FOUND,
@@ -158,7 +161,7 @@ export class PaymentsService {
 
     // Concurrent settle may have created first; return the winner.
     if (created.status !== TransactionStatuses.CREATED) {
-      return created;
+      return this.withDecisionEvidence(created, context);
     }
 
     if (
@@ -229,7 +232,7 @@ export class PaymentsService {
         404,
       );
     }
-    return completed;
+    return this.withDecisionEvidence(completed, context);
   }
 
   async get(
@@ -263,6 +266,27 @@ export class PaymentsService {
       WorkspacePermissions.PAYMENTS_READ,
     );
     return this.transactions.listByWorkspace(workspaceId);
+  }
+
+  private withDecisionEvidence(
+    row: TransactionRecord,
+    evidence: {
+      decision: TransactionRecord['decision'];
+      reasonCodes: readonly string[];
+      policyVersion: number | null;
+      policyHash: string | null;
+      approvalId: string | null;
+    },
+  ): TransactionRecord {
+    return {
+      ...row,
+      decision: row.decision ?? evidence.decision,
+      reasonCodes:
+        row.reasonCodes.length > 0 ? row.reasonCodes : [...evidence.reasonCodes],
+      policyVersion: row.policyVersion ?? evidence.policyVersion,
+      policyHash: row.policyHash ?? evidence.policyHash,
+      approvalId: row.approvalId ?? evidence.approvalId,
+    };
   }
 
   private async assertSettlementAllowed(

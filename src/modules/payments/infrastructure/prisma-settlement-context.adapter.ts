@@ -31,6 +31,7 @@ export class PrismaSettlementContextAdapter implements SettlementContextPort {
       providerId: row.providerId,
       category: row.category,
       decision: row.decision.decision as Decision,
+      reasonCodes: [...row.decision.reasonCodes],
       policyVersion: row.decision.policyVersion,
       policyHash: row.decision.policyHash,
       approvalId: row.approval?.id ?? null,

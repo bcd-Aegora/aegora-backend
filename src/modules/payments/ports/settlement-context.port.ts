@@ -13,6 +13,7 @@ export type SettlementContext = {
   providerId: string;
   category: string | null;
   decision: Decision;
+  reasonCodes: readonly string[];
   policyVersion: number;
   policyHash: string;
   approvalId: string | null;

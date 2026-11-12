@@ -65,6 +65,11 @@ export class InMemoryTransactionRepository implements TransactionRepository {
       completedAt: null,
       createdAt: now,
       updatedAt: now,
+      decision: null,
+      reasonCodes: [],
+      policyVersion: null,
+      policyHash: null,
+      approvalId: null,
     };
     this.byId.set(record.id, record);
     this.byPaymentRequestId.set(record.paymentRequestId, record.id);
@@ -102,5 +107,5 @@ export class InMemoryTransactionRepository implements TransactionRepository {
 }
 
 function clone(row: TransactionRecord): TransactionRecord {
-  return { ...row };
+  return { ...row, reasonCodes: [...row.reasonCodes] };
 }

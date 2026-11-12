@@ -1,3 +1,4 @@
+import type { Decision } from '../../policies/domain/decision';
 import type { TransactionStatus } from './transaction-status';
 
 export type TransactionRecord = {
@@ -18,4 +19,10 @@ export type TransactionRecord = {
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  /** Joined from policy decision when available (read path). */
+  decision: Decision | null;
+  reasonCodes: readonly string[];
+  policyVersion: number | null;
+  policyHash: string | null;
+  approvalId: string | null;
 };

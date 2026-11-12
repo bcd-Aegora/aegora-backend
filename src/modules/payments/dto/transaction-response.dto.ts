@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { TransactionRecord } from '../domain/transaction';
 import {
   TransactionStatuses,
@@ -56,6 +57,25 @@ export class TransactionResponseDto {
 
   @ApiProperty()
   updatedAt!: string;
+
+  @ApiProperty({
+    enum: Object.values(Decisions),
+    nullable: true,
+    description: 'Policy decision that authorized settle (joined from payment request).',
+  })
+  decision!: Decision | null;
+
+  @ApiProperty({ type: [String] })
+  reasonCodes!: string[];
+
+  @ApiProperty({ nullable: true, type: Number })
+  policyVersion!: number | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  policyHash!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  approvalId!: string | null;
 }
 
 export function toTransactionResponse(
@@ -79,5 +99,10 @@ export function toTransactionResponse(
     completedAt: row.completedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    decision: row.decision,
+    reasonCodes: [...row.reasonCodes],
+    policyVersion: row.policyVersion,
+    policyHash: row.policyHash,
+    approvalId: row.approvalId,
   };
 }
