@@ -69,7 +69,7 @@ npm run build
 npm run demo:smoke
 ```
 
-Exercises ALLOW settle+receipt+timeline, REVIEW→approve→settle, BLOCK (limit), and DUPLICATE_REQUEST. Details: [`docs/DEMO.md`](docs/DEMO.md). Production auth/bootstrap gates and residual risks: [`docs/SECURITY.md`](docs/SECURITY.md).
+Exercises ALLOW settle+receipt+timeline, REVIEW→approve→settle, BLOCK (limit), and DUPLICATE_REQUEST. Details: [`docs/DEMO.md`](docs/DEMO.md). Production auth/bootstrap gates and residual risks: [`docs/SECURITY.md`](docs/SECURITY.md). Container / Compose deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 Canonical product PRD, architecture and ADRs: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs).
 

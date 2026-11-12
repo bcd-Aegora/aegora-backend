@@ -72,3 +72,7 @@ Sibling `aegora-frontend` with `NEXT_PUBLIC_API_BASE_URL` / proxy token set can 
 ## Security
 
 Production fail-closed rules, header baseline, and residual risks: [`SECURITY.md`](SECURITY.md). Local demo uses `Bearer dev` only when `JWT_ISSUER` is empty — never on a shared network.
+
+## Deploy
+
+Container / Compose (`--profile app`): [`DEPLOY.md`](DEPLOY.md).
