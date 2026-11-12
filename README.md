@@ -20,7 +20,7 @@ Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it doe
 
 - API: `http://localhost:4000/v1`
 - Liveness: `http://localhost:4000/health/live`
-- Readiness: `http://localhost:4000/health/ready`
+- Readiness: `http://localhost:4000/health/ready` (postgres + redis required; `blockchain_rpc` informational)
 - OpenAPI: `http://localhost:4000/docs`
 
 Export the OpenAPI document for frontend type generation (writes `openapi/openapi.json`):
@@ -62,6 +62,14 @@ npm run test:ci
 npm run test:e2e
 npm run build
 ```
+
+### Demo smoke (API must be running)
+
+```bash
+npm run demo:smoke
+```
+
+Exercises ALLOW settle+receipt+timeline, REVIEW→approve→settle, BLOCK (limit), and DUPLICATE_REQUEST. Details: [`docs/DEMO.md`](docs/DEMO.md).
 
 Canonical product PRD, architecture and ADRs: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs).
 

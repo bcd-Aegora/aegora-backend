@@ -3,11 +3,19 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { READINESS_PROBES, ReadinessProbe } from './readiness-probe';
+import {
+  READINESS_PROBES,
+  ReadinessSkippedError,
+  type ReadinessProbe,
+  type ReadinessProbeKind,
+  type ReadinessProbeStatus,
+} from './readiness-probe';
 
-type ReadinessCheck = {
+export type ReadinessCheck = {
   name: string;
-  status: 'ok' | 'down';
+  kind: ReadinessProbeKind;
+  status: ReadinessProbeStatus;
+  detail?: string;
 };
 
 @Injectable()
@@ -19,16 +27,38 @@ export class ReadinessService {
   async check(): Promise<{ status: 'ok'; checks: ReadinessCheck[] }> {
     const checks = await Promise.all(
       this.probes.map(async (probe) => {
+        const kind: ReadinessProbeKind = probe.kind ?? 'required';
         try {
           await probe.ping();
-          return { name: probe.name, status: 'ok' as const };
-        } catch {
-          return { name: probe.name, status: 'down' as const };
+          return {
+            name: probe.name,
+            kind,
+            status: 'ok' as const,
+          };
+        } catch (error) {
+          const detail = safeDetail(error);
+          if (kind === 'info' && isSkipped(error)) {
+            return {
+              name: probe.name,
+              kind,
+              status: 'skipped' as const,
+              detail,
+            };
+          }
+          return {
+            name: probe.name,
+            kind,
+            status: 'down' as const,
+            ...(detail ? { detail } : {}),
+          };
         }
       }),
     );
 
-    if (checks.some((check) => check.status === 'down')) {
+    const requiredDown = checks.some(
+      (check) => check.kind === 'required' && check.status === 'down',
+    );
+    if (requiredDown) {
       throw new ServiceUnavailableException({
         status: 'unavailable',
         checks,
@@ -37,4 +67,26 @@ export class ReadinessService {
 
     return { status: 'ok', checks };
   }
+}
+
+function isSkipped(error: unknown): boolean {
+  return error instanceof ReadinessSkippedError;
+}
+
+export { ReadinessSkippedError };
+
+function safeDetail(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !error.message) {
+    return undefined;
+  }
+  // Never echo connection strings, keys, or host:port material into health JSON.
+  const scrubbed = error.message
+    .replace(/password=[^\s&]+/gi, 'password=[redacted]')
+    .replace(/0x[a-fA-F0-9]{64}/g, '0x[redacted]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, '[redacted-host]');
+  if (/super-secret|private.?key|postgres:\/\//i.test(scrubbed)) {
+    return undefined;
+  }
+  // Cap length; prefer short operator hints over stack dumps.
+  return scrubbed.slice(0, 120);
 }
