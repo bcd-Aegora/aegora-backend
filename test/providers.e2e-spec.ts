@@ -152,6 +152,14 @@ describe('Providers API (e2e)', () => {
       .expect(400);
   });
 
+  it('rejects a null name', async () => {
+    const id = await createService();
+    const res = await call('patch', `/v1/services/${id}`)
+      .send({ name: null })
+      .expect(400);
+    expect(res.body.error.code).toBe(ErrorCodes.VALIDATION_ERROR);
+  });
+
   it('returns 404 for a service in another workspace', async () => {
     const id = await createService();
     const res = await call('patch', `/v1/services/${id}`, otherWorkspaceId)
