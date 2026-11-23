@@ -11,6 +11,7 @@ import type {
   CreatePaidServiceInput,
   CreateProviderInput,
   ProviderRepository,
+  UpdateServiceDetailsInput,
 } from '../ports/provider.repository';
 
 @Injectable()
@@ -132,6 +133,25 @@ export class InMemoryProviderRepository implements ProviderRepository {
       return null;
     }
     row.status = status;
+    row.updatedAt = new Date();
+    return row;
+  }
+
+  async updateServiceDetails(
+    workspaceId: string,
+    serviceId: string,
+    patch: UpdateServiceDetailsInput,
+  ): Promise<PaidServiceRecord | null> {
+    const row = await this.findServiceById(workspaceId, serviceId);
+    if (!row) {
+      return null;
+    }
+    if (patch.name !== undefined) {
+      row.name = patch.name;
+    }
+    if (patch.category !== undefined) {
+      row.category = patch.category;
+    }
     row.updatedAt = new Date();
     return row;
   }

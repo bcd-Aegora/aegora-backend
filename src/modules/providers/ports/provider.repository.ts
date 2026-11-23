@@ -19,6 +19,12 @@ export type CreatePaidServiceInput = {
   category?: string | null;
 };
 
+export type UpdateServiceDetailsInput = {
+  name?: string;
+  /** `null` clears the category; `undefined` leaves it unchanged. */
+  category?: string | null;
+};
+
 export type ProviderRepository = {
   createProvider(input: CreateProviderInput): Promise<ProviderRecord>;
   listProviders(workspaceId: string): Promise<ProviderRecord[]>;
@@ -46,5 +52,10 @@ export type ProviderRepository = {
     workspaceId: string,
     serviceId: string,
     status: ServiceStatus,
+  ): Promise<PaidServiceRecord | null>;
+  updateServiceDetails(
+    workspaceId: string,
+    serviceId: string,
+    patch: UpdateServiceDetailsInput,
   ): Promise<PaidServiceRecord | null>;
 };
