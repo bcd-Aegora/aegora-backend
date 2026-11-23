@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -19,6 +19,7 @@ import {
   toPaidServiceResponse,
   toProviderResponse,
 } from './dto/provider-response.dto';
+import { UpdatePaidServiceDto } from './dto/update-service.dto';
 import { ProvidersService } from './providers.service';
 
 @ApiTags('providers')
@@ -119,6 +120,26 @@ export class ProvidersController {
       workspaceId: workspace.workspaceId,
       userSubject: workspace.userSubject,
       serviceId,
+    });
+    return toPaidServiceResponse(row);
+  }
+  @Patch('services/:serviceId')
+  @ApiOperation({
+    summary:
+      'Edit a service name or category (payTo, network and externalKey cannot change)',
+  })
+  @ApiOkResponse({ type: PaidServiceResponseDto })
+  async updateService(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('serviceId') serviceId: string,
+    @Body() body: UpdatePaidServiceDto,
+  ): Promise<PaidServiceResponseDto> {
+    const row = await this.providersService.updateService({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      serviceId,
+      name: body.name,
+      category: body.category,
     });
     return toPaidServiceResponse(row);
   }
