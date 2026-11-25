@@ -336,11 +336,34 @@ model PaidService {
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
   provider    Provider      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  auditEvents ServiceAuditEvent[]
 
   @@unique([workspaceId, externalKey])
   @@index([workspaceId, status])
   @@index([providerId])
   @@map("paid_services")
+}
+
+enum ServiceAuditAction {
+  REGISTERED
+  UPDATED
+  PAUSED
+  RESUMED
+}
+
+/// Append-only history of changes to a paid service. Never updated or deleted by the app.
+model ServiceAuditEvent {
+  id           String             @id @default(cuid())
+  workspaceId  String             @map("workspace_id")
+  serviceId    String             @map("service_id")
+  action       ServiceAuditAction
+  actorSubject String             @map("actor_subject")
+  changes      Json?
+  createdAt    DateTime           @default(now()) @map("created_at")
+  service      PaidService        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, serviceId, createdAt])
+  @@map("service_audit_events")
 }
 
 /// Settlement outcome counters keyed by the payment `providerId` (usually service externalKey).

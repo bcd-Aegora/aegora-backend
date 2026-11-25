@@ -1,7 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { PaidServiceRecord, ProviderRecord } from '../domain/provider';
-import type { ProviderStatus, ServiceStatus } from '../domain/provider-status';
+import {
+  ServiceStatuses,
+  type ProviderStatus,
+  type ServiceStatus,
+} from '../domain/provider-status';
+import {
+  ServiceAuditActions,
+  diffServiceDetails,
+  type ServiceAuditAction,
+  type ServiceAuditChanges,
+  type ServiceAuditEventRecord,
+} from '../domain/service-audit';
 import type {
   CreatePaidServiceInput,
   CreateProviderInput,
@@ -61,16 +72,28 @@ export class PrismaProviderRepository implements ProviderRepository {
   async createService(
     input: CreatePaidServiceInput,
   ): Promise<PaidServiceRecord> {
-    const row = await this.prisma.paidService.create({
-      data: {
-        workspaceId: input.workspaceId,
-        providerId: input.providerId,
-        externalKey: input.externalKey,
-        name: input.name,
-        payTo: input.payTo.toLowerCase(),
-        network: input.network,
-        category: input.category ?? null,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.paidService.create({
+        data: {
+          workspaceId: input.workspaceId,
+          providerId: input.providerId,
+          externalKey: input.externalKey,
+          name: input.name,
+          payTo: input.payTo.toLowerCase(),
+          network: input.network,
+          category: input.category ?? null,
+        },
+      });
+      await tx.serviceAuditEvent.create({
+        data: {
+          workspaceId: created.workspaceId,
+          serviceId: created.id,
+          action: ServiceAuditActions.REGISTERED,
+          actorSubject: input.actorSubject,
+          changes: { name: created.name, category: created.category },
+        },
+      });
+      return created;
     });
     return toService(row);
   }
@@ -109,35 +132,98 @@ export class PrismaProviderRepository implements ProviderRepository {
     workspaceId: string,
     serviceId: string,
     status: ServiceStatus,
+    actorSubject: string,
   ): Promise<PaidServiceRecord | null> {
-    const existing = await this.findServiceById(workspaceId, serviceId);
-    if (!existing) {
-      return null;
-    }
-    const row = await this.prisma.paidService.update({
-      where: { id: serviceId },
-      data: { status },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.paidService.findFirst({
+        where: { id: serviceId, workspaceId },
+      });
+      if (!existing) {
+        return null;
+      }
+      if (existing.status === status) {
+        return existing;
+      }
+      const updated = await tx.paidService.update({
+        where: { id: serviceId },
+        data: { status },
+      });
+      await tx.serviceAuditEvent.create({
+        data: {
+          workspaceId,
+          serviceId,
+          action:
+            status === ServiceStatuses.PAUSED
+              ? ServiceAuditActions.PAUSED
+              : ServiceAuditActions.RESUMED,
+          actorSubject,
+        },
+      });
+      return updated;
     });
-    return toService(row);
+    return row ? toService(row) : null;
   }
 
   async updateServiceDetails(
     workspaceId: string,
     serviceId: string,
     patch: UpdateServiceDetailsInput,
+    actorSubject: string,
   ): Promise<PaidServiceRecord | null> {
-    const existing = await this.findServiceById(workspaceId, serviceId);
-    if (!existing) {
+    const row = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.paidService.findFirst({
+        where: { id: serviceId, workspaceId },
+      });
+      if (!existing) {
+        return null;
+      }
+      const changes = diffServiceDetails(existing, patch);
+      if (!changes) {
+        return existing;
+      }
+      const updated = await tx.paidService.update({
+        where: { id: serviceId },
+        data: {
+          ...(changes.name ? { name: changes.name.to } : {}),
+          ...(changes.category ? { category: changes.category.to } : {}),
+        },
+      });
+      await tx.serviceAuditEvent.create({
+        data: {
+          workspaceId,
+          serviceId,
+          action: ServiceAuditActions.UPDATED,
+          actorSubject,
+          changes,
+        },
+      });
+      return updated;
+    });
+    return row ? toService(row) : null;
+  }
+
+  async listServiceEvents(
+    workspaceId: string,
+    serviceId: string,
+  ): Promise<ServiceAuditEventRecord[] | null> {
+    const service = await this.findServiceById(workspaceId, serviceId);
+    if (!service) {
       return null;
     }
-    const row = await this.prisma.paidService.update({
-      where: { id: serviceId },
-      data: {
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.category !== undefined ? { category: patch.category } : {}),
-      },
+    const rows = await this.prisma.serviceAuditEvent.findMany({
+      where: { workspaceId, serviceId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 100,
     });
-    return toService(row);
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      serviceId: row.serviceId,
+      action: row.action as ServiceAuditAction,
+      actorSubject: row.actorSubject,
+      changes: (row.changes as ServiceAuditChanges | null) ?? null,
+      createdAt: row.createdAt,
+    }));
   }
 }
 
