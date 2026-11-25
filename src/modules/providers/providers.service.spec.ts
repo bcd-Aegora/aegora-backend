@@ -410,12 +410,18 @@ describe('ProvidersService', () => {
         userSubject,
         serviceId: paid.id,
       });
+      const before = first.updatedAt.getTime();
+      await new Promise((resolve) => setTimeout(resolve, 5));
       const second = await service.pauseService({
         workspaceId,
         userSubject,
         serviceId: paid.id,
       });
-      expect(second.updatedAt).toEqual(first.updatedAt);
+      expect(second.updatedAt.getTime()).toBe(before);
+      const paused = (await history(paid.id)).filter(
+        (e) => e.action === 'PAUSED',
+      );
+      expect(paused).toHaveLength(1);
     });
   });
 });
