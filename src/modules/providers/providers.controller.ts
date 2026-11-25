@@ -19,6 +19,10 @@ import {
   toPaidServiceResponse,
   toProviderResponse,
 } from './dto/provider-response.dto';
+import {
+  ServiceHistoryResponseDto,
+  toServiceHistoryResponse,
+} from './dto/service-history-response.dto';
 import { UpdatePaidServiceDto } from './dto/update-service.dto';
 import { ProvidersService } from './providers.service';
 
@@ -123,6 +127,7 @@ export class ProvidersController {
     });
     return toPaidServiceResponse(row);
   }
+
   @Patch('services/:serviceId')
   @ApiOperation({
     summary:
@@ -142,5 +147,23 @@ export class ProvidersController {
       category: body.category,
     });
     return toPaidServiceResponse(row);
+  }
+
+  @Get('services/:serviceId/history')
+  @ApiOperation({
+    summary:
+      'History of a service: who registered, edited, paused or resumed it (newest first, max 100)',
+  })
+  @ApiOkResponse({ type: ServiceHistoryResponseDto })
+  async getServiceHistory(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('serviceId') serviceId: string,
+  ): Promise<ServiceHistoryResponseDto> {
+    const events = await this.providersService.getServiceHistory({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      serviceId,
+    });
+    return toServiceHistoryResponse(events);
   }
 }
