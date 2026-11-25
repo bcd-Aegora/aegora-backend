@@ -6,6 +6,7 @@ import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { PaidServiceRecord, ProviderRecord } from './domain/provider';
 import { ProviderStatuses, ServiceStatuses } from './domain/provider-status';
+import type { ServiceAuditEventRecord } from './domain/service-audit';
 import type { ServiceMetricRecord } from './domain/service-metric';
 import {
   PROVIDER_REPOSITORY,
@@ -111,6 +112,7 @@ export class ProvidersService {
       payTo: command.payTo,
       network: command.network,
       category: command.category,
+      actorSubject: command.userSubject,
     });
   }
 
@@ -175,6 +177,7 @@ export class ProvidersService {
       command.workspaceId,
       command.serviceId,
       { name: command.name, category: command.category },
+      command.userSubject,
     );
     if (!updated) {
       throw new AppError(
@@ -184,6 +187,30 @@ export class ProvidersService {
       );
     }
     return updated;
+  }
+
+  async getServiceHistory(command: {
+    workspaceId: string;
+    userSubject: string;
+    serviceId: string;
+  }): Promise<ServiceAuditEventRecord[]> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PROVIDERS_READ,
+    );
+    const events = await this.providers.listServiceEvents(
+      command.workspaceId,
+      command.serviceId,
+    );
+    if (!events) {
+      throw new AppError(
+        ErrorCodes.SERVICE_NOT_FOUND,
+        'Service not found',
+        404,
+      );
+    }
+    return events;
   }
 
   private async setServiceStatus(
@@ -203,6 +230,7 @@ export class ProvidersService {
       command.workspaceId,
       command.serviceId,
       status,
+      command.userSubject,
     );
     if (!updated) {
       throw new AppError(
