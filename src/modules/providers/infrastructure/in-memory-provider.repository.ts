@@ -113,10 +113,7 @@ export class InMemoryProviderRepository implements ProviderRepository {
     externalKey: string,
   ): Promise<PaidServiceRecord | null> {
     for (const row of this.services.values()) {
-      if (
-        row.workspaceId === workspaceId &&
-        row.externalKey === externalKey
-      ) {
+      if (row.workspaceId === workspaceId && row.externalKey === externalKey) {
         return row;
       }
     }

@@ -5,10 +5,7 @@ import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { PaidServiceRecord, ProviderRecord } from './domain/provider';
-import {
-  ProviderStatuses,
-  ServiceStatuses,
-} from './domain/provider-status';
+import { ProviderStatuses, ServiceStatuses } from './domain/provider-status';
 import type { ServiceMetricRecord } from './domain/service-metric';
 import {
   PROVIDER_REPOSITORY,

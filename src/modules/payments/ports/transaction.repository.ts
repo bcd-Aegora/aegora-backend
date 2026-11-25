@@ -30,6 +30,9 @@ export type TransactionRepository = {
   findById(id: string): Promise<TransactionRecord | null>;
   listByWorkspace(workspaceId: string): Promise<TransactionRecord[]>;
   create(input: CreateTransactionInput): Promise<TransactionRecord>;
-  markSubmitted(id: string, submittedAt: Date): Promise<TransactionRecord | null>;
+  markSubmitted(
+    id: string,
+    submittedAt: Date,
+  ): Promise<TransactionRecord | null>;
   complete(input: CompleteTransactionInput): Promise<TransactionRecord | null>;
 };

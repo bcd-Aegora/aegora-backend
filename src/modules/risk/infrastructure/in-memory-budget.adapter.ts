@@ -69,7 +69,12 @@ export class InMemoryBudgetAdapter implements BudgetPort {
 
     const spentDay = sumBaseUnitStrings([
       this.sumHoldsSync(input.workspaceId, input.agentId, dayStart, 'OPEN'),
-      this.sumHoldsSync(input.workspaceId, input.agentId, dayStart, 'COMMITTED'),
+      this.sumHoldsSync(
+        input.workspaceId,
+        input.agentId,
+        dayStart,
+        'COMMITTED',
+      ),
     ]);
     if (
       wouldExceedBudget({

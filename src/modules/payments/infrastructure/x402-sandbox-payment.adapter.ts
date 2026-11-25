@@ -84,9 +84,7 @@ export class X402SandboxPaymentAdapter implements PaymentPort {
       };
     }
 
-    const signerMode = (
-      this.config.get<string>('PAYMENT_SIGNER_MODE') ?? ''
-    )
+    const signerMode = (this.config.get<string>('PAYMENT_SIGNER_MODE') ?? '')
       .trim()
       .toLowerCase();
     if (signerMode === 'kms') {

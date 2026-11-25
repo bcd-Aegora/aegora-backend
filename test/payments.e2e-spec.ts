@@ -280,9 +280,9 @@ describe('Payments API (e2e)', () => {
       .expect(200)
       .expect(({ body }) => {
         expect(Array.isArray(body)).toBe(true);
-        expect(body.some((row: { id: string }) => row.id === first.body.id)).toBe(
-          true,
-        );
+        expect(
+          body.some((row: { id: string }) => row.id === first.body.id),
+        ).toBe(true);
       });
 
     const receipt = await request(app.getHttpServer())

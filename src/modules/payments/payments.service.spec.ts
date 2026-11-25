@@ -113,11 +113,12 @@ describe('PaymentsService', () => {
     expect(receipt?.receiptHash).toMatch(/^[a-f0-9]{64}$/);
     expect(receipt?.requestFingerprint).toBe('fp_test');
     expect(receipt?.anchorStatus).toBe(ReceiptAnchorStatuses.ANCHORED);
-    expect(receipt?.anchorReference).toBe(
-      `inprocess:${receipt!.receiptHash}`,
-    );
+    expect(receipt?.anchorReference).toBe(`inprocess:${receipt!.receiptHash}`);
 
-    const metric = await serviceMetrics.findByProviderKey(workspaceId, 'prov_1');
+    const metric = await serviceMetrics.findByProviderKey(
+      workspaceId,
+      'prov_1',
+    );
     expect(metric?.settledCount).toBe(1);
     expect(metric?.failedCount).toBe(0);
 

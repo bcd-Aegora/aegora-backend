@@ -48,10 +48,10 @@ describe('CatalogPayToResolver', () => {
   });
 
   it('fails closed in rpc mode when catalog misses the key', async () => {
-    await expect(resolver.resolve(workspaceId, 'missing')).rejects.toMatchObject(
-      {
-        code: 'PAYMENT_PAYTO_UNRESOLVED',
-      },
-    );
+    await expect(
+      resolver.resolve(workspaceId, 'missing'),
+    ).rejects.toMatchObject({
+      code: 'PAYMENT_PAYTO_UNRESOLVED',
+    });
   });
 });

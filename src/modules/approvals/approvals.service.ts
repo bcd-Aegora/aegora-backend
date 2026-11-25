@@ -4,10 +4,7 @@ import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
-import {
-  BUDGET_PORT,
-  type BudgetPort,
-} from '../risk/ports/budget.port';
+import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import type { ApprovalRecord } from './domain/approval';
 import { ApprovalStatuses } from './domain/approval-status';
 import {
@@ -73,8 +70,7 @@ export class ApprovalsService {
   private async decide(
     command: DecideApprovalCommand,
     nextStatus:
-      | typeof ApprovalStatuses.APPROVED
-      | typeof ApprovalStatuses.REJECTED,
+      typeof ApprovalStatuses.APPROVED | typeof ApprovalStatuses.REJECTED,
   ): Promise<ApprovalRecord> {
     await this.workspaceAccess.assertCan(
       command.userSubject,
@@ -117,10 +113,7 @@ export class ApprovalsService {
       );
     }
 
-    if (
-      this.budget &&
-      nextStatus === ApprovalStatuses.REJECTED
-    ) {
+    if (this.budget && nextStatus === ApprovalStatuses.REJECTED) {
       await this.budget.release(updated.paymentRequestId);
     }
 

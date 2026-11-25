@@ -98,8 +98,13 @@ export type AuditTimeline = {
 
 /** Pure reconstruction of PRD F13: request → preflight → approval → payment → receipt. */
 export function buildAuditTimeline(input: AuditTimelineInput): AuditTimeline {
-  const { paymentRequest: pr, decision, approval, transaction, receipt } =
-    input;
+  const {
+    paymentRequest: pr,
+    decision,
+    approval,
+    transaction,
+    receipt,
+  } = input;
   const steps: AuditTimelineStep[] = [
     {
       id: AuditStepIds.REQUEST,
@@ -268,7 +273,9 @@ function paymentState(status: TransactionStatus): AuditStepState {
   }
 }
 
-function receiptSummary(receipt: NonNullable<AuditTimelineInput['receipt']>): string {
+function receiptSummary(
+  receipt: NonNullable<AuditTimelineInput['receipt']>,
+): string {
   const parts = [`hash ${receipt.receiptHash}`];
   if (receipt.anchorStatus === 'ANCHORED' && receipt.anchorReference) {
     parts.push(`anchor ${receipt.anchorReference}`);

@@ -75,11 +75,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
   }
 
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
-    const mapKey = key(
-      input.workspaceId,
-      input.agentId,
-      input.idempotencyKey,
-    );
+    const mapKey = key(input.workspaceId, input.agentId, input.idempotencyKey);
     const existing = this.returnExistingOrThrow(mapKey, input);
     if (existing) {
       return existing;

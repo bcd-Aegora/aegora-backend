@@ -115,9 +115,7 @@ describe('ApprovalsService', () => {
     });
     const denied = new ApprovalsService(approvals, workspaceAccess);
 
-    await expect(
-      denied.list(workspaceId, 'dev-1'),
-    ).rejects.toMatchObject({
+    await expect(denied.list(workspaceId, 'dev-1')).rejects.toMatchObject({
       code: ErrorCodes.WORKSPACE_ROLE_DENIED,
     } satisfies Partial<AppError>);
 

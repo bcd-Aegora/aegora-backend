@@ -89,9 +89,7 @@ describe('roleAllows Matrix A', () => {
   for (const permission of Object.values(WorkspacePermissions)) {
     for (const role of Object.values(WorkspaceRoles)) {
       it(`${role} ${expected[permission][role] ? 'allows' : 'denies'} ${permission}`, () => {
-        expect(roleAllows(role, permission)).toBe(
-          expected[permission][role],
-        );
+        expect(roleAllows(role, permission)).toBe(expected[permission][role]);
       });
     }
   }

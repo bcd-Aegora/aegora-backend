@@ -97,7 +97,10 @@ export class InProcessPaymentManagerAdapter implements PaymentManagerPort {
     });
   }
 
-  async isReady(fields: PaymentManagerBoundFields, now: Date): Promise<boolean> {
+  async isReady(
+    fields: PaymentManagerBoundFields,
+    now: Date,
+  ): Promise<boolean> {
     const row = this.byPaymentId.get(fields.paymentId);
     if (!row || row.status !== 'AUTHORIZED') {
       return false;

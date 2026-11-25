@@ -61,7 +61,8 @@ export class TransactionResponseDto {
   @ApiProperty({
     enum: Object.values(Decisions),
     nullable: true,
-    description: 'Policy decision that authorized settle (joined from payment request).',
+    description:
+      'Policy decision that authorized settle (joined from payment request).',
   })
   decision!: Decision | null;
 

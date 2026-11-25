@@ -11,9 +11,7 @@ import type {
 } from '../ports/payment-authorization.port';
 
 @Injectable()
-export class InMemoryPaymentAuthorizationRepository
-  implements PaymentAuthorizationPort
-{
+export class InMemoryPaymentAuthorizationRepository implements PaymentAuthorizationPort {
   private readonly byId = new Map<string, PaymentAuthorizationRecord>();
   private readonly byPaymentRequestId = new Map<string, string>();
 

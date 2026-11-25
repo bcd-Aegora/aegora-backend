@@ -25,7 +25,10 @@ export class DevBootstrapService {
   async ensureDemoWorkspace(): Promise<{
     workspaceId: string;
     userSubject: string;
-    memberships: ReadonlyArray<{ userSubject: string; role: WorkspaceRoleName }>;
+    memberships: ReadonlyArray<{
+      userSubject: string;
+      role: WorkspaceRoleName;
+    }>;
   }> {
     await this.prisma.workspace.upsert({
       where: { id: DEMO_WORKSPACE_ID },
