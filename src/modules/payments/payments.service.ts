@@ -1,0 +1,425 @@
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
+import {
+  APPROVAL_REPOSITORY,
+  type ApprovalRepository,
+} from '../approvals/ports/approval.repository';
+import { ApprovalStatuses } from '../approvals/domain/approval-status';
+import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
+import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { WorkspacePermissions } from '../identity/workspace-permissions';
+import { Decisions } from '../policies/domain/decision';
+import {
+  SERVICE_METRICS_PORT,
+  type ServiceMetricsPort,
+} from '../providers/ports/service-metrics.port';
+import { ReceiptsService } from '../receipts/receipts.service';
+import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
+import type { TransactionRecord } from './domain/transaction';
+import {
+  TransactionStatuses,
+  canTransitionTransactionStatus,
+} from './domain/transaction-status';
+import {
+  PAYMENT_AUTHORIZATION_PORT,
+  type PaymentAuthorizationPort,
+} from './ports/payment-authorization.port';
+import {
+  PAYMENT_MANAGER_PORT,
+  type PaymentManagerPort,
+} from './ports/payment-manager.port';
+import { PAYMENT_PORT, type PaymentPort } from './ports/payment.port';
+import {
+  ASSET_ADDRESS_RESOLVER_PORT,
+  PAYTO_RESOLVER_PORT,
+  type AssetAddressResolverPort,
+  type PayToResolverPort,
+} from './ports/payto.resolver.port';
+import {
+  SETTLEMENT_CONTEXT_PORT,
+  type SettlementContextPort,
+} from './ports/settlement-context.port';
+import {
+  TRANSACTION_REPOSITORY,
+  type TransactionRepository,
+} from './ports/transaction.repository';
+
+/** Bound authorization TTL after settle is requested (off-chain gate). */
+const AUTHORIZATION_TTL_MS = 15 * 60 * 1000;
+
+export type SettlePaymentCommand = {
+  workspaceId: string;
+  userSubject: string;
+  paymentRequestId: string;
+  now?: Date;
+};
+
+@Injectable()
+export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
+  constructor(
+    @Inject(TRANSACTION_REPOSITORY)
+    private readonly transactions: TransactionRepository,
+    @Inject(SETTLEMENT_CONTEXT_PORT)
+    private readonly settlementContexts: SettlementContextPort,
+    @Inject(PAYMENT_AUTHORIZATION_PORT)
+    private readonly authorizations: PaymentAuthorizationPort,
+    @Inject(PAYMENT_MANAGER_PORT)
+    private readonly paymentManager: PaymentManagerPort,
+    @Inject(PAYTO_RESOLVER_PORT)
+    private readonly payToResolver: PayToResolverPort,
+    @Inject(ASSET_ADDRESS_RESOLVER_PORT)
+    private readonly assetResolver: AssetAddressResolverPort,
+    @Inject(PAYMENT_PORT) private readonly payments: PaymentPort,
+    @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
+    @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
+    @Optional() private readonly receipts?: ReceiptsService,
+    @Optional()
+    @Inject(SERVICE_METRICS_PORT)
+    private readonly serviceMetrics?: ServiceMetricsPort,
+  ) {}
+
+  async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PAYMENTS_EXECUTE,
+    );
+
+    const existing = await this.transactions.findByPaymentRequestId(
+      command.paymentRequestId,
+    );
+    const context = await this.settlementContexts.findByPaymentRequestId(
+      command.paymentRequestId,
+    );
+
+    if (existing) {
+      if (existing.workspaceId !== command.workspaceId) {
+        throw new AppError(
+          ErrorCodes.PAYMENT_REQUEST_NOT_FOUND,
+          'Payment request not found',
+          404,
+        );
+      }
+      return context ? this.withDecisionEvidence(existing, context) : existing;
+    }
+
+    if (!context || context.workspaceId !== command.workspaceId) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_REQUEST_NOT_FOUND,
+        'Payment request not found',
+        404,
+      );
+    }
+
+    const now = command.now ?? new Date();
+    await this.assertSettlementAllowed(context, now);
+
+    const expiresAt = new Date(now.getTime() + AUTHORIZATION_TTL_MS);
+    const authorization = await this.authorizations.authorize({
+      paymentRequestId: context.paymentRequestId,
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      amountBaseUnits: context.amountBaseUnits,
+      asset: context.asset,
+      network: context.network,
+      providerId: context.providerId,
+      policyVersion: context.policyVersion,
+      policyHash: context.policyHash,
+      approvalId: context.approvalId,
+      expiresAt,
+    });
+
+    const payTo = await this.payToResolver.resolve(
+      context.workspaceId,
+      context.providerId,
+    );
+    const assetAddress = await this.assetResolver.resolve(
+      context.asset,
+      context.network,
+    );
+    const bound = {
+      paymentId: authorization.nonce,
+      agentId: context.agentId,
+      payTo,
+      assetAddress,
+      amountBaseUnits: context.amountBaseUnits,
+    };
+
+    await this.paymentManager.authorize({
+      ...bound,
+      policyHash: context.policyHash,
+      policyVersion: context.policyVersion,
+      approvalRef: context.approvalId,
+      expiresAt,
+      now,
+    });
+
+    const created = await this.transactions.create({
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      paymentRequestId: context.paymentRequestId,
+      amountBaseUnits: context.amountBaseUnits,
+      asset: context.asset,
+      network: context.network,
+      providerId: context.providerId,
+      createdBySubject: command.userSubject,
+      correlationId: context.correlationId,
+    });
+
+    // Concurrent settle may have created first; return the winner.
+    if (created.status !== TransactionStatuses.CREATED) {
+      return this.withDecisionEvidence(created, context);
+    }
+
+    if (
+      !canTransitionTransactionStatus(
+        created.status,
+        TransactionStatuses.SUBMITTED,
+      )
+    ) {
+      throw new AppError(
+        ErrorCodes.TRANSACTION_INVALID_TRANSITION,
+        `Cannot submit transaction from ${created.status}`,
+        409,
+      );
+    }
+
+    const submitted = await this.transactions.markSubmitted(created.id, now);
+    if (!submitted) {
+      throw new AppError(
+        ErrorCodes.TRANSACTION_NOT_FOUND,
+        'Transaction not found',
+        404,
+      );
+    }
+
+    const ready = await this.paymentManager.isReady(bound, now);
+    if (!ready) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        'PaymentManager authorization is not ready for settlement',
+        409,
+      );
+    }
+
+    const result = await this.payments.execute({
+      authorizationId: authorization.id,
+      paymentRequestId: context.paymentRequestId,
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      amountBaseUnits: context.amountBaseUnits,
+      asset: context.asset,
+      network: context.network,
+      providerId: context.providerId,
+      category: context.category,
+      payTo,
+      assetAddress,
+      now,
+    });
+
+    await this.paymentManager.consume(bound, now);
+    await this.authorizations.consume(authorization.id, now);
+
+    const nextStatus =
+      result.outcome === 'SETTLED'
+        ? TransactionStatuses.SETTLED
+        : TransactionStatuses.FAILED;
+
+    const completed = await this.transactions.complete({
+      id: submitted.id,
+      status: nextStatus,
+      settlementReference: result.settlementReference,
+      failureDetail: result.failureDetail,
+      completedAt: new Date(),
+    });
+    if (!completed) {
+      throw new AppError(
+        ErrorCodes.TRANSACTION_NOT_FOUND,
+        'Transaction not found after settlement',
+        404,
+      );
+    }
+
+    if (this.budget) {
+      if (nextStatus === TransactionStatuses.SETTLED) {
+        await this.budget.commit(context.paymentRequestId);
+      } else {
+        await this.budget.release(context.paymentRequestId);
+      }
+    }
+
+    if (nextStatus === TransactionStatuses.SETTLED && this.receipts) {
+      await this.receipts.issue({
+        workspaceId: context.workspaceId,
+        agentId: context.agentId,
+        paymentRequestId: context.paymentRequestId,
+        transactionId: completed.id,
+        requestFingerprint: context.requestFingerprint,
+        policyVersion: context.policyVersion,
+        policyHash: context.policyHash,
+        decision: context.decision,
+        reasonCodes: context.reasonCodes,
+        approvalId: context.approvalId,
+        settlementReference: completed.settlementReference,
+        amountBaseUnits: context.amountBaseUnits,
+        asset: context.asset,
+        network: context.network,
+        providerId: context.providerId,
+        correlationId: context.correlationId,
+      });
+    }
+
+    if (this.serviceMetrics) {
+      await this.serviceMetrics.recordOutcome({
+        workspaceId: context.workspaceId,
+        providerKey: context.providerId,
+        outcome:
+          nextStatus === TransactionStatuses.SETTLED ? 'SETTLED' : 'FAILED',
+        at: completed.completedAt ?? new Date(),
+      });
+    }
+
+    this.logger.log(
+      formatGovernanceEvent({
+        event:
+          nextStatus === TransactionStatuses.SETTLED
+            ? 'payment.settled'
+            : 'payment.failed',
+        workspaceId: completed.workspaceId,
+        correlationId: completed.correlationId,
+        decision: context.decision,
+        reasonCodes: context.reasonCodes,
+        paymentRequestId: completed.paymentRequestId,
+        policyVersion: context.policyVersion,
+        transactionId: completed.id,
+        transactionStatus: completed.status,
+      }),
+    );
+
+    return this.withDecisionEvidence(completed, context);
+  }
+
+  async get(
+    workspaceId: string,
+    userSubject: string,
+    transactionId: string,
+  ): Promise<TransactionRecord> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.PAYMENTS_READ,
+    );
+    const row = await this.transactions.findById(transactionId);
+    if (!row || row.workspaceId !== workspaceId) {
+      throw new AppError(
+        ErrorCodes.TRANSACTION_NOT_FOUND,
+        'Transaction not found',
+        404,
+      );
+    }
+    return row;
+  }
+
+  async list(
+    workspaceId: string,
+    userSubject: string,
+  ): Promise<TransactionRecord[]> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.PAYMENTS_READ,
+    );
+    return this.transactions.listByWorkspace(workspaceId);
+  }
+
+  private withDecisionEvidence(
+    row: TransactionRecord,
+    evidence: {
+      decision: TransactionRecord['decision'];
+      reasonCodes: readonly string[];
+      policyVersion: number | null;
+      policyHash: string | null;
+      approvalId: string | null;
+    },
+  ): TransactionRecord {
+    return {
+      ...row,
+      decision: row.decision ?? evidence.decision,
+      reasonCodes:
+        row.reasonCodes.length > 0
+          ? row.reasonCodes
+          : [...evidence.reasonCodes],
+      policyVersion: row.policyVersion ?? evidence.policyVersion,
+      policyHash: row.policyHash ?? evidence.policyHash,
+      approvalId: row.approvalId ?? evidence.approvalId,
+    };
+  }
+
+  private async assertSettlementAllowed(
+    context: {
+      decision: string;
+      approvalId: string | null;
+      workspaceId: string;
+    },
+    now: Date,
+  ): Promise<void> {
+    if (context.decision === Decisions.BLOCK) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'BLOCK decisions cannot settle',
+        409,
+      );
+    }
+
+    if (context.decision === Decisions.ALLOW) {
+      return;
+    }
+
+    if (context.decision === Decisions.REVIEW) {
+      if (!context.approvalId) {
+        throw new AppError(
+          ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+          'REVIEW decisions require an approved approval before settlement',
+          409,
+        );
+      }
+      const approval = await this.approvals.findById(context.approvalId);
+      if (!approval || approval.workspaceId !== context.workspaceId) {
+        throw new AppError(
+          ErrorCodes.APPROVAL_NOT_FOUND,
+          'Approval not found for REVIEW settlement',
+          404,
+        );
+      }
+      if (
+        approval.status === ApprovalStatuses.PENDING &&
+        approval.expiresAt.getTime() <= now.getTime()
+      ) {
+        throw new AppError(
+          ErrorCodes.APPROVAL_EXPIRED,
+          'Approval has expired and cannot authorize settlement',
+          409,
+        );
+      }
+      if (approval.status !== ApprovalStatuses.APPROVED) {
+        throw new AppError(
+          ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+          `REVIEW settlement requires APPROVED approval (was ${approval.status})`,
+          409,
+        );
+      }
+      return;
+    }
+
+    throw new AppError(
+      ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+      `Unsupported decision ${context.decision}`,
+      409,
+    );
+  }
+}

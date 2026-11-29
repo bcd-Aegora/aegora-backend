@@ -1,5 +1,6 @@
 import { INestApplication, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -17,7 +18,11 @@ import { TOKEN_VERIFIER } from '../src/modules/identity/token-verifier.port';
 const workspaceId = 'ws_demo';
 const otherWorkspaceId = 'ws_other';
 
+/** Mutable subject so rejected-auth cases can swap callers without rebuilding the module graph. */
+const authState = { subject: 'user-1' };
+
 @Module({
+  imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true })],
   controllers: [AgentsController],
   providers: [
     AgentsService,
@@ -34,7 +39,7 @@ const otherWorkspaceId = 'ws_other';
     {
       provide: TOKEN_VERIFIER,
       useValue: {
-        verify: () => Promise.resolve({ subject: 'user-1' }),
+        verify: () => Promise.resolve({ subject: authState.subject }),
       },
     },
     {
@@ -51,6 +56,7 @@ describe('Agents API (e2e)', () => {
   let agents: InMemoryAgentRepository;
 
   beforeEach(async () => {
+    authState.subject = 'user-1';
     const moduleRef = await Test.createTestingModule({
       imports: [AgentsHttpTestModule],
     }).compile();
@@ -156,6 +162,53 @@ describe('Agents API (e2e)', () => {
       .expect(400)
       .expect(({ body }) => {
         expect(body.error.code).toBe(ErrorCodes.WORKSPACE_HEADER_REQUIRED);
+      });
+  });
+
+  it('rejects a missing bearer token with a structured unauthorized error', async () => {
+    await request(app.getHttpServer())
+      .get('/v1/agents')
+      .set('x-workspace-id', workspaceId)
+      .expect(401)
+      .expect(({ body, headers }) => {
+        expect(body).toEqual({
+          error: {
+            code: ErrorCodes.UNAUTHORIZED,
+            message: 'Missing bearer token',
+            correlationId: headers['x-request-id'],
+          },
+        });
+      });
+  });
+
+  it('rejects a caller who is not a workspace member', async () => {
+    authState.subject = 'outsider';
+    await request(app.getHttpServer())
+      .get('/v1/agents')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .expect(403)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.WORKSPACE_ACCESS_DENIED);
+      });
+  });
+
+  it('rejects REVIEWER agent creation with a structured role error', async () => {
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'reviewer-1',
+      role: 'REVIEWER',
+    });
+    authState.subject = 'reviewer-1';
+
+    await request(app.getHttpServer())
+      .post('/v1/agents')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ name: 'NopeBot' })
+      .expect(403)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
       });
   });
 });

@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
+import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import type { ApprovalRecord } from './domain/approval';
 import { ApprovalStatuses } from './domain/approval-status';
 import {
@@ -24,6 +25,7 @@ export class ApprovalsService {
   constructor(
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
   ) {}
 
   async list(
@@ -68,8 +70,7 @@ export class ApprovalsService {
   private async decide(
     command: DecideApprovalCommand,
     nextStatus:
-      | typeof ApprovalStatuses.APPROVED
-      | typeof ApprovalStatuses.REJECTED,
+      typeof ApprovalStatuses.APPROVED | typeof ApprovalStatuses.REJECTED,
   ): Promise<ApprovalRecord> {
     await this.workspaceAccess.assertCan(
       command.userSubject,
@@ -111,6 +112,11 @@ export class ApprovalsService {
         404,
       );
     }
+
+    if (this.budget && nextStatus === ApprovalStatuses.REJECTED) {
+      await this.budget.release(updated.paymentRequestId);
+    }
+
     return updated;
   }
 
@@ -144,6 +150,9 @@ export class ApprovalsService {
         decidedAt: now,
         decisionNote: null,
       });
+      if (this.budget) {
+        await this.budget.release(row.paymentRequestId);
+      }
       return (
         expired ?? { ...row, status: ApprovalStatuses.EXPIRED, decidedAt: now }
       );

@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import type { ApprovalRecord } from '../domain/approval';
 import {
   ApprovalStatuses,
@@ -33,7 +33,7 @@ export class ApprovalResponseDto {
   @ApiProperty()
   providerId!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   category!: string | null;
 
   @ApiProperty({ type: [String] })
@@ -51,13 +51,13 @@ export class ApprovalResponseDto {
   @ApiProperty()
   expiresAt!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   decidedBySubject!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   decidedAt!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   decisionNote!: string | null;
 
   @ApiProperty()

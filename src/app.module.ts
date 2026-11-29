@@ -10,8 +10,13 @@ import { DevModule } from './modules/dev/dev.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { PoliciesModule } from './modules/policies/policies.module';
 import { PreflightModule } from './modules/preflight/preflight.module';
+import { ProvidersModule } from './modules/providers/providers.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { ReceiptsModule } from './modules/receipts/receipts.module';
+import { RiskModule } from './modules/risk/risk.module';
 
 @Module({
   imports: [
@@ -27,6 +32,11 @@ import { PreflightModule } from './modules/preflight/preflight.module';
     PoliciesModule,
     PreflightModule,
     ApprovalsModule,
+    ProvidersModule,
+    PaymentsModule,
+    ReceiptsModule,
+    AuditModule,
+    RiskModule,
     DevModule,
   ],
   providers: [

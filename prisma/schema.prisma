@@ -42,6 +42,50 @@ enum ApprovalStatus {
   EXPIRED
 }
 
+enum TransactionStatus {
+  CREATED
+  SUBMITTED
+  SETTLED
+  FAILED
+  UNCERTAIN
+}
+
+enum BudgetHoldStatus {
+  OPEN
+  COMMITTED
+  RELEASED
+}
+
+enum RiskIncidentStatus {
+  ACTIVE
+  CLEARED
+}
+
+enum PaymentAuthorizationStatus {
+  AUTHORIZED
+  CONSUMED
+  EXPIRED
+  REVOKED
+}
+
+enum ProviderStatus {
+  ACTIVE
+  PAUSED
+  REVOKED
+}
+
+enum ReceiptAnchorStatus {
+  UNANCHORED
+  ANCHORED
+  FAILED
+}
+
+enum ServiceStatus {
+  ACTIVE
+  PAUSED
+  REVOKED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -118,11 +162,16 @@ model PaymentRequest {
   createdBySubject   String           @map("created_by_subject")
   correlationId      String?          @map("correlation_id")
   createdAt          DateTime         @default(now()) @map("created_at")
-  decision           PolicyDecision?
-  approval           ApprovalRequest?
+  decision             PolicyDecision?
+  approval             ApprovalRequest?
+  transaction          Transaction?
+  receipt              Receipt?
+  paymentAuthorization PaymentAuthorization?
 
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId])
+  @@index([workspaceId, agentId, requestFingerprint])
+  @@index([workspaceId, agentId, createdAt])
   @@map("payment_requests")
 }
 
@@ -171,4 +220,200 @@ model ApprovalRequest {
 
   @@index([workspaceId, status])
   @@map("approval_requests")
+}
+
+model Transaction {
+  id                   String            @id @default(cuid())
+  workspaceId          String            @map("workspace_id")
+  agentId              String            @map("agent_id")
+  paymentRequestId     String            @unique @map("payment_request_id")
+  amountBaseUnits      String            @map("amount_base_units")
+  asset                String
+  network              String
+  providerId           String            @map("provider_id")
+  status               TransactionStatus @default(CREATED)
+  settlementReference  String?           @map("settlement_reference")
+  failureDetail        String?           @map("failure_detail")
+  createdBySubject     String            @map("created_by_subject")
+  correlationId        String?           @map("correlation_id")
+  submittedAt          DateTime?         @map("submitted_at")
+  completedAt          DateTime?         @map("completed_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+  paymentRequest       PaymentRequest    @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  receipt              Receipt?
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, agentId])
+  @@index([workspaceId, agentId, status, completedAt])
+  @@map("transactions")
+}
+
+/// Immutable settlement receipt (off-chain evidence + optional registry anchor).
+model Receipt {
+  id                   String              @id @default(cuid())
+  workspaceId          String              @map("workspace_id")
+  agentId              String              @map("agent_id")
+  paymentRequestId     String              @unique @map("payment_request_id")
+  transactionId        String              @unique @map("transaction_id")
+  receiptHash          String              @map("receipt_hash")
+  requestFingerprint   String              @map("request_fingerprint")
+  policyVersion        Int                 @map("policy_version")
+  policyHash           String              @map("policy_hash")
+  decision             Decision
+  reasonCodes          String[]            @map("reason_codes")
+  approvalId           String?             @map("approval_id")
+  settlementReference  String?             @map("settlement_reference")
+  amountBaseUnits      String              @map("amount_base_units")
+  asset                String
+  network              String
+  providerId           String              @map("provider_id")
+  correlationId        String?             @map("correlation_id")
+  anchorStatus         ReceiptAnchorStatus @default(UNANCHORED) @map("anchor_status")
+  /// inprocess:<hash> locally, or on-chain tx hash when EVIDENCE_ANCHOR_MODE=rpc.
+  anchorReference      String?             @map("anchor_reference")
+  anchorDetail         String?             @map("anchor_detail")
+  anchoredAt           DateTime?           @map("anchored_at")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  paymentRequest       PaymentRequest      @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  transaction          Transaction         @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([receiptHash])
+  @@index([workspaceId, anchorStatus])
+  @@map("receipts")
+}
+
+/// Off-chain bound authorization gate (ADR-0010). On-chain AegoraPaymentManager follows.
+model PaymentAuthorization {
+  id               String                      @id @default(cuid())
+  paymentRequestId String                      @unique @map("payment_request_id")
+  workspaceId      String                      @map("workspace_id")
+  agentId          String                      @map("agent_id")
+  amountBaseUnits  String                      @map("amount_base_units")
+  asset            String
+  network          String
+  providerId       String                      @map("provider_id")
+  policyVersion    Int                         @map("policy_version")
+  policyHash       String                      @map("policy_hash")
+  approvalId       String?                     @map("approval_id")
+  nonce            String
+  status           PaymentAuthorizationStatus  @default(AUTHORIZED)
+  expiresAt        DateTime                    @map("expires_at")
+  createdAt        DateTime                    @default(now()) @map("created_at")
+  consumedAt       DateTime?                   @map("consumed_at")
+  paymentRequest   PaymentRequest              @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@map("payment_authorizations")
+}
+
+model Provider {
+  id          String         @id @default(cuid())
+  workspaceId String         @map("workspace_id")
+  name        String
+  status      ProviderStatus @default(ACTIVE)
+  verified    Boolean        @default(false)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  services    PaidService[]
+
+  @@index([workspaceId, status])
+  @@map("providers")
+}
+
+/// Paid resource / service with on-chain recipient (`payTo`).
+model PaidService {
+  id          String        @id @default(cuid())
+  workspaceId String        @map("workspace_id")
+  providerId  String        @map("provider_id")
+  externalKey String        @map("external_key")
+  name        String
+  payTo       String        @map("pay_to")
+  network     String
+  category    String?
+  status      ServiceStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  provider    Provider      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  auditEvents ServiceAuditEvent[]
+
+  @@unique([workspaceId, externalKey])
+  @@index([workspaceId, status])
+  @@index([providerId])
+  @@map("paid_services")
+}
+
+enum ServiceAuditAction {
+  REGISTERED
+  UPDATED
+  PAUSED
+  RESUMED
+}
+
+/// Append-only history of changes to a paid service. Never updated or deleted by the app.
+model ServiceAuditEvent {
+  id           String             @id @default(cuid())
+  workspaceId  String             @map("workspace_id")
+  serviceId    String             @map("service_id")
+  action       ServiceAuditAction
+  actorSubject String             @map("actor_subject")
+  changes      Json?
+  createdAt    DateTime           @default(now()) @map("created_at")
+  service      PaidService        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, serviceId, createdAt])
+  @@map("service_audit_events")
+}
+
+/// Settlement outcome counters keyed by the payment `providerId` (usually service externalKey).
+model ServiceMetric {
+  id             String    @id @default(cuid())
+  workspaceId    String    @map("workspace_id")
+  providerKey    String    @map("provider_key")
+  settledCount   Int       @default(0) @map("settled_count")
+  failedCount    Int       @default(0) @map("failed_count")
+  lastOutcomeAt  DateTime? @map("last_outcome_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, providerKey])
+  @@index([workspaceId])
+  @@map("service_metrics")
+}
+
+/// Daily budget hold for one payment intent (atomic reserve / commit / release).
+model BudgetHold {
+  id               String           @id @default(cuid())
+  workspaceId      String           @map("workspace_id")
+  agentId          String           @map("agent_id")
+  idempotencyKey   String           @map("idempotency_key")
+  paymentRequestId String           @unique @map("payment_request_id")
+  amountBaseUnits  String           @map("amount_base_units")
+  dayUtc           DateTime         @map("day_utc") @db.Date
+  status           BudgetHoldStatus @default(OPEN)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, agentId, idempotencyKey])
+  @@index([workspaceId, agentId, dayUtc, status])
+  @@map("budget_holds")
+}
+
+/// Operational incident that fail-closes preflight for an agent or whole workspace.
+model RiskIncident {
+  id          String             @id @default(cuid())
+  workspaceId String             @map("workspace_id")
+  /// Null = workspace-wide incident.
+  agentId     String?            @map("agent_id")
+  status      RiskIncidentStatus @default(ACTIVE)
+  summary     String
+  openedBySubject String         @map("opened_by_subject")
+  clearedBySubject String?       @map("cleared_by_subject")
+  openedAt    DateTime           @default(now()) @map("opened_at")
+  clearedAt   DateTime?          @map("cleared_at")
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, agentId, status])
+  @@map("risk_incidents")
 }

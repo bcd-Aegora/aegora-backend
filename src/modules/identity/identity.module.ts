@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DevBearerTokenVerifier } from '../../infrastructure/auth/dev-bearer-token-verifier';
 import { JoseOidcTokenVerifier } from '../../infrastructure/auth/jose-oidc-token-verifier';
 import { OidcAuthGuard } from './oidc-auth.guard';
+import { selectTokenVerifier } from './select-token-verifier';
 import { TOKEN_VERIFIER, type TokenVerifier } from './token-verifier.port';
 
 @Module({
@@ -15,14 +16,13 @@ import { TOKEN_VERIFIER, type TokenVerifier } from './token-verifier.port';
         config: ConfigService,
         oidc: JoseOidcTokenVerifier,
         dev: DevBearerTokenVerifier,
-      ): TokenVerifier => {
-        const nodeEnv = config.get<string>('NODE_ENV') ?? 'development';
-        const issuer = config.get<string>('JWT_ISSUER');
-        if (nodeEnv === 'production' || (issuer && issuer.length > 0)) {
-          return oidc;
-        }
-        return dev;
-      },
+      ): TokenVerifier =>
+        selectTokenVerifier({
+          nodeEnv: config.get<string>('NODE_ENV'),
+          jwtIssuer: config.get<string>('JWT_ISSUER'),
+          oidc,
+          dev,
+        }),
       inject: [ConfigService, JoseOidcTokenVerifier, DevBearerTokenVerifier],
     },
     OidcAuthGuard,

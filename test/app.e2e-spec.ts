@@ -7,6 +7,7 @@ import {
   Module,
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { IsInt, Min } from 'class-validator';
 import request from 'supertest';
@@ -41,6 +42,7 @@ class ProtectedProbeController {
 }
 
 @Module({
+  imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true })],
   controllers: [
     HealthController,
     AmountProbeController,

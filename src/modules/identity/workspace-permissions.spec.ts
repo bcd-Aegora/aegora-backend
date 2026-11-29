@@ -60,14 +60,36 @@ describe('roleAllows Matrix A', () => {
       DEVELOPER: false,
       REVIEWER: false,
     },
+    [WorkspacePermissions.PAYMENTS_READ]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: true,
+      REVIEWER: true,
+    },
+    [WorkspacePermissions.PAYMENTS_EXECUTE]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: true,
+      REVIEWER: false,
+    },
+    [WorkspacePermissions.PROVIDERS_READ]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: true,
+      REVIEWER: true,
+    },
+    [WorkspacePermissions.PROVIDERS_WRITE]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: true,
+      REVIEWER: false,
+    },
   };
 
   for (const permission of Object.values(WorkspacePermissions)) {
     for (const role of Object.values(WorkspaceRoles)) {
       it(`${role} ${expected[permission][role] ? 'allows' : 'denies'} ${permission}`, () => {
-        expect(roleAllows(role, permission)).toBe(
-          expected[permission][role],
-        );
+        expect(roleAllows(role, permission)).toBe(expected[permission][role]);
       });
     }
   }

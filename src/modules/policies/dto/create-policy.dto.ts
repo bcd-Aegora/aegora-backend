@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
@@ -22,10 +22,11 @@ export class PolicyRulesDto {
   @Matches(NON_NEGATIVE_INT_STRING)
   dailyBudgetBaseUnits!: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: '20000000',
     nullable: true,
-    description: 'Integer base units as string',
+    type: String,
+    description: 'Integer base units as string; null when unset',
   })
   @IsOptional()
   @IsString()
@@ -54,41 +55,43 @@ export class PolicyRulesDto {
   @IsString({ each: true })
   allowedNetworks!: string[];
 
-  @ApiPropertyOptional({ type: [String], default: [] })
+  @ApiProperty({ type: [String], default: [] })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   providerAllowlist?: string[];
 
-  @ApiPropertyOptional({ type: [String], default: [] })
+  @ApiProperty({ type: [String], default: [] })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   providerDenylist?: string[];
 
-  @ApiPropertyOptional({ type: [String], default: [] })
+  @ApiProperty({ type: [String], default: [] })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   allowedCategories?: string[];
 
-  @ApiPropertyOptional({ example: 20, nullable: true })
+  @ApiProperty({ example: 20, nullable: true, type: Number })
   @IsOptional()
   @IsInt()
   @Min(1)
   velocityLimitPerHour?: number | null;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: '2026-11-10T00:00:00.000Z',
     nullable: true,
+    type: String,
   })
   @IsOptional()
   @IsString()
   activeFrom?: string | null;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: '2027-11-10T00:00:00.000Z',
     nullable: true,
+    type: String,
   })
   @IsOptional()
   @IsString()

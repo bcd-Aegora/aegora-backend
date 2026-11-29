@@ -1,7 +1,8 @@
-import { Controller, ForbiddenException, Post } from '@nestjs/common';
+import { Controller, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../identity/public.decorator';
+import { assertBootstrapAllowed } from './assert-bootstrap-allowed';
 import { DevBootstrapService } from './dev-bootstrap.service';
 
 @ApiTags('dev')
@@ -41,10 +42,7 @@ export class DevBootstrapController {
     userSubject: string;
     memberships: ReadonlyArray<{ userSubject: string; role: string }>;
   }> {
-    const nodeEnv = this.config.get<string>('NODE_ENV') ?? 'development';
-    if (nodeEnv === 'production') {
-      throw new ForbiddenException('Dev bootstrap is disabled in production');
-    }
+    assertBootstrapAllowed(this.config.get<string>('NODE_ENV'));
     return this.bootstrap.ensureDemoWorkspace();
   }
 }

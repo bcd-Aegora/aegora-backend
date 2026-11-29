@@ -1,13 +1,16 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
 import { AgentsService } from '../agents/agents.service';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
+import { ReasonCodes } from '../policies/domain/reason-codes';
 import { PoliciesService } from '../policies/policies.service';
+import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import { requestFingerprint } from './domain/request-fingerprint';
 import type { PreflightResult } from './domain/preflight-result';
 import {
@@ -36,6 +39,8 @@ export type RunPreflightCommand = {
 
 @Injectable()
 export class PreflightService {
+  private readonly logger = new Logger(PreflightService.name);
+
   constructor(
     private readonly agentsService: AgentsService,
     private readonly policiesService: PoliciesService,
@@ -44,6 +49,7 @@ export class PreflightService {
     @Inject(TRUST_PORT) private readonly trust: TrustPort,
     @Inject(RISK_PORT) private readonly risk: RiskPort,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
   ) {}
 
   async run(command: RunPreflightCommand): Promise<PreflightResult> {
@@ -92,7 +98,10 @@ export class PreflightService {
     );
 
     const [trust, risk] = await Promise.all([
-      this.trust.getProviderTrust(command.providerId),
+      this.trust.getProviderTrust({
+        workspaceId: command.workspaceId,
+        providerId: command.providerId,
+      }),
       this.risk.getRiskSnapshot({
         workspaceId: command.workspaceId,
         agentId: agent.id,
@@ -101,7 +110,7 @@ export class PreflightService {
     ]);
 
     const now = command.now ?? new Date();
-    const evaluation = evaluatePolicy({
+    let evaluation = evaluatePolicy({
       agentStatus: agent.status,
       policyVersion: policy.version,
       policyHash: policy.policyHash,
@@ -118,16 +127,47 @@ export class PreflightService {
       now,
     });
 
+    let paymentRequestId: string | undefined;
+    if (
+      this.budget &&
+      (evaluation.decision === Decisions.ALLOW ||
+        evaluation.decision === Decisions.REVIEW)
+    ) {
+      const reserved = await this.budget.tryReserve({
+        workspaceId: command.workspaceId,
+        agentId: agent.id,
+        idempotencyKey: command.idempotencyKey,
+        amountBaseUnits: command.amountBaseUnits,
+        dailyBudgetBaseUnits: policy.rules.dailyBudgetBaseUnits,
+        monthlyBudgetBaseUnits: policy.rules.monthlyBudgetBaseUnits,
+        now,
+      });
+      if (!reserved.ok) {
+        evaluation = {
+          ...evaluation,
+          decision: Decisions.BLOCK,
+          reasonCodes: [
+            reserved.reason === 'MONTHLY_BUDGET_EXCEEDED'
+              ? ReasonCodes.MONTHLY_BUDGET_EXCEEDED
+              : ReasonCodes.DAILY_BUDGET_EXCEEDED,
+          ],
+        };
+      } else {
+        paymentRequestId = reserved.paymentRequestId;
+      }
+    }
+
     const evaluatedAt = new Date(evaluation.evaluatedAt);
     const approvalExpiresAt =
       evaluation.decision === Decisions.REVIEW
         ? new Date(evaluatedAt.getTime() + DEFAULT_APPROVAL_TTL_MS)
         : null;
 
-    return this.decisions.persist({
+    const result = await this.decisions.persist({
       workspaceId: command.workspaceId,
       agentId: agent.id,
       idempotencyKey: command.idempotencyKey,
+      paymentRequestId,
       amountBaseUnits: command.amountBaseUnits,
       asset: command.asset.trim(),
       network: command.network.trim(),
@@ -144,5 +184,19 @@ export class PreflightService {
       evaluatedAt,
       approvalExpiresAt,
     });
+
+    this.logger.log(
+      formatGovernanceEvent({
+        event: 'preflight.evaluated',
+        workspaceId: command.workspaceId,
+        correlationId: result.correlationId,
+        decision: result.decision,
+        reasonCodes: result.reasonCodes,
+        paymentRequestId: paymentRequestId ?? null,
+        policyVersion: result.policyVersion,
+      }),
+    );
+
+    return result;
   }
 }
