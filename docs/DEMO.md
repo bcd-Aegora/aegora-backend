@@ -59,9 +59,9 @@ Optional env:
 | One BLOCK | smoke per-tx limit BLOCK |
 | Duplicate/replay rejected | smoke DUPLICATE_REQUEST / fingerprint clash |
 | Exact policy version in evidence | receipt + audit timeline include `policyVersion` / `policyHash` |
-| On-chain evidence | **Partial:** `EVIDENCE_ANCHOR_MODE=inprocess` marks `inprocess:<hash>`; RPC/PaymentManager modes are optional and not required for smoke |
+| On-chain evidence | Default smoke: `inprocess`. Local Hardhat: [`HARDHAT_EVIDENCE.md`](HARDHAT_EVIDENCE.md) + `npm run demo:smoke:chain` (`ANCHORED` via `AegoraRegistry`) |
 | Frontend + real API/DB | sibling `aegora-frontend` against this API with Postgres via compose |
-| Frontend/backend↔contract | **Partial:** contract ABIs/adapters exist; stub/inprocess demo is not a live chain claim |
+| Frontend/backend↔contract | ABIs + rpc evidence; optional `demo:env:hardhat:pm` pays on a local Hardhat chain through the SpendVault (test token) |
 | Reproducible setup | this doc + `npm run demo:smoke` |
 | Green CI | unit + `test:e2e` in CI (in-memory Nest; not Postgres/RPC proof) |
 
@@ -76,3 +76,7 @@ Production fail-closed rules, header baseline, and residual risks: [`SECURITY.md
 ## Deploy
 
 Container / Compose (`--profile app`): [`DEPLOY.md`](DEPLOY.md).
+
+## On-chain evidence (local Hardhat)
+
+[`HARDHAT_EVIDENCE.md`](HARDHAT_EVIDENCE.md) — `npm run demo:env:hardhat` then `npm run demo:smoke:chain`.
