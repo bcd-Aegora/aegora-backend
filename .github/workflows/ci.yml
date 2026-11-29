@@ -13,7 +13,17 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     services:
-      # Throwaway database for `npm run test:db`.
+      # Needed to start the built app.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Throwaway database for `npm run test:db` and the startup check.
       postgres:
         image: postgres:17-alpine
         env:
@@ -61,3 +71,21 @@ jobs:
           TEST_DATABASE_URL: postgresql://aegora:aegora@localhost:5432/aegora_test
       - run: npm run build
         if: steps.pkg.outputs.ready == 'true'
+      # Tests build modules from source, so only this catches a build that cannot boot.
+      - name: Check the built app starts
+        if: steps.pkg.outputs.ready == 'true'
+        env:
+          DATABASE_URL: postgresql://aegora:aegora@localhost:5432/aegora_test
+          REDIS_URL: redis://localhost:6379
+        run: |
+          node dist/main.js > start.log 2>&1 &
+          app=$!
+          status=1
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/health/live; then status=0; break; fi
+            kill -0 "$app" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$app" 2>/dev/null || true
+          if [[ "$status" != 0 ]]; then tail -n 60 start.log; fi
+          exit "$status"
