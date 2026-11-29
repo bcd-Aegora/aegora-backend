@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { BlockchainModule } from './infrastructure/blockchain/blockchain.module';
 import { APP_GUARD } from '@nestjs/core';
 import { validateEnv } from './app/config/validate-env';
 import { QueueModule } from './infrastructure/queue/queue.module';
@@ -19,6 +20,7 @@ import { PreflightModule } from './modules/preflight/preflight.module';
       validate: validateEnv,
     }),
     QueueModule,
+    BlockchainModule,
     IdentityModule,
     HealthModule,
     AgentsModule,
