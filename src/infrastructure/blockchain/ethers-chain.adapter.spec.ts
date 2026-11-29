@@ -4,7 +4,7 @@ import {
   createChainProvider,
   EthersChainAdapter,
 } from './ethers-chain.adapter';
-import { ChainRevertError } from './chain.errors';
+import { ChainRevertError, ChainUncertainError } from './chain.errors';
 import type { EntityStatus } from './chain.port';
 
 const TX_HASH = `0x${'1'.repeat(64)}`;
@@ -138,6 +138,61 @@ describe('EthersChainAdapter', () => {
       { nonce: 9 },
       { nonce: 9 },
     ]);
+  });
+
+  function adapterSending(send: jest.Mock): EthersChainAdapter {
+    const adapter = createAdapter();
+    Object.assign(adapter, {
+      registry: {
+        getAgent: jest.fn().mockResolvedValue({ status: 0 }),
+        registerAgent: Object.assign(send, {
+          staticCall: jest.fn().mockResolvedValue(undefined),
+        }),
+      },
+      operator: { address: '0x0000000000000000000000000000000000000001' },
+      provider: { getTransactionCount: jest.fn().mockResolvedValue(0) },
+    });
+    return adapter;
+  }
+  const register = (adapter: EthersChainAdapter) =>
+    adapter.registerAgent('agent', 100n, ethers.ZeroHash);
+
+  it.each(['TIMEOUT', 'NETWORK_ERROR', 'SERVER_ERROR', 'ECONNRESET'])(
+    'treats a %s while submitting as an unknown outcome',
+    async (code) => {
+      const adapter = adapterSending(
+        jest.fn().mockRejectedValue(Object.assign(new Error('lost'), { code })),
+      );
+
+      await expect(register(adapter)).rejects.toBeInstanceOf(
+        ChainUncertainError,
+      );
+    },
+  );
+
+  it('treats a mined, reverted transaction as a revert', async () => {
+    const adapter = adapterSending(
+      jest.fn().mockResolvedValue({
+        hash: TX_HASH,
+        wait: jest.fn().mockRejectedValue({
+          code: 'CALL_EXCEPTION',
+          receipt: { status: 0 },
+        }),
+      }),
+    );
+
+    await expect(register(adapter)).rejects.toBeInstanceOf(ChainRevertError);
+  });
+
+  it('treats a lost receipt as an unknown outcome', async () => {
+    const adapter = adapterSending(
+      jest.fn().mockResolvedValue({
+        hash: TX_HASH,
+        wait: jest.fn().mockRejectedValue({ code: 'NETWORK_ERROR' }),
+      }),
+    );
+
+    await expect(register(adapter)).rejects.toMatchObject({ txHash: TX_HASH });
   });
 
   it('clears the bounded receipt timeout after a successful wait', async () => {

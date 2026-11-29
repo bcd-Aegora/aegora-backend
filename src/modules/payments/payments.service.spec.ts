@@ -1,7 +1,15 @@
 import { ConfigService } from '@nestjs/config';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { ChainUncertainError } from '../../infrastructure/blockchain/chain.errors';
+import {
+  FAKE_SETTLEMENT_TARGET,
+  FakeChainAdapter,
+} from '../../infrastructure/blockchain/fake-chain.adapter';
+import type { BudgetPort } from '../risk/ports/budget.port';
 import { InMemoryApprovalRepository } from '../approvals/infrastructure/in-memory-approval.repository';
+import { RpcPaymentManagerAdapter } from './infrastructure/rpc-payment-manager.adapter';
+import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
 import { ApprovalStatuses } from '../approvals/domain/approval-status';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { Decisions } from '../policies/domain/decision';
@@ -128,7 +136,7 @@ describe('PaymentsService', () => {
     expect(
       await paymentManager.isReady(
         {
-          paymentId: auth!.nonce,
+          paymentId: 'prq_allow',
           agentId: 'agt_1',
           payTo: '0x0000000000000000000000000000000000000001',
           assetAddress: '0x0000000000000000000000000000000000000002',
@@ -370,6 +378,105 @@ describe('PaymentsService', () => {
     expect(
       (await authorizations.findByPaymentRequestId('prq_fail'))?.status,
     ).toBe(PaymentAuthorizationStatuses.CONSUMED);
+  });
+
+  describe('on-chain settlement', () => {
+    const payTo = '0x00000000000000000000000000000000000000a1';
+    const policyHash = 'ab'.repeat(32);
+    let chain: FakeChainAdapter;
+    let budget: { commit: jest.Mock; release: jest.Mock };
+    let onChain: PaymentsService;
+
+    beforeEach(async () => {
+      chain = new FakeChainAdapter();
+      await chain.registerAgent('agt_1', 100_000n);
+      await chain.registerProvider('prov_1', payTo);
+      await chain.anchorPolicy('agt_1', policyHash, 1n);
+      budget = { commit: jest.fn(), release: jest.fn() };
+      onChain = new PaymentsService(
+        transactions,
+        contexts,
+        authorizations,
+        new RpcPaymentManagerAdapter(chain),
+        { resolve: async () => payTo },
+        { resolve: async () => FAKE_SETTLEMENT_TARGET.asset },
+        new VaultPaymentAdapter(chain, authorizations),
+        approvals,
+        workspaceAccess,
+        budget as unknown as BudgetPort,
+        receiptsService,
+        serviceMetrics,
+      );
+      contexts.seed({
+        paymentRequestId: 'prq_chain',
+        workspaceId,
+        agentId: 'agt_1',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: null,
+        requestFingerprint: 'fp_test',
+        decision: Decisions.ALLOW,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash,
+        approvalId: null,
+        correlationId: null,
+      });
+    });
+
+    // The fake chain uses the real clock, so these settle at the current time.
+    const settle = () =>
+      onChain.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId: 'prq_chain',
+      });
+
+    it('pays once through the vault and commits the budget', async () => {
+      chain.fundVault('agt_1', 80_000n);
+
+      const first = await settle();
+      const second = await settle();
+
+      expect(first.status).toBe(TransactionStatuses.SETTLED);
+      expect(first.settlementReference).toMatch(/^0x[a-f0-9]{64}$/);
+      expect(second.id).toBe(first.id);
+      await expect(chain.getVaultBalance('agt_1')).resolves.toBe(30_000n);
+      expect(budget.commit).toHaveBeenCalledWith('prq_chain');
+      expect(await receipts.findByPaymentRequestId('prq_chain')).not.toBeNull();
+    });
+
+    it('records FAILED and releases the budget when the vault has no funds', async () => {
+      const row = await settle();
+
+      expect(row.status).toBe(TransactionStatuses.FAILED);
+      expect(row.failureDetail).toContain('InsufficientBalance');
+      expect(budget.release).toHaveBeenCalledWith('prq_chain');
+      expect(await receipts.findByPaymentRequestId('prq_chain')).toBeNull();
+    });
+
+    it('holds the budget and issues no receipt when the outcome is unknown', async () => {
+      chain.fundVault('agt_1', 80_000n);
+      const txHash = `0x${'c'.repeat(64)}`;
+      const execute = jest
+        .spyOn(chain, 'executePayment')
+        .mockRejectedValue(new ChainUncertainError('Receipt timeout', txHash));
+
+      const row = await settle();
+      const retry = await settle();
+
+      expect(row.status).toBe(TransactionStatuses.UNCERTAIN);
+      expect(row.settlementReference).toBe(txHash);
+      expect(retry.status).toBe(TransactionStatuses.UNCERTAIN);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(budget.commit).not.toHaveBeenCalled();
+      expect(budget.release).not.toHaveBeenCalled();
+      expect(await receipts.findByPaymentRequestId('prq_chain')).toBeNull();
+      const auth = await authorizations.findByPaymentRequestId('prq_chain');
+      expect(auth?.status).toBe(PaymentAuthorizationStatuses.AUTHORIZED);
+    });
   });
 
   it('lists workspace transactions newest first', async () => {

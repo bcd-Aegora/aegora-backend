@@ -108,6 +108,19 @@ describe('chain adapters', () => {
 describe('ethers chain config validation', () => {
   const base = { NODE_ENV: 'test', CHAIN_ADAPTER: 'ethers' };
 
+  it('rejects paying through both the vault and x402', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'test',
+        PAYMENT_MANAGER_MODE: 'rpc',
+        PAYMENT_ADAPTER: 'x402',
+      }),
+    ).toThrow(/cannot be combined/);
+    expect(() =>
+      validateEnv({ NODE_ENV: 'test', PAYMENT_MANAGER_MODE: 'rpc' }),
+    ).not.toThrow();
+  });
+
   it('rejects missing RPC URL', () => {
     expect(() =>
       validateEnv({

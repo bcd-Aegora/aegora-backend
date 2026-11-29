@@ -31,6 +31,7 @@
     "prisma:migrate:deploy": "prisma migrate deploy",
     "openapi:export": "npm run build && node dist/scripts/export-openapi.js",
     "demo:smoke": "node scripts/demo-smoke.mjs",
+    "chain:setup": "node dist/scripts/chain-setup-local.js",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:ci && npm run test:e2e && npm run build"
   },
   "dependencies": {

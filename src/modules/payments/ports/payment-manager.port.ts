@@ -6,9 +6,13 @@ export const PAYMENT_MANAGER_PORT = Symbol('PAYMENT_MANAGER_PORT');
  * enforce exact-field authorize/consume and fail closed on mismatch/replay.
  */
 export type PaymentManagerAuthorizeInput = {
-  /** Unique payment id / nonce (maps to Solidity `paymentId`). */
+  /** Payment request id: one authorization each (Solidity `paymentId`). */
   paymentId: string;
   agentId: string;
+  /** Registry provider whose registered address must equal `payTo`. */
+  providerId: string;
+  /** CAIP-2 network of the payment request. */
+  network: string;
   payTo: string;
   assetAddress: string;
   amountBaseUnits: string;

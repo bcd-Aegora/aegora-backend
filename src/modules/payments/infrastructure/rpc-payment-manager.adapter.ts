@@ -1,9 +1,16 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Contract, JsonRpcProvider, Wallet } from 'ethers';
+import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../../app/errors/app-error';
 import { ErrorCodes } from '../../../app/errors/error-codes';
-import { AEGORA_PAYMENT_MANAGER_ABI } from '../../../infrastructure/blockchain/abis/aegora-payment-manager.abi';
+import {
+  ChainDisabledError,
+  ChainRevertError,
+  ChainUncertainError,
+} from '../../../infrastructure/blockchain/chain.errors';
+import {
+  CHAIN_PORT,
+  type ChainPort,
+  type SettlementTarget,
+} from '../../../infrastructure/blockchain/chain.port';
 import type {
   PaymentManagerAuthorizeInput,
   PaymentManagerBoundFields,
@@ -11,208 +18,138 @@ import type {
 } from '../ports/payment-manager.port';
 import {
   toApprovalRefBytes32,
-  toBytes32Id,
   toUnixSeconds,
 } from './payment-manager-encoding';
 
-export type PaymentManagerEthersHandles = {
-  reader: {
-    isReadyForSettlement(
-      paymentId: string,
-      agentId: string,
-      payTo: string,
-      asset: string,
-      amount: bigint,
-    ): Promise<boolean>;
-  };
-  authorizer: {
-    authorize(
-      paymentId: string,
-      agentId: string,
-      payTo: string,
-      asset: string,
-      amount: bigint,
-      policyHash: string,
-      policyVersion: bigint,
-      approvalRef: string,
-      expiresAt: bigint,
-    ): Promise<{ wait(): Promise<unknown> }>;
-  };
-  settler: {
-    consume(
-      paymentId: string,
-      agentId: string,
-      payTo: string,
-      asset: string,
-      amount: bigint,
-    ): Promise<{ wait(): Promise<unknown> }>;
-  };
-};
+/** Local Hardhat chain, which stands in for whatever network a request names. */
+const LOCAL_CHAIN_ID = 31337;
+
+/** Contract rejections that mean the chain has not been set up for this payment. */
+const SETUP_REASONS =
+  /agent not active|provider not active|payTo mismatch registry|policy (not anchored|hash mismatch|version mismatch)|hard limit exceeded/i;
 
 /**
- * RPC-backed AegoraPaymentManager client (ADR-0010).
- * Requires BLOCKCHAIN_RPC_URL, AEGORA_PAYMENT_MANAGER_ADDRESS, and
- * PAYMENT_AUTHORIZER_PRIVATE_KEY (never logged). Settler key defaults to authorizer.
+ * On-chain AegoraPaymentManager through `CHAIN_PORT` (ADR-0010).
+ * The chain adapter owns ids, ABIs, signers and transaction handling; this
+ * class binds the payment fields and turns chain failures into API errors.
  */
 @Injectable()
 export class RpcPaymentManagerAdapter implements PaymentManagerPort {
-  private handles: PaymentManagerEthersHandles | null = null;
-  private injectedHandles: PaymentManagerEthersHandles | null = null;
-
-  constructor(private readonly config: ConfigService) {}
-
-  /** Test-only seam for mocked contract handles. */
-  useHandles(handles: PaymentManagerEthersHandles): void {
-    this.injectedHandles = handles;
-  }
+  constructor(@Inject(CHAIN_PORT) private readonly chain: ChainPort) {}
 
   mode(): string {
     return 'rpc';
   }
 
   async authorize(input: PaymentManagerAuthorizeInput): Promise<void> {
-    const { authorizer } = await this.getHandles();
     try {
-      const tx = await authorizer.authorize(
-        toBytes32Id(input.paymentId),
-        toBytes32Id(input.agentId),
-        input.payTo,
-        input.assetAddress,
-        BigInt(input.amountBaseUnits),
-        toBytes32Id(input.policyHash),
-        BigInt(input.policyVersion),
-        toApprovalRefBytes32(input.approvalRef),
-        toUnixSeconds(input.expiresAt),
-      );
-      await tx.wait();
-    } catch (err) {
-      throw mapRpcError(err, 'authorize');
+      assertSettlementTarget(await this.chain.getSettlementTarget(), input);
+      await this.chain.authorizePayment({
+        paymentId: input.paymentId,
+        agentId: input.agentId,
+        providerId: input.providerId,
+        payTo: input.payTo,
+        amountBaseUnits: BigInt(input.amountBaseUnits),
+        policyHash: input.policyHash,
+        policyVersion: BigInt(input.policyVersion),
+        approvalRef: toApprovalRefBytes32(input.approvalRef),
+        expiresAt: toUnixSeconds(input.expiresAt),
+      });
+    } catch (error) {
+      throw toAppError(error, 'authorize', input.paymentId);
     }
   }
 
-  async isReady(
-    fields: PaymentManagerBoundFields,
-    _now: Date,
-  ): Promise<boolean> {
-    const { reader } = await this.getHandles();
+  async isReady(fields: PaymentManagerBoundFields): Promise<boolean> {
     try {
-      return await reader.isReadyForSettlement(
-        toBytes32Id(fields.paymentId),
-        toBytes32Id(fields.agentId),
+      const target = await this.chain.getSettlementTarget();
+      if (!sameAddress(target.asset, fields.assetAddress)) {
+        return false;
+      }
+      return await this.chain.isReadyForSettlement(
+        fields.paymentId,
+        fields.agentId,
         fields.payTo,
-        fields.assetAddress,
         BigInt(fields.amountBaseUnits),
       );
-    } catch (err) {
-      throw mapRpcError(err, 'isReadyForSettlement');
+    } catch (error) {
+      throw toAppError(error, 'isReady', fields.paymentId);
     }
   }
 
-  async consume(fields: PaymentManagerBoundFields, _now: Date): Promise<void> {
-    const { settler } = await this.getHandles();
-    try {
-      const tx = await settler.consume(
-        toBytes32Id(fields.paymentId),
-        toBytes32Id(fields.agentId),
-        fields.payTo,
-        fields.assetAddress,
-        BigInt(fields.amountBaseUnits),
-      );
-      await tx.wait();
-    } catch (err) {
-      throw mapRpcError(err, 'consume');
-    }
-  }
-
-  private async getHandles(): Promise<PaymentManagerEthersHandles> {
-    if (this.injectedHandles) {
-      return this.injectedHandles;
-    }
-    if (this.handles) {
-      return this.handles;
-    }
-    this.handles = createEthersHandles(this.config);
-    return this.handles;
-  }
+  /**
+   * Nothing to send: `SpendVault.executePayment` consumes the authorization in
+   * the same transaction as the transfer, and only the vault may do so.
+   */
+  async consume(): Promise<void> {}
 }
 
-function createEthersHandles(
-  config: ConfigService,
-): PaymentManagerEthersHandles {
-  const rpcUrl = required(config, 'BLOCKCHAIN_RPC_URL');
-  const address = required(config, 'AEGORA_PAYMENT_MANAGER_ADDRESS');
-  const authorizerKey = required(config, 'PAYMENT_AUTHORIZER_PRIVATE_KEY');
-  const settlerKey =
-    config.get<string>('PAYMENT_SETTLER_PRIVATE_KEY')?.trim() || authorizerKey;
-
-  // Keys are read for Wallet construction only — never returned or logged.
-  const provider = new JsonRpcProvider(rpcUrl);
-  const reader = new Contract(address, AEGORA_PAYMENT_MANAGER_ABI, provider);
-  const authorizerWallet = new Wallet(authorizerKey, provider);
-  const settlerWallet = new Wallet(settlerKey, provider);
-  const authorizer = new Contract(
-    address,
-    AEGORA_PAYMENT_MANAGER_ABI,
-    authorizerWallet,
-  );
-  const settler = new Contract(
-    address,
-    AEGORA_PAYMENT_MANAGER_ABI,
-    settlerWallet,
-  );
-
-  return {
-    reader: reader as unknown as PaymentManagerEthersHandles['reader'],
-    authorizer:
-      authorizer as unknown as PaymentManagerEthersHandles['authorizer'],
-    settler: settler as unknown as PaymentManagerEthersHandles['settler'],
-  };
-}
-
-function required(config: ConfigService, key: string): string {
-  const value = config.get<string>(key)?.trim();
-  if (!value) {
+function assertSettlementTarget(
+  target: SettlementTarget,
+  input: PaymentManagerAuthorizeInput,
+): void {
+  if (
+    target.chainId !== LOCAL_CHAIN_ID &&
+    input.network !== `eip155:${target.chainId}`
+  ) {
     throw new AppError(
+      ErrorCodes.PAYMENT_MANAGER_MISMATCH,
+      `Payment is for ${input.network}, but the configured chain is eip155:${target.chainId}`,
+      409,
+    );
+  }
+  if (!sameAddress(target.asset, input.assetAddress)) {
+    throw new AppError(
+      ErrorCodes.PAYMENT_MANAGER_MISMATCH,
+      `Payment asset ${input.assetAddress} is not the vault's settlement asset ${target.asset} (check AEGORA_ASSET_ADDRESS_MAP)`,
+      409,
+    );
+  }
+}
+
+function sameAddress(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function toAppError(error: unknown, op: string, paymentId: string): AppError {
+  if (error instanceof AppError) {
+    return error;
+  }
+  if (error instanceof ChainDisabledError) {
+    return new AppError(
       ErrorCodes.PAYMENT_MANAGER_DENIED,
-      `RPC PaymentManager missing ${key}`,
+      'PAYMENT_MANAGER_MODE=rpc needs CHAIN_ADAPTER=ethers, but the chain adapter is disabled',
       501,
     );
   }
-  return value;
-}
-
-function mapRpcError(err: unknown, op: string): AppError {
-  if (err instanceof AppError) {
-    return err;
-  }
-  const message = err instanceof Error ? err.message : String(err);
-  // Strip any accidental key material patterns from message (defense in depth).
-  const safe = message.replace(/0x[a-fA-F0-9]{64}/g, '0x[redacted]');
-
-  if (/paymentId used/i.test(safe)) {
+  if (error instanceof ChainUncertainError) {
     return new AppError(
-      ErrorCodes.PAYMENT_MANAGER_REPLAY,
-      `PaymentManager ${op} replay: paymentId already used`,
+      ErrorCodes.PAYMENT_MANAGER_DENIED,
+      `PaymentManager ${op} outcome unknown; nothing was paid. Retry the same payment.`,
+      502,
+    );
+  }
+  if (error instanceof ChainRevertError) {
+    const { reason } = error;
+    const code = /paymentId used/i.test(reason)
+      ? ErrorCodes.PAYMENT_MANAGER_REPLAY
+      : /already expired/i.test(reason)
+        ? ErrorCodes.PAYMENT_MANAGER_EXPIRED
+        : ErrorCodes.PAYMENT_MANAGER_DENIED;
+    const hint = SETUP_REASONS.test(reason)
+      ? `. Register this payment's agent, provider and policy on chain (local: npm run chain:setup -- ${paymentId})`
+      : '';
+    return new AppError(
+      code,
+      `PaymentManager ${op} rejected: ${reason}${hint}`,
       409,
     );
   }
-  if (/mismatch/i.test(safe)) {
-    return new AppError(
-      ErrorCodes.PAYMENT_MANAGER_MISMATCH,
-      `PaymentManager ${op} field mismatch`,
-      409,
-    );
-  }
-  if (/expired/i.test(safe)) {
-    return new AppError(
-      ErrorCodes.PAYMENT_MANAGER_EXPIRED,
-      `PaymentManager ${op} expired`,
-      409,
-    );
-  }
+  const message = error instanceof Error ? error.message : String(error);
+  // Defense in depth: never echo anything shaped like key material.
   return new AppError(
     ErrorCodes.PAYMENT_MANAGER_DENIED,
-    `PaymentManager ${op} failed: ${safe}`,
+    `PaymentManager ${op} failed: ${message.replace(/0x[a-fA-F0-9]{64}/g, '0x[redacted]')}`,
     502,
   );
 }

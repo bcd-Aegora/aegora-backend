@@ -96,6 +96,20 @@ npm run test:integration
 
 Hardhat default account keys are public local-test keys only. Never use them outside a local node or on a public/live network.
 
+### On-chain payments
+
+With `PAYMENT_MANAGER_MODE=rpc` a payment is authorized on the PaymentManager and then paid by `SpendVault.executePayment`, which transfers the settlement token and records the transaction hash. It needs `CHAIN_ADAPTER=ethers`. `PAYMENT_ADAPTER=x402` is rejected in this mode.
+
+- `SETTLED`: the vault transferred the amount.
+- `FAILED`: the chain shows nothing was paid (for example, not enough vault balance). The budget is released.
+- `UNCERTAIN`: the outcome could not be read. The budget stays held and nothing retries it; check the transaction on chain.
+
+The app does not yet register agents, providers or policies on chain, or fund the vault. On a local chain:
+
+1. In `aegora-contracts`: `npm run node:local`, then `npm run deploy:local`.
+2. Set the `ethers` variables above, `PAYMENT_MANAGER_MODE=rpc`, and map the request's asset to the test token, for example `AEGORA_ASSET_ADDRESS_MAP={"eip155:84532:USDC":"<MockERC20 address from the manifest>"}`. Local chain 31337 stands in for any request network; any other chain must match it.
+3. Start the API, create a payment request, run `npm run chain:setup -- <paymentRequestId>`, then settle it.
+
 Canonical product PRD, architecture and ADRs: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs).
 
 Read:

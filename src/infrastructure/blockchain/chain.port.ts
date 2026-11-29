@@ -24,6 +24,12 @@ export type ChainWriteResult = {
   alreadyDone: boolean;
 };
 
+export type SettlementTarget = {
+  chainId: number;
+  /** The only token the PaymentManager and SpendVault accept. */
+  asset: string;
+};
+
 export type ReceiptView = {
   receiptHash: string;
   anchoredAt: bigint;
@@ -64,6 +70,7 @@ export type ChainPort = {
     expiresAt: bigint,
   ): Promise<ChainWriteResult>;
   isPolicyActive(agentId: string): Promise<boolean>;
+  getSettlementTarget(): Promise<SettlementTarget>;
   authorizePayment(input: {
     paymentId: string;
     agentId: string;

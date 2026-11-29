@@ -25,6 +25,7 @@ import type {
   EntityStatus,
   ManagedEntityStatus,
   ReceiptView,
+  SettlementTarget,
 } from './chain.port';
 import {
   ChainConfigError,
@@ -52,6 +53,24 @@ type Manifest = {
   deploymentBlocks: Record<string, number>;
   roles: Record<string, Record<string, string>>;
 };
+
+/** Submission failures where the node may have accepted the transaction anyway. */
+const UNKNOWN_SUBMISSION_CODES = new Set([
+  'NETWORK_ERROR',
+  'TIMEOUT',
+  'SERVER_ERROR',
+  'UNKNOWN_ERROR',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
+  'ETIMEDOUT',
+]);
+
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
+}
 
 @Injectable()
 export class EthersChainAdapter implements ChainPort, OnModuleInit {
@@ -322,6 +341,9 @@ export class EthersChainAdapter implements ChainPort, OnModuleInit {
       try {
         tx = await contract[functionName](...args, { nonce });
       } catch (error) {
+        if (UNKNOWN_SUBMISSION_CODES.has(errorCode(error))) {
+          throw new ChainUncertainError('Submission outcome unknown');
+        }
         throw this.readableRevert(error, contractName, functionName);
       }
 
@@ -341,6 +363,15 @@ export class EthersChainAdapter implements ChainPort, OnModuleInit {
         ]);
       } catch (error) {
         if (error instanceof ChainUncertainError) throw error;
+        // ethers rejects wait() for a mined transaction that reverted.
+        const mined = (error as { receipt?: { status?: number } }).receipt;
+        if (errorCode(error) === 'CALL_EXCEPTION' && mined?.status === 0) {
+          throw new ChainRevertError(
+            'Transaction reverted',
+            contractName,
+            functionName,
+          );
+        }
         throw new ChainUncertainError('Receipt unavailable', tx.hash);
       } finally {
         if (timeout) clearTimeout(timeout);
@@ -586,6 +617,13 @@ export class EthersChainAdapter implements ChainPort, OnModuleInit {
       'setPolicyExpiry',
       [id, expiresAt],
     );
+  }
+
+  async getSettlementTarget(): Promise<SettlementTarget> {
+    return {
+      chainId: this.manifest.chainId,
+      asset: this.manifest.settlementAsset,
+    };
   }
 
   async isPolicyActive(agentId: string): Promise<boolean> {
