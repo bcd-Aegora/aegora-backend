@@ -1,0 +1,60 @@
+# `@aegora/agent-sdk`
+
+Thin TypeScript client for Aegora agent integrators (PRD F15).
+
+## What it does
+
+- Builds and sends `POST /v1/preflight`
+- Settles **only** after `ALLOW` via `runGuardedPaymentIntent`
+- Typed API errors and reason-code constants
+- Idempotency helpers (`newIdempotencyKey`, `shouldRotateKey`)
+
+## What it does **not** do
+
+- Does not decide policy (backend is authoritative)
+- Does not accept or log signing keys — settlement signing stays on the server (`PAYMENT_ADAPTER` / `PAYMENT_SIGNER_*`)
+- Does not claim on-chain payment when the server runs the stub adapter
+
+## Install (local path)
+
+```bash
+npm install ../aegora-backend/packages/aegora-agent-sdk
+# or from this package after build:
+npm run build
+```
+
+## Quick example
+
+```ts
+import {
+  AegoraClient,
+  DEMO_DEFAULTS,
+  newIdempotencyKey,
+  runGuardedPaymentIntent,
+} from '@aegora/agent-sdk';
+
+const client = new AegoraClient({
+  baseUrl: 'http://localhost:4000',
+  token: 'dev',
+  workspaceId: DEMO_DEFAULTS.workspaceId,
+});
+
+const result = await runGuardedPaymentIntent(client, {
+  agentId: 'agt_…',
+  providerId: 'prov_demo',
+  amountBaseUnits: '50000',
+  asset: DEMO_DEFAULTS.asset,
+  network: DEMO_DEFAULTS.network,
+  idempotencyKey: newIdempotencyKey(),
+});
+
+if (result.preflight.decision === 'ALLOW' && result.settled) {
+  console.log('settled', result.transaction?.id);
+} else {
+  console.log(result.preflight.decision, result.preflight.reasonCodes);
+}
+```
+
+## Honesty
+
+Default Aegora demos use `PAYMENT_ADAPTER=stub` and in-process payment manager / evidence modes unless you configure Hardhat or an x402 facilitator. A successful SDK settle still means whatever the **server** is configured to do.

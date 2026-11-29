@@ -15,6 +15,8 @@ export type RiskFacts = {
   recentFailedSettlements?: number;
   /** Active operational incident for workspace or agent. */
   incidentActive?: boolean;
+  materialAmountChange?: boolean;
+  materialRecipientChange?: boolean;
 };
 
 /** Pure risk projection used by adapters — no I/O. */
@@ -32,6 +34,8 @@ export function buildRiskSnapshot(facts: RiskFacts): RiskSnapshot {
       Math.floor(facts.recentFailedSettlements ?? 0),
     ),
     incidentActive: Boolean(facts.incidentActive),
+    materialAmountChange: Boolean(facts.materialAmountChange),
+    materialRecipientChange: Boolean(facts.materialRecipientChange),
   };
 }
 

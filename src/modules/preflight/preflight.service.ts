@@ -10,6 +10,7 @@ import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
 import { ReasonCodes } from '../policies/domain/reason-codes';
 import { PoliciesService } from '../policies/policies.service';
+import { ProvidersService } from '../providers/providers.service';
 import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import { requestFingerprint } from './domain/request-fingerprint';
 import type { PreflightResult } from './domain/preflight-result';
@@ -50,6 +51,7 @@ export class PreflightService {
     @Inject(RISK_PORT) private readonly risk: RiskPort,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
+    @Optional() private readonly providers?: ProvidersService,
   ) {}
 
   async run(command: RunPreflightCommand): Promise<PreflightResult> {
@@ -97,6 +99,12 @@ export class PreflightService {
       agent.id,
     );
 
+    const payToSnapshot =
+      (await this.providers?.resolveActivePayTo(
+        command.workspaceId,
+        command.providerId,
+      )) ?? null;
+
     const [trust, risk] = await Promise.all([
       this.trust.getProviderTrust({
         workspaceId: command.workspaceId,
@@ -106,6 +114,9 @@ export class PreflightService {
         workspaceId: command.workspaceId,
         agentId: agent.id,
         requestFingerprint: fingerprint,
+        providerId: command.providerId.trim(),
+        amountBaseUnits: command.amountBaseUnits,
+        payTo: payToSnapshot,
       }),
     ]);
 
@@ -173,6 +184,7 @@ export class PreflightService {
       network: command.network.trim(),
       providerId: command.providerId.trim(),
       category,
+      payToSnapshot,
       requestFingerprint: fingerprint,
       createdBySubject: command.userSubject,
       correlationId: command.correlationId ?? null,

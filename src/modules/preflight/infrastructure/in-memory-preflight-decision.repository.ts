@@ -14,9 +14,20 @@ import type {
   StoredPreflight,
 } from '../ports/preflight-decision.repository';
 
+type RiskRow = {
+  workspaceId: string;
+  agentId: string;
+  providerId: string;
+  amountBaseUnits: string;
+  payToSnapshot: string | null;
+  requestFingerprint: string;
+  createdAt: Date;
+};
+
 @Injectable()
 export class InMemoryPreflightDecisionRepository implements PreflightDecisionRepository {
   private readonly byKey = new Map<string, StoredPreflight>();
+  private readonly riskRows: RiskRow[] = [];
   /** Coalesce concurrent persist calls for the same idempotency key. */
   private readonly inflight = new Map<string, Promise<PreflightResult>>();
 
@@ -28,6 +39,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
 
   clear(): void {
     this.byKey.clear();
+    this.riskRows.length = 0;
     this.inflight.clear();
   }
 
@@ -72,6 +84,33 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       }
     }
     return count;
+  }
+
+  /** Most recent related request for material amount/recipient checks. */
+  findRelatedPrior(input: {
+    workspaceId: string;
+    agentId: string;
+    providerId: string;
+    requestFingerprint: string;
+    since: Date;
+  }): RiskRow | null {
+    const sinceMs = input.since.getTime();
+    let best: RiskRow | null = null;
+    for (const row of this.riskRows) {
+      if (
+        row.workspaceId !== input.workspaceId ||
+        row.agentId !== input.agentId ||
+        row.providerId !== input.providerId ||
+        row.requestFingerprint === input.requestFingerprint ||
+        row.createdAt.getTime() < sinceMs
+      ) {
+        continue;
+      }
+      if (!best || row.createdAt.getTime() > best.createdAt.getTime()) {
+        best = row;
+      }
+    }
+    return best;
   }
 
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
@@ -176,6 +215,15 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       idempotencyKey: input.idempotencyKey,
       requestFingerprint: input.requestFingerprint,
       result,
+    });
+    this.riskRows.push({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      providerId: input.providerId,
+      amountBaseUnits: input.amountBaseUnits,
+      payToSnapshot: input.payToSnapshot,
+      requestFingerprint: input.requestFingerprint,
+      createdAt: input.evaluatedAt,
     });
     return result;
   }

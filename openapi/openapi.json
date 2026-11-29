@@ -1467,6 +1467,25 @@
             "maxLength": 120,
             "example": "sandbox-wallet-1"
           },
+          "walletAddress": {
+            "type": "string",
+            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "description": "Public wallet address only — never a private key"
+          },
+          "walletProvider": {
+            "type": "string",
+            "maxLength": 64,
+            "example": "hardhat"
+          },
+          "walletCustody": {
+            "enum": [
+              "TEST_BOUNDED",
+              "SELF_CUSTODY",
+              "CUSTODIAL"
+            ],
+            "type": "string",
+            "example": "TEST_BOUNDED"
+          },
           "network": {
             "type": "string",
             "maxLength": 64,
@@ -1501,6 +1520,23 @@
             "type": "string",
             "nullable": true
           },
+          "walletAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "walletProvider": {
+            "type": "string",
+            "nullable": true
+          },
+          "walletCustody": {
+            "nullable": true,
+            "enum": [
+              "TEST_BOUNDED",
+              "SELF_CUSTODY",
+              "CUSTODIAL"
+            ],
+            "type": "string"
+          },
           "network": {
             "type": "string",
             "nullable": true
@@ -1526,6 +1562,9 @@
           "name",
           "status",
           "walletLabel",
+          "walletAddress",
+          "walletProvider",
+          "walletCustody",
           "network",
           "createdAt",
           "updatedAt",
@@ -1547,6 +1586,28 @@
             "nullable": true,
             "maxLength": 120,
             "example": "sandbox-wallet-2"
+          },
+          "walletAddress": {
+            "type": "string",
+            "nullable": true,
+            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "description": "Public wallet address only — never a private key"
+          },
+          "walletProvider": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 64,
+            "example": "hardhat"
+          },
+          "walletCustody": {
+            "nullable": true,
+            "enum": [
+              "TEST_BOUNDED",
+              "SELF_CUSTODY",
+              "CUSTODIAL"
+            ],
+            "type": "string",
+            "example": "TEST_BOUNDED"
           },
           "network": {
             "type": "string",

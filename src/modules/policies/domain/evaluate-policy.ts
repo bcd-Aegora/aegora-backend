@@ -28,6 +28,13 @@ export type RiskSnapshot = {
   recentFailedSettlements: number;
   /** Workspace or agent-scoped operational incident is active. */
   incidentActive: boolean;
+  /**
+   * Related prior request (same agent+provider, 24h) changed amount by ≥20%.
+   * REVIEW when no BLOCK fires.
+   */
+  materialAmountChange: boolean;
+  /** Related prior request changed catalog payTo. Fail-closed BLOCK. */
+  materialRecipientChange: boolean;
 };
 
 export type PolicyEvaluationInput = {
@@ -157,6 +164,10 @@ export function evaluatePolicy(
     blockReasons.push(ReasonCodes.DUPLICATE_REQUEST);
   }
 
+  if (input.risk.materialRecipientChange) {
+    blockReasons.push(ReasonCodes.MATERIAL_RECIPIENT_CHANGE);
+  }
+
   if (input.risk.recentFailedSettlements >= REPEATED_FAILURE_THRESHOLD) {
     blockReasons.push(ReasonCodes.REPEATED_FAILURES);
   }
@@ -171,6 +182,10 @@ export function evaluatePolicy(
   );
   if (amount > approvalThreshold) {
     reviewReasons.push(ReasonCodes.APPROVAL_REQUIRED);
+  }
+
+  if (input.risk.materialAmountChange) {
+    reviewReasons.push(ReasonCodes.MATERIAL_AMOUNT_CHANGE);
   }
 
   let decision: Decision;

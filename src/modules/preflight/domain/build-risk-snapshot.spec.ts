@@ -22,6 +22,8 @@ describe('buildRiskSnapshot', () => {
       requestsInLastHour: 3,
       recentFailedSettlements: 0,
       incidentActive: false,
+      materialAmountChange: false,
+      materialRecipientChange: false,
     });
   });
 

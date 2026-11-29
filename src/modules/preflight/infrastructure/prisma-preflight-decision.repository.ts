@@ -72,6 +72,7 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
             network: input.network,
             providerId: input.providerId,
             category: input.category,
+            payToSnapshot: input.payToSnapshot,
             requestFingerprint: input.requestFingerprint,
             createdBySubject: input.createdBySubject,
             correlationId: input.correlationId,

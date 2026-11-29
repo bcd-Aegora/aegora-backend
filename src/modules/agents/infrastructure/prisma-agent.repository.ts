@@ -6,6 +6,7 @@ import type {
   UpdateAgentInput,
 } from '../domain/agent';
 import type { AgentStatus } from '../domain/agent-status';
+import type { WalletCustody } from '../domain/wallet-custody';
 import type { AgentRepository } from '../ports/agent.repository';
 
 @Injectable()
@@ -18,6 +19,9 @@ export class PrismaAgentRepository implements AgentRepository {
         workspaceId: input.workspaceId,
         name: input.name,
         walletLabel: input.walletLabel,
+        walletAddress: input.walletAddress,
+        walletProvider: input.walletProvider,
+        walletCustody: input.walletCustody,
         network: input.network,
       },
     });
@@ -47,6 +51,9 @@ export class PrismaAgentRepository implements AgentRepository {
         data: {
           name: input.name,
           walletLabel: input.walletLabel,
+          walletAddress: input.walletAddress,
+          walletProvider: input.walletProvider,
+          walletCustody: input.walletCustody,
           network: input.network,
         },
       });
@@ -83,6 +90,9 @@ function toRecord(row: {
   name: string;
   status: AgentStatus;
   walletLabel: string | null;
+  walletAddress: string | null;
+  walletProvider: string | null;
+  walletCustody: WalletCustody | null;
   network: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -95,6 +105,9 @@ function toRecord(row: {
     name: row.name,
     status: row.status,
     walletLabel: row.walletLabel,
+    walletAddress: row.walletAddress,
+    walletProvider: row.walletProvider,
+    walletCustody: row.walletCustody,
     network: row.network,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

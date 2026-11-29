@@ -24,6 +24,12 @@ enum AgentStatus {
   REVOKED
 }
 
+enum WalletCustody {
+  TEST_BOUNDED
+  SELF_CUSTODY
+  CUSTODIAL
+}
+
 enum PolicyStatus {
   ACTIVE
   SUPERSEDED
@@ -110,18 +116,21 @@ model WorkspaceMembership {
 }
 
 model Agent {
-  id          String      @id @default(cuid())
-  workspaceId String      @map("workspace_id")
-  name        String
-  status      AgentStatus @default(ACTIVE)
-  walletLabel String?     @map("wallet_label")
-  network     String?
-  createdAt   DateTime    @default(now()) @map("created_at")
-  updatedAt   DateTime    @updatedAt @map("updated_at")
-  pausedAt    DateTime?   @map("paused_at")
-  revokedAt   DateTime?   @map("revoked_at")
-  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  policies    Policy[]
+  id             String         @id @default(cuid())
+  workspaceId    String         @map("workspace_id")
+  name           String
+  status         AgentStatus    @default(ACTIVE)
+  walletLabel    String?        @map("wallet_label")
+  walletAddress  String?        @map("wallet_address")
+  walletProvider String?        @map("wallet_provider")
+  walletCustody  WalletCustody? @map("wallet_custody")
+  network        String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  pausedAt       DateTime?      @map("paused_at")
+  revokedAt      DateTime?      @map("revoked_at")
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  policies       Policy[]
 
   @@index([workspaceId, status])
   @@map("agents")
@@ -158,6 +167,8 @@ model PaymentRequest {
   network            String
   providerId         String           @map("provider_id")
   category           String?
+  /** Catalog payTo snapshotted at preflight for material recipient checks (null if unresolved). */
+  payToSnapshot      String?          @map("pay_to_snapshot")
   requestFingerprint String           @map("request_fingerprint")
   createdBySubject   String           @map("created_by_subject")
   correlationId      String?          @map("correlation_id")
@@ -172,6 +183,7 @@ model PaymentRequest {
   @@index([workspaceId, agentId])
   @@index([workspaceId, agentId, requestFingerprint])
   @@index([workspaceId, agentId, createdAt])
+  @@index([workspaceId, agentId, providerId, createdAt])
   @@map("payment_requests")
 }
 

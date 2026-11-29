@@ -35,6 +35,9 @@ export class AgentsController {
       userSubject: workspace.userSubject,
       name: body.name,
       walletLabel: body.walletLabel,
+      walletAddress: body.walletAddress,
+      walletProvider: body.walletProvider,
+      walletCustody: body.walletCustody,
       network: body.network,
     });
     return toAgentResponse(agent);
@@ -82,6 +85,9 @@ export class AgentsController {
       agentId: id,
       name: body.name,
       walletLabel: body.walletLabel,
+      walletAddress: body.walletAddress,
+      walletProvider: body.walletProvider,
+      walletCustody: body.walletCustody,
       network: body.network,
     });
     return toAgentResponse(agent);

@@ -6,6 +6,10 @@ export type RiskLookup = {
   workspaceId: string;
   agentId: string;
   requestFingerprint: string;
+  providerId: string;
+  amountBaseUnits: string;
+  /** Catalog payTo for this intent when known; null skips recipient comparison. */
+  payTo: string | null;
 };
 
 export type RiskPort = {

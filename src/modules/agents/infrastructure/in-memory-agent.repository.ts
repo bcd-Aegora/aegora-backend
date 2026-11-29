@@ -24,6 +24,9 @@ export class InMemoryAgentRepository implements AgentRepository {
       name: input.name,
       status: AgentStatuses.ACTIVE,
       walletLabel: input.walletLabel ?? null,
+      walletAddress: input.walletAddress ?? null,
+      walletProvider: input.walletProvider ?? null,
+      walletCustody: input.walletCustody ?? null,
       network: input.network ?? null,
       createdAt: now,
       updatedAt: now,
@@ -60,6 +63,15 @@ export class InMemoryAgentRepository implements AgentRepository {
     }
     if (input.walletLabel !== undefined) {
       agent.walletLabel = input.walletLabel;
+    }
+    if (input.walletAddress !== undefined) {
+      agent.walletAddress = input.walletAddress;
+    }
+    if (input.walletProvider !== undefined) {
+      agent.walletProvider = input.walletProvider;
+    }
+    if (input.walletCustody !== undefined) {
+      agent.walletCustody = input.walletCustody;
     }
     if (input.network !== undefined) {
       agent.network = input.network;

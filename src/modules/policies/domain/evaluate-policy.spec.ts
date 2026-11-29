@@ -45,6 +45,8 @@ function baseInput(
       requestsInLastHour: 0,
       recentFailedSettlements: 0,
       incidentActive: false,
+      materialAmountChange: false,
+      materialRecipientChange: false,
     },
     now,
     ...overrides,
@@ -208,6 +210,8 @@ describe('evaluatePolicy', () => {
           requestsInLastHour: 0,
           recentFailedSettlements: 0,
           incidentActive: false,
+          materialAmountChange: false,
+          materialRecipientChange: false,
         },
         request: {
           amountBaseUnits: '200000',
@@ -229,6 +233,8 @@ describe('evaluatePolicy', () => {
           requestsInLastHour: 0,
           recentFailedSettlements: 0,
           incidentActive: false,
+          materialAmountChange: false,
+          materialRecipientChange: false,
         },
         request: {
           amountBaseUnits: '200000',
@@ -256,6 +262,8 @@ describe('evaluatePolicy', () => {
           requestsInLastHour: 20,
           recentFailedSettlements: 0,
           incidentActive: false,
+          materialAmountChange: false,
+          materialRecipientChange: false,
         },
       }),
     );
@@ -270,10 +278,49 @@ describe('evaluatePolicy', () => {
           requestsInLastHour: 0,
           recentFailedSettlements: 0,
           incidentActive: false,
+          materialAmountChange: false,
+          materialRecipientChange: false,
         },
       }),
     );
     expect(duplicate.reasonCodes).toContain(ReasonCodes.DUPLICATE_REQUEST);
+  });
+
+  it('reviews material amount change and blocks material recipient change', () => {
+    const amount = evaluatePolicy(
+      baseInput({
+        risk: {
+          isDuplicate: false,
+          spentTodayBaseUnits: '0',
+          spentMonthBaseUnits: '0',
+          requestsInLastHour: 0,
+          recentFailedSettlements: 0,
+          incidentActive: false,
+          materialAmountChange: true,
+          materialRecipientChange: false,
+        },
+      }),
+    );
+    expect(amount.decision).toBe(Decisions.REVIEW);
+    expect(amount.reasonCodes).toContain(ReasonCodes.MATERIAL_AMOUNT_CHANGE);
+
+    const recipient = evaluatePolicy(
+      baseInput({
+        risk: {
+          isDuplicate: false,
+          spentTodayBaseUnits: '0',
+          spentMonthBaseUnits: '0',
+          requestsInLastHour: 0,
+          recentFailedSettlements: 0,
+          incidentActive: false,
+          materialAmountChange: true,
+          materialRecipientChange: true,
+        },
+      }),
+    );
+    expect(recipient.decision).toBe(Decisions.BLOCK);
+    expect(recipient.reasonCodes).toContain(ReasonCodes.MATERIAL_RECIPIENT_CHANGE);
+    expect(recipient.reasonCodes).not.toContain(ReasonCodes.MATERIAL_AMOUNT_CHANGE);
   });
 
   it('blocks repeated failures and active incidents', () => {
@@ -286,6 +333,8 @@ describe('evaluatePolicy', () => {
           requestsInLastHour: 0,
           recentFailedSettlements: 3,
           incidentActive: false,
+          materialAmountChange: false,
+          materialRecipientChange: false,
         },
       }),
     );
@@ -300,6 +349,8 @@ describe('evaluatePolicy', () => {
           requestsInLastHour: 0,
           recentFailedSettlements: 0,
           incidentActive: true,
+          materialAmountChange: false,
+          materialRecipientChange: false,
         },
       }),
     );

@@ -16,6 +16,8 @@ export class StubRiskAdapter implements RiskPort {
       requestsInLastHour: 0,
       recentFailedSettlements: 0,
       incidentActive: false,
+      materialAmountChange: false,
+      materialRecipientChange: false,
     };
   }
 }

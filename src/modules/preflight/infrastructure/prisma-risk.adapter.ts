@@ -8,6 +8,7 @@ import {
   utcDayStart,
   utcMonthStart,
 } from '../domain/build-risk-snapshot';
+import { dayAgo, materialChangeFlags } from '../domain/material-change';
 import type { RiskLookup, RiskPort } from '../ports/risk.port';
 
 /**
@@ -20,6 +21,7 @@ export class PrismaRiskAdapter implements RiskPort {
   async getRiskSnapshot(lookup: RiskLookup): Promise<RiskSnapshot> {
     const now = new Date();
     const sinceHour = hourAgo(now);
+    const sinceDay = dayAgo(now);
     const dayStart = utcDayStart(now);
     const monthStart = utcMonthStart(now);
 
@@ -31,6 +33,7 @@ export class PrismaRiskAdapter implements RiskPort {
       openHoldsMonth,
       recentFailedSettlements,
       activeIncidents,
+      relatedPrior,
     ] = await Promise.all([
       this.prisma.paymentRequest.count({
         where: {
@@ -91,12 +94,33 @@ export class PrismaRiskAdapter implements RiskPort {
           OR: [{ agentId: null }, { agentId: lookup.agentId }],
         },
       }),
+      this.prisma.paymentRequest.findFirst({
+        where: {
+          workspaceId: lookup.workspaceId,
+          agentId: lookup.agentId,
+          providerId: lookup.providerId,
+          createdAt: { gte: sinceDay },
+          NOT: { requestFingerprint: lookup.requestFingerprint },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          amountBaseUnits: true,
+          payToSnapshot: true,
+          requestFingerprint: true,
+        },
+      }),
     ]);
 
     const settledTodayBaseUnits = settledRows
       .filter((row) => row.completedAt !== null && row.completedAt >= dayStart)
       .map((row) => row.amountBaseUnits);
     const settledMonthBaseUnits = settledRows.map((row) => row.amountBaseUnits);
+    const change = materialChangeFlags({
+      amountBaseUnits: lookup.amountBaseUnits,
+      payTo: lookup.payTo,
+      requestFingerprint: lookup.requestFingerprint,
+      prior: relatedPrior,
+    });
 
     return buildRiskSnapshot({
       fingerprintSeenBefore: fingerprintCount > 0,
@@ -109,6 +133,8 @@ export class PrismaRiskAdapter implements RiskPort {
       ],
       recentFailedSettlements,
       incidentActive: activeIncidents > 0,
+      materialAmountChange: change.materialAmountChange,
+      materialRecipientChange: change.materialRecipientChange,
     });
   }
 }

@@ -13,6 +13,7 @@ import {
   canTransitionAgentStatus,
   type AgentStatus,
 } from './domain/agent-status';
+import type { WalletCustody } from './domain/wallet-custody';
 import {
   AGENT_REPOSITORY,
   type AgentRepository,
@@ -23,6 +24,9 @@ export type CreateAgentCommand = {
   userSubject: string;
   name: string;
   walletLabel?: string;
+  walletAddress?: string;
+  walletProvider?: string;
+  walletCustody?: WalletCustody;
   network?: string;
 };
 
@@ -50,6 +54,9 @@ export class AgentsService {
       workspaceId: command.workspaceId,
       name: command.name,
       walletLabel: command.walletLabel,
+      walletAddress: command.walletAddress,
+      walletProvider: command.walletProvider,
+      walletCustody: command.walletCustody,
       network: command.network,
     });
   }
@@ -88,6 +95,9 @@ export class AgentsService {
     const updated = await this.agents.updateDetails(command.agentId, {
       name: command.name,
       walletLabel: command.walletLabel,
+      walletAddress: command.walletAddress,
+      walletProvider: command.walletProvider,
+      walletCustody: command.walletCustody,
       network: command.network,
     });
     if (!updated) {
