@@ -1,0 +1,262 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
+import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { WorkspacePermissions } from '../identity/workspace-permissions';
+import type { PaidServiceRecord, ProviderRecord } from './domain/provider';
+import {
+  ProviderStatuses,
+  ServiceStatuses,
+} from './domain/provider-status';
+import type { ServiceMetricRecord } from './domain/service-metric';
+import {
+  PROVIDER_REPOSITORY,
+  type ProviderRepository,
+} from './ports/provider.repository';
+import {
+  SERVICE_METRICS_PORT,
+  type ServiceMetricsPort,
+} from './ports/service-metrics.port';
+
+@Injectable()
+export class ProvidersService {
+  constructor(
+    @Inject(PROVIDER_REPOSITORY)
+    private readonly providers: ProviderRepository,
+    @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(SERVICE_METRICS_PORT)
+    private readonly metrics: ServiceMetricsPort,
+  ) {}
+
+  async createProvider(command: {
+    workspaceId: string;
+    userSubject: string;
+    name: string;
+    verified?: boolean;
+  }): Promise<ProviderRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PROVIDERS_WRITE,
+    );
+    return this.providers.createProvider({
+      workspaceId: command.workspaceId,
+      name: command.name,
+      verified: command.verified,
+    });
+  }
+
+  async listProviders(
+    workspaceId: string,
+    userSubject: string,
+  ): Promise<ProviderRecord[]> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.PROVIDERS_READ,
+    );
+    return this.providers.listProviders(workspaceId);
+  }
+
+  async createService(command: {
+    workspaceId: string;
+    userSubject: string;
+    providerId: string;
+    externalKey: string;
+    name: string;
+    payTo: string;
+    network: string;
+    category?: string | null;
+  }): Promise<PaidServiceRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PROVIDERS_WRITE,
+    );
+
+    const provider = await this.providers.findProviderById(
+      command.workspaceId,
+      command.providerId,
+    );
+    if (!provider) {
+      throw new AppError(
+        ErrorCodes.PROVIDER_NOT_FOUND,
+        'Provider not found',
+        404,
+      );
+    }
+    if (provider.status === ProviderStatuses.REVOKED) {
+      throw new AppError(
+        ErrorCodes.PROVIDER_INVALID_STATUS,
+        'Cannot add services to a revoked provider',
+        409,
+      );
+    }
+
+    const existing = await this.providers.findServiceByExternalKey(
+      command.workspaceId,
+      command.externalKey,
+    );
+    if (existing) {
+      throw new AppError(
+        ErrorCodes.SERVICE_KEY_CONFLICT,
+        `Service externalKey "${command.externalKey}" already exists`,
+        409,
+      );
+    }
+
+    return this.providers.createService({
+      workspaceId: command.workspaceId,
+      providerId: command.providerId,
+      externalKey: command.externalKey,
+      name: command.name,
+      payTo: command.payTo,
+      network: command.network,
+      category: command.category,
+    });
+  }
+
+  async listServices(
+    workspaceId: string,
+    userSubject: string,
+  ): Promise<
+    Array<{ service: PaidServiceRecord; metrics: ServiceMetricRecord | null }>
+  > {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.PROVIDERS_READ,
+    );
+    const [services, metrics] = await Promise.all([
+      this.providers.listServices(workspaceId),
+      this.metrics.listByWorkspace(workspaceId),
+    ]);
+    const byKey = new Map(metrics.map((row) => [row.providerKey, row]));
+    return services.map((service) => ({
+      service,
+      metrics: byKey.get(service.externalKey) ?? null,
+    }));
+  }
+
+  async pauseService(command: {
+    workspaceId: string;
+    userSubject: string;
+    serviceId: string;
+  }): Promise<PaidServiceRecord> {
+    return this.setServiceStatus(command, ServiceStatuses.PAUSED);
+  }
+
+  async resumeService(command: {
+    workspaceId: string;
+    userSubject: string;
+    serviceId: string;
+  }): Promise<PaidServiceRecord> {
+    return this.setServiceStatus(command, ServiceStatuses.ACTIVE);
+  }
+
+  private async setServiceStatus(
+    command: {
+      workspaceId: string;
+      userSubject: string;
+      serviceId: string;
+    },
+    status: (typeof ServiceStatuses)[keyof typeof ServiceStatuses],
+  ): Promise<PaidServiceRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PROVIDERS_WRITE,
+    );
+    const updated = await this.providers.setServiceStatus(
+      command.workspaceId,
+      command.serviceId,
+      status,
+    );
+    if (!updated) {
+      throw new AppError(
+        ErrorCodes.SERVICE_NOT_FOUND,
+        'Service not found',
+        404,
+      );
+    }
+    return updated;
+  }
+
+  /** Internal settle lookup — no RBAC (caller already authorized payments:execute). */
+  async resolveActivePayTo(
+    workspaceId: string,
+    providerOrServiceKey: string,
+  ): Promise<string | null> {
+    const service = await this.findServiceByKey(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    if (!service || service.status !== ServiceStatuses.ACTIVE) {
+      return null;
+    }
+    const provider = await this.providers.findProviderById(
+      workspaceId,
+      service.providerId,
+    );
+    if (!provider || provider.status !== ProviderStatuses.ACTIVE) {
+      return null;
+    }
+    return service.payTo;
+  }
+
+  /**
+   * Internal preflight trust lookup — fail closed.
+   * Resolves service externalKey / service id, else provider id.
+   */
+  async resolveProviderTrust(
+    workspaceId: string,
+    providerOrServiceKey: string,
+  ): Promise<{ verified: boolean }> {
+    const service = await this.findServiceByKey(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    if (service) {
+      if (service.status !== ServiceStatuses.ACTIVE) {
+        return { verified: false };
+      }
+      const provider = await this.providers.findProviderById(
+        workspaceId,
+        service.providerId,
+      );
+      return {
+        verified:
+          !!provider &&
+          provider.status === ProviderStatuses.ACTIVE &&
+          provider.verified,
+      };
+    }
+
+    const provider = await this.providers.findProviderById(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    if (!provider) {
+      return { verified: false };
+    }
+    return {
+      verified:
+        provider.status === ProviderStatuses.ACTIVE && provider.verified,
+    };
+  }
+
+  private async findServiceByKey(
+    workspaceId: string,
+    providerOrServiceKey: string,
+  ) {
+    const byKey = await this.providers.findServiceByExternalKey(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    return (
+      byKey ??
+      (await this.providers.findServiceById(workspaceId, providerOrServiceKey))
+    );
+  }
+}

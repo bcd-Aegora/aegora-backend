@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import type { AgentRecord } from '../domain/agent';
 import { AgentStatuses, type AgentStatus } from '../domain/agent-status';
 
@@ -15,10 +15,11 @@ export class AgentResponseDto {
   @ApiProperty({ enum: Object.values(AgentStatuses) })
   status!: AgentStatus;
 
-  @ApiPropertyOptional({ nullable: true })
+  /** Always present on responses; null when unset. */
+  @ApiProperty({ nullable: true, type: String })
   walletLabel!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   network!: string | null;
 
   @ApiProperty()
@@ -27,10 +28,10 @@ export class AgentResponseDto {
   @ApiProperty()
   updatedAt!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   pausedAt!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   revokedAt!: string | null;
 }
 

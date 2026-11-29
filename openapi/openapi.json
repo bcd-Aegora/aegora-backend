@@ -1,0 +1,2473 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "HealthController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "status": "ok"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Process is running",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "PostgreSQL and Redis are reachable",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/v1/agents": {
+      "post": {
+        "operationId": "AgentsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an agent in the current workspace",
+        "tags": [
+          "agents"
+        ]
+      },
+      "get": {
+        "operationId": "AgentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List agents in the current workspace",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}": {
+      "get": {
+        "operationId": "AgentsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one agent in the current workspace",
+        "tags": [
+          "agents"
+        ]
+      },
+      "patch": {
+        "operationId": "AgentsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update agent metadata (not status)",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/pause": {
+      "post": {
+        "operationId": "AgentsController_pause",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause an agent; preflight must fail closed",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/resume": {
+      "post": {
+        "operationId": "AgentsController_resume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume a paused agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/revoke": {
+      "post": {
+        "operationId": "AgentsController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke an agent permanently",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{agentId}/policies": {
+      "post": {
+        "operationId": "PoliciesController_create",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an immutable policy version for an agent",
+        "tags": [
+          "policies"
+        ]
+      },
+      "get": {
+        "operationId": "PoliciesController_list",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PolicyResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List policy versions for an agent (newest first)",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/policies/{id}": {
+      "get": {
+        "operationId": "PoliciesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one policy version by id",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/preflight": {
+      "post": {
+        "operationId": "PreflightController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePreflightDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreflightResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Evaluate a payment intent before settlement",
+        "tags": [
+          "preflight"
+        ]
+      }
+    },
+    "/v1/providers": {
+      "post": {
+        "operationId": "ProvidersController_createProvider",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProviderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register a provider in the workspace",
+        "tags": [
+          "providers"
+        ]
+      },
+      "get": {
+        "operationId": "ProvidersController_listProviders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List providers in the workspace",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/providers/{providerId}/services": {
+      "post": {
+        "operationId": "ProvidersController_createService",
+        "parameters": [
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePaidServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register a paid service with payTo address",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services": {
+      "get": {
+        "operationId": "ProvidersController_listServices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaidServiceResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List paid services in the workspace",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services/{serviceId}/pause": {
+      "post": {
+        "operationId": "ProvidersController_pauseService",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause a paid service (agents should not pay it)",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services/{serviceId}/resume": {
+      "post": {
+        "operationId": "ProvidersController_resumeService",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume a paused paid service",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/risk/incidents": {
+      "get": {
+        "operationId": "RiskController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IncidentResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List active risk incidents in the workspace",
+        "tags": [
+          "risk"
+        ]
+      },
+      "post": {
+        "operationId": "RiskController_open",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenIncidentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open an incident that fail-closes preflight (agent-scoped or workspace-wide)",
+        "tags": [
+          "risk"
+        ]
+      }
+    },
+    "/v1/risk/incidents/{id}/clear": {
+      "post": {
+        "operationId": "RiskController_clear",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Clear an active incident",
+        "tags": [
+          "risk"
+        ]
+      }
+    },
+    "/v1/approvals": {
+      "get": {
+        "operationId": "ApprovalsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "EXPIRED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List approvals in the current workspace",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/v1/approvals/{id}": {
+      "get": {
+        "operationId": "ApprovalsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one approval",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/v1/approvals/{id}/approve": {
+      "post": {
+        "operationId": "ApprovalsController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideApprovalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a pending REVIEW request",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/v1/approvals/{id}/reject": {
+      "post": {
+        "operationId": "ApprovalsController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideApprovalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a pending REVIEW request",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/v1/payments/settle": {
+      "post": {
+        "operationId": "PaymentsController_settle",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettlePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/transactions": {
+      "get": {
+        "operationId": "PaymentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransactionResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List settlement transactions in the workspace",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/transactions/{id}": {
+      "get": {
+        "operationId": "PaymentsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one settlement transaction by id",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/receipts": {
+      "get": {
+        "operationId": "ReceiptsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceiptResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List settlement receipts in the workspace",
+        "tags": [
+          "receipts"
+        ]
+      }
+    },
+    "/v1/receipts/by-payment-request/{paymentRequestId}": {
+      "get": {
+        "operationId": "ReceiptsController_getByPaymentRequest",
+        "parameters": [
+          {
+            "name": "paymentRequestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the receipt for a payment request (if settle produced one)",
+        "tags": [
+          "receipts"
+        ]
+      }
+    },
+    "/v1/receipts/{id}": {
+      "get": {
+        "operationId": "ReceiptsController_getById",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a settlement receipt by id",
+        "tags": [
+          "receipts"
+        ]
+      }
+    },
+    "/v1/audit/timeline/{paymentRequestId}": {
+      "get": {
+        "operationId": "AuditController_getTimeline",
+        "parameters": [
+          {
+            "name": "paymentRequestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditTimelineResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reconstruct request → preflight → approval → payment → receipt for a payment request",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/v1/dev/bootstrap": {
+      "post": {
+        "operationId": "DevBootstrapController_bootstrapDemo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workspaceId": {
+                      "type": "string"
+                    },
+                    "userSubject": {
+                      "type": "string"
+                    },
+                    "memberships": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userSubject": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ensure local demo workspace + membership (non-production only)",
+        "tags": [
+          "dev"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Aegora API",
+    "description": "Financial governance control plane. Policy decisions are deterministic and are not taken from model output. Decision vocabulary is ALLOW | REVIEW | BLOCK.",
+    "version": "0.0.1",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "workspace-id": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Workspace-Id",
+        "description": "Workspace scope for authorized governance operations"
+      }
+    },
+    "schemas": {
+      "CreateAgentDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "ResearchBot"
+          },
+          "walletLabel": {
+            "type": "string",
+            "maxLength": 120,
+            "example": "sandbox-wallet-1"
+          },
+          "network": {
+            "type": "string",
+            "maxLength": 64,
+            "example": "base-sepolia"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "AgentResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "walletLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "network": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "pausedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "name",
+          "status",
+          "walletLabel",
+          "network",
+          "createdAt",
+          "updatedAt",
+          "pausedAt",
+          "revokedAt"
+        ]
+      },
+      "UpdateAgentDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "ResearchBot v2"
+          },
+          "walletLabel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 120,
+            "example": "sandbox-wallet-2"
+          },
+          "network": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 64,
+            "example": "hardhat"
+          }
+        }
+      },
+      "PolicyRulesDto": {
+        "type": "object",
+        "properties": {
+          "dailyBudgetBaseUnits": {
+            "type": "string",
+            "example": "1000000",
+            "description": "Integer base units as string"
+          },
+          "monthlyBudgetBaseUnits": {
+            "type": "string",
+            "nullable": true,
+            "example": "20000000",
+            "description": "Integer base units as string; null when unset"
+          },
+          "perTransactionMaxBaseUnits": {
+            "type": "string",
+            "example": "250000"
+          },
+          "approvalThresholdBaseUnits": {
+            "type": "string",
+            "example": "100000"
+          },
+          "allowedAssets": {
+            "minItems": 1,
+            "example": [
+              "USDC"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowedNetworks": {
+            "minItems": 1,
+            "example": [
+              "eip155:84532"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "providerAllowlist": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "providerDenylist": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowedCategories": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "velocityLimitPerHour": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "example": 20
+          },
+          "activeFrom": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-11-10T00:00:00.000Z"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-11-10T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "dailyBudgetBaseUnits",
+          "perTransactionMaxBaseUnits",
+          "approvalThresholdBaseUnits",
+          "allowedAssets",
+          "allowedNetworks"
+        ]
+      },
+      "CreatePolicyDto": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/PolicyRulesDto"
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      },
+      "PolicyResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "SUPERSEDED"
+            ],
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PolicyRulesDto"
+          },
+          "policyHash": {
+            "type": "string",
+            "description": "SHA-256 hex of canonical policy JSON"
+          },
+          "supersedesPolicyId": {
+            "type": "string",
+            "nullable": true
+          },
+          "activeFrom": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBySubject": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "workspaceId",
+          "version",
+          "status",
+          "rules",
+          "policyHash",
+          "supersedesPolicyId",
+          "activeFrom",
+          "expiresAt",
+          "createdBySubject",
+          "createdAt"
+        ]
+      },
+      "CreatePreflightDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "Client-supplied idempotency key for this payment intent"
+          },
+          "amountBaseUnits": {
+            "type": "string",
+            "example": "50000",
+            "description": "Integer base units as string"
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "USDC"
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "eip155:84532"
+          },
+          "providerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "example": "prov_weather"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 64,
+            "example": "data"
+          }
+        },
+        "required": [
+          "agentId",
+          "idempotencyKey",
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId"
+        ]
+      },
+      "PreflightResponseDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "decisionId": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ],
+            "type": "string"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyId": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "number"
+          },
+          "policyHash": {
+            "type": "string"
+          },
+          "approvalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "requestId",
+          "decisionId",
+          "decision",
+          "reasonCodes",
+          "policyId",
+          "policyVersion",
+          "policyHash",
+          "approvalId",
+          "evaluatedAt",
+          "correlationId"
+        ]
+      },
+      "CreateProviderDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Acme Data API"
+          },
+          "verified": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ProviderResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "name",
+          "status",
+          "verified",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreatePaidServiceDto": {
+        "type": "object",
+        "properties": {
+          "externalKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "example": "prov_demo",
+            "description": "Stable key used as paymentRequest.providerId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Research feed"
+          },
+          "payTo": {
+            "type": "string",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "example": "0x00000000000000000000000000000000000000a1"
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "eip155:84532"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "example": "data"
+          }
+        },
+        "required": [
+          "externalKey",
+          "name",
+          "payTo",
+          "network"
+        ]
+      },
+      "PaidServiceResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "externalKey": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payTo": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "settledCount": {
+            "type": "number",
+            "description": "Successful settlements recorded for this service externalKey."
+          },
+          "failedCount": {
+            "type": "number",
+            "description": "Failed settlements recorded for this service externalKey."
+          },
+          "lastOutcomeAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "providerId",
+          "externalKey",
+          "name",
+          "payTo",
+          "network",
+          "category",
+          "status",
+          "settledCount",
+          "failedCount",
+          "lastOutcomeAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "IncidentResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "CLEARED"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "openedBySubject": {
+            "type": "string"
+          },
+          "clearedBySubject": {
+            "type": "string",
+            "nullable": true
+          },
+          "openedAt": {
+            "type": "string"
+          },
+          "clearedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "agentId",
+          "status",
+          "summary",
+          "openedBySubject",
+          "clearedBySubject",
+          "openedAt",
+          "clearedAt"
+        ]
+      },
+      "OpenIncidentDto": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280,
+            "example": "Provider outage — pause agent payments until cleared"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Omit for a workspace-wide incident"
+          }
+        },
+        "required": [
+          "summary"
+        ]
+      },
+      "ApprovalResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "policyDecisionId": {
+            "type": "string"
+          },
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyVersion": {
+            "type": "number"
+          },
+          "policyHash": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "EXPIRED"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "decidedBySubject": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "decisionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "agentId",
+          "paymentRequestId",
+          "policyDecisionId",
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId",
+          "category",
+          "reasonCodes",
+          "policyVersion",
+          "policyHash",
+          "status",
+          "expiresAt",
+          "decidedBySubject",
+          "decidedAt",
+          "decisionNote",
+          "createdAt"
+        ]
+      },
+      "DecideApprovalDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Optional note recorded with the human decision"
+          }
+        }
+      },
+      "SettlePaymentDto": {
+        "type": "object",
+        "properties": {
+          "paymentRequestId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Payment request id from preflight"
+          }
+        },
+        "required": [
+          "paymentRequestId"
+        ]
+      },
+      "TransactionResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "CREATED",
+              "SUBMITTED",
+              "SETTLED",
+              "FAILED",
+              "UNCERTAIN"
+            ],
+            "type": "string"
+          },
+          "settlementReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBySubject": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "decision": {
+            "nullable": true,
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ],
+            "type": "string",
+            "description": "Policy decision that authorized settle (joined from payment request)."
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyVersion": {
+            "type": "number",
+            "nullable": true
+          },
+          "policyHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvalId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "agentId",
+          "paymentRequestId",
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId",
+          "status",
+          "settlementReference",
+          "failureDetail",
+          "createdBySubject",
+          "correlationId",
+          "submittedAt",
+          "completedAt",
+          "createdAt",
+          "updatedAt",
+          "decision",
+          "reasonCodes",
+          "policyVersion",
+          "policyHash",
+          "approvalId"
+        ]
+      },
+      "ReceiptResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "transactionId": {
+            "type": "string"
+          },
+          "receiptHash": {
+            "type": "string",
+            "description": "SHA-256 hex of canonical off-chain evidence. Not an on-chain anchor by itself."
+          },
+          "requestFingerprint": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "number"
+          },
+          "policyHash": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ],
+            "type": "string"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "settlementReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "anchorStatus": {
+            "enum": [
+              "UNANCHORED",
+              "ANCHORED",
+              "FAILED"
+            ],
+            "type": "string",
+            "description": "UNANCHORED until/unless an evidence anchor mode records a mark or chain tx."
+          },
+          "anchorReference": {
+            "type": "string",
+            "nullable": true,
+            "description": "inprocess:<hash> for local mode, or on-chain tx hash for rpc — never invented when rpc is unavailable."
+          },
+          "anchorDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "anchoredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "agentId",
+          "paymentRequestId",
+          "transactionId",
+          "receiptHash",
+          "requestFingerprint",
+          "policyVersion",
+          "policyHash",
+          "decision",
+          "reasonCodes",
+          "approvalId",
+          "settlementReference",
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId",
+          "correlationId",
+          "anchorStatus",
+          "anchorReference",
+          "anchorDetail",
+          "anchoredAt",
+          "createdAt"
+        ]
+      },
+      "AuditTimelineStepDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "enum": [
+              "request",
+              "preflight",
+              "approval",
+              "payment",
+              "receipt"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "done",
+              "pending",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "title",
+          "occurredAt",
+          "summary"
+        ]
+      },
+      "AuditTimelineResponseDto": {
+        "type": "object",
+        "properties": {
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "requestFingerprint": {
+            "type": "string"
+          },
+          "decision": {
+            "nullable": true,
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ],
+            "type": "string"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyVersion": {
+            "type": "number",
+            "nullable": true
+          },
+          "policyHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditTimelineStepDto"
+            }
+          }
+        },
+        "required": [
+          "paymentRequestId",
+          "workspaceId",
+          "agentId",
+          "correlationId",
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId",
+          "requestFingerprint",
+          "decision",
+          "reasonCodes",
+          "policyVersion",
+          "policyHash",
+          "steps"
+        ]
+      },
+      "ApiErrorDetailDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable error code",
+            "example": "POLICY_NOT_FOUND"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation (no stack traces)"
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Correlation id for support and audit trails",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId"
+        ]
+      },
+      "ApiErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetailDto"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      }
+    }
+  }
+}

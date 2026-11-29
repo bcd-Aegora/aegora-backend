@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import type { PolicyRecord } from '../domain/policy';
 import { PolicyStatuses, type PolicyStatus } from '../domain/policy';
 import type { PolicyRules } from '../domain/policy-rules';
@@ -26,13 +26,13 @@ export class PolicyResponseDto {
   @ApiProperty({ description: 'SHA-256 hex of canonical policy JSON' })
   policyHash!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   supersedesPolicyId!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   activeFrom!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   expiresAt!: string | null;
 
   @ApiProperty()

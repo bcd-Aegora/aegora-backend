@@ -57,10 +57,47 @@ export class DevBootstrapService {
       });
     }
 
+    await this.ensureDemoCatalog();
+
     return {
       workspaceId: DEMO_WORKSPACE_ID,
       userSubject: DEMO_USER_SUBJECT,
       memberships: DEMO_MEMBERSHIPS,
     };
+  }
+
+  /** Idempotent demo provider + paid service used as preflight providerId. */
+  private async ensureDemoCatalog(): Promise<void> {
+    const existing = await this.prisma.paidService.findUnique({
+      where: {
+        workspaceId_externalKey: {
+          workspaceId: DEMO_WORKSPACE_ID,
+          externalKey: 'prov_demo',
+        },
+      },
+    });
+    if (existing) {
+      return;
+    }
+
+    const provider = await this.prisma.provider.create({
+      data: {
+        workspaceId: DEMO_WORKSPACE_ID,
+        name: 'Acme Data',
+        verified: true,
+      },
+    });
+
+    await this.prisma.paidService.create({
+      data: {
+        workspaceId: DEMO_WORKSPACE_ID,
+        providerId: provider.id,
+        externalKey: 'prov_demo',
+        name: 'Market snapshot',
+        payTo: '0x00000000000000000000000000000000000000a1',
+        network: 'eip155:84532',
+        category: 'data',
+      },
+    });
   }
 }

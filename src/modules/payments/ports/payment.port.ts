@@ -1,0 +1,31 @@
+export const PAYMENT_PORT = Symbol('PAYMENT_PORT');
+
+export type PaymentExecuteInput = {
+  authorizationId: string;
+  paymentRequestId: string;
+  workspaceId: string;
+  agentId: string;
+  amountBaseUnits: string;
+  asset: string;
+  network: string;
+  providerId: string;
+  category: string | null;
+  /** Resolved on-chain recipient (catalog / map). Required for x402. */
+  payTo?: string;
+  /** Resolved ERC-20 (or asset) contract address. Required for x402. */
+  assetAddress?: string;
+  now?: Date;
+};
+
+export type PaymentExecuteOutcome = 'SETTLED' | 'FAILED';
+
+export type PaymentExecuteResult = {
+  outcome: PaymentExecuteOutcome;
+  /** Adapter-specific reference (stub uses `stub:<uuid>`). Never a signing key. */
+  settlementReference: string | null;
+  failureDetail: string | null;
+};
+
+export type PaymentPort = {
+  execute(input: PaymentExecuteInput): Promise<PaymentExecuteResult>;
+};

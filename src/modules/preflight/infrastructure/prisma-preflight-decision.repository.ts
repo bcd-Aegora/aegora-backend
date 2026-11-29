@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { AppError } from '../../../app/errors/app-error';
+import { ErrorCodes } from '../../../app/errors/error-codes';
+import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
@@ -54,82 +57,120 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
   }
 
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
-    const created = await this.prisma.$transaction(async (tx) => {
-      const paymentRequest = await tx.paymentRequest.create({
-        data: {
-          workspaceId: input.workspaceId,
-          agentId: input.agentId,
-          idempotencyKey: input.idempotencyKey,
-          amountBaseUnits: input.amountBaseUnits,
-          asset: input.asset,
-          network: input.network,
-          providerId: input.providerId,
-          category: input.category,
-          requestFingerprint: input.requestFingerprint,
-          createdBySubject: input.createdBySubject,
-          correlationId: input.correlationId,
-          decision: {
-            create: {
-              workspaceId: input.workspaceId,
-              agentId: input.agentId,
-              policyId: input.policyId,
-              policyVersion: input.policyVersion,
-              policyHash: input.policyHash,
-              decision: input.decision,
-              reasonCodes: input.reasonCodes,
-              evaluatedAt: input.evaluatedAt,
-            },
-          },
-        },
-        include: { decision: true },
-      });
-
-      if (!paymentRequest.decision) {
-        throw new Error(
-          'Policy decision was not persisted with payment request',
-        );
-      }
-
-      let approvalId: string | null = null;
-      if (
-        input.decision === Decisions.REVIEW &&
-        input.approvalExpiresAt !== null
-      ) {
-        const approval = await tx.approvalRequest.create({
+    try {
+      const created = await this.prisma.$transaction(async (tx) => {
+        const paymentRequest = await tx.paymentRequest.create({
           data: {
+            ...(input.paymentRequestId?.trim()
+              ? { id: input.paymentRequestId.trim() }
+              : {}),
             workspaceId: input.workspaceId,
             agentId: input.agentId,
-            paymentRequestId: paymentRequest.id,
-            policyDecisionId: paymentRequest.decision.id,
+            idempotencyKey: input.idempotencyKey,
             amountBaseUnits: input.amountBaseUnits,
             asset: input.asset,
             network: input.network,
             providerId: input.providerId,
             category: input.category,
-            reasonCodes: input.reasonCodes,
-            policyVersion: input.policyVersion,
-            policyHash: input.policyHash,
-            expiresAt: input.approvalExpiresAt,
+            requestFingerprint: input.requestFingerprint,
+            createdBySubject: input.createdBySubject,
+            correlationId: input.correlationId,
+            decision: {
+              create: {
+                workspaceId: input.workspaceId,
+                agentId: input.agentId,
+                policyId: input.policyId,
+                policyVersion: input.policyVersion,
+                policyHash: input.policyHash,
+                decision: input.decision,
+                reasonCodes: input.reasonCodes,
+                evaluatedAt: input.evaluatedAt,
+              },
+            },
           },
+          include: { decision: true },
         });
-        approvalId = approval.id;
+
+        if (!paymentRequest.decision) {
+          throw new Error(
+            'Policy decision was not persisted with payment request',
+          );
+        }
+
+        let approvalId: string | null = null;
+        if (
+          input.decision === Decisions.REVIEW &&
+          input.approvalExpiresAt !== null
+        ) {
+          const approval = await tx.approvalRequest.create({
+            data: {
+              workspaceId: input.workspaceId,
+              agentId: input.agentId,
+              paymentRequestId: paymentRequest.id,
+              policyDecisionId: paymentRequest.decision.id,
+              amountBaseUnits: input.amountBaseUnits,
+              asset: input.asset,
+              network: input.network,
+              providerId: input.providerId,
+              category: input.category,
+              reasonCodes: input.reasonCodes,
+              policyVersion: input.policyVersion,
+              policyHash: input.policyHash,
+              expiresAt: input.approvalExpiresAt,
+            },
+          });
+          approvalId = approval.id;
+        }
+
+        return { paymentRequest, approvalId };
+      });
+
+      const decision = created.paymentRequest.decision!;
+      return {
+        requestId: created.paymentRequest.id,
+        decisionId: decision.id,
+        decision: decision.decision as Decision,
+        reasonCodes: decision.reasonCodes as ReasonCode[],
+        policyId: decision.policyId,
+        policyVersion: decision.policyVersion,
+        policyHash: decision.policyHash,
+        approvalId: created.approvalId,
+        evaluatedAt: decision.evaluatedAt.toISOString(),
+        correlationId: created.paymentRequest.correlationId,
+      };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return this.resolveUniqueConflict(input);
       }
+      throw error;
+    }
+  }
 
-      return { paymentRequest, approvalId };
-    });
-
-    const decision = created.paymentRequest.decision!;
-    return {
-      requestId: created.paymentRequest.id,
-      decisionId: decision.id,
-      decision: decision.decision as Decision,
-      reasonCodes: decision.reasonCodes as ReasonCode[],
-      policyId: decision.policyId,
-      policyVersion: decision.policyVersion,
-      policyHash: decision.policyHash,
-      approvalId: created.approvalId,
-      evaluatedAt: decision.evaluatedAt.toISOString(),
-      correlationId: created.paymentRequest.correlationId,
-    };
+  private async resolveUniqueConflict(
+    input: PersistPreflightInput,
+  ): Promise<PreflightResult> {
+    const existing = await this.findByIdempotencyKey(
+      input.workspaceId,
+      input.agentId,
+      input.idempotencyKey,
+    );
+    if (!existing) {
+      throw new AppError(
+        ErrorCodes.INTERNAL_ERROR,
+        'Idempotency conflict could not be resolved',
+        500,
+      );
+    }
+    if (existing.requestFingerprint !== input.requestFingerprint) {
+      throw new AppError(
+        ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+        'Idempotency key was reused with a different payment request',
+        409,
+      );
+    }
+    return existing.result;
   }
 }

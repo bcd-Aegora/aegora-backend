@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { configureApp } from '../src/app/http/configure-app';
+import { ErrorCodes } from '../src/app/errors/error-codes';
 import { AgentsController } from '../src/modules/agents/agents.controller';
 import { AgentsService } from '../src/modules/agents/agents.service';
 import { InMemoryAgentRepository } from '../src/modules/agents/infrastructure/in-memory-agent.repository';
@@ -17,7 +18,7 @@ import { PoliciesController } from '../src/modules/policies/policies.controller'
 import { PoliciesService } from '../src/modules/policies/policies.service';
 import { POLICY_REPOSITORY } from '../src/modules/policies/ports/policy.repository';
 import { InMemoryPreflightDecisionRepository } from '../src/modules/preflight/infrastructure/in-memory-preflight-decision.repository';
-import { StubRiskAdapter } from '../src/modules/preflight/infrastructure/stub-risk.adapter';
+import { InMemoryRiskAdapter } from '../src/modules/preflight/infrastructure/in-memory-risk.adapter';
 import { StubTrustAdapter } from '../src/modules/preflight/infrastructure/stub-trust.adapter';
 import { PreflightController } from '../src/modules/preflight/preflight.controller';
 import { PreflightService } from '../src/modules/preflight/preflight.service';
@@ -26,6 +27,9 @@ import { RISK_PORT } from '../src/modules/preflight/ports/risk.port';
 import { TRUST_PORT } from '../src/modules/preflight/ports/trust.port';
 
 const workspaceId = 'ws_demo';
+
+/** Mutable subject so role-denial cases can swap callers without rebuilding providers. */
+const authState = { subject: 'user-1' };
 
 const sampleRules = {
   dailyBudgetBaseUnits: '1000000',
@@ -48,7 +52,7 @@ const sampleRules = {
     InMemoryPreflightDecisionRepository,
     InMemoryWorkspaceAccess,
     StubTrustAdapter,
-    StubRiskAdapter,
+    InMemoryRiskAdapter,
     { provide: AGENT_REPOSITORY, useExisting: InMemoryAgentRepository },
     { provide: POLICY_REPOSITORY, useExisting: InMemoryPolicyRepository },
     {
@@ -57,11 +61,11 @@ const sampleRules = {
     },
     { provide: WORKSPACE_ACCESS, useExisting: InMemoryWorkspaceAccess },
     { provide: TRUST_PORT, useExisting: StubTrustAdapter },
-    { provide: RISK_PORT, useExisting: StubRiskAdapter },
+    { provide: RISK_PORT, useExisting: InMemoryRiskAdapter },
     {
       provide: TOKEN_VERIFIER,
       useValue: {
-        verify: () => Promise.resolve({ subject: 'user-1' }),
+        verify: () => Promise.resolve({ subject: authState.subject }),
       },
     },
     { provide: APP_GUARD, useClass: OidcAuthGuard },
@@ -75,6 +79,7 @@ describe('Preflight API (e2e)', () => {
   let agentId: string;
 
   beforeEach(async () => {
+    authState.subject = 'user-1';
     const moduleRef = await Test.createTestingModule({
       imports: [PreflightHttpTestModule],
     }).compile();
@@ -174,5 +179,94 @@ describe('Preflight API (e2e)', () => {
         expect(body.decision).toBe('REVIEW');
         expect(body.reasonCodes).toEqual(['APPROVAL_REQUIRED']);
       });
+  });
+
+  it('blocks a duplicate fingerprint submitted with a new idempotency key', async () => {
+    const body = {
+      agentId,
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+    };
+
+    await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ ...body, idempotencyKey: 'e2e-idem-dup-first' })
+      .expect(201)
+      .expect(({ body: res }) => {
+        expect(res.decision).toBe('ALLOW');
+      });
+
+    await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ ...body, idempotencyKey: 'e2e-idem-dup-second' })
+      .expect(201)
+      .expect(({ body: res }) => {
+        expect(res.decision).toBe('BLOCK');
+        expect(res.reasonCodes).toContain('DUPLICATE_REQUEST');
+      });
+  });
+
+  it('rejects REVIEWER preflight with a structured role error', async () => {
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'reviewer-1',
+      role: 'REVIEWER',
+    });
+    authState.subject = 'reviewer-1';
+
+    await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({
+        agentId,
+        idempotencyKey: 'e2e-idem-reviewer-denied',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+      })
+      .expect(403)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
+      });
+  });
+
+  it('collapses concurrent identical preflight requests to one decision', async () => {
+    const payload = {
+      agentId,
+      idempotencyKey: 'e2e-idem-concurrent-001',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+    };
+
+    const [first, second] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/v1/preflight')
+        .set('authorization', 'Bearer test-token')
+        .set('x-workspace-id', workspaceId)
+        .send(payload),
+      request(app.getHttpServer())
+        .post('/v1/preflight')
+        .set('authorization', 'Bearer test-token')
+        .set('x-workspace-id', workspaceId)
+        .send(payload),
+    ]);
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.body.requestId).toBe(first.body.requestId);
+    expect(second.body.decisionId).toBe(first.body.decisionId);
   });
 });

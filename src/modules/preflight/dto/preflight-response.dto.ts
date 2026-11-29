@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { PreflightResult } from '../domain/preflight-result';
 
@@ -24,13 +24,13 @@ export class PreflightResponseDto {
   @ApiProperty()
   policyHash!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   approvalId!: string | null;
 
   @ApiProperty()
   evaluatedAt!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   correlationId!: string | null;
 }
 

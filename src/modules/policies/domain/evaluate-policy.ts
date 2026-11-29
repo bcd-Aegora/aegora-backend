@@ -16,11 +16,18 @@ export type ProviderTrustSnapshot = {
   verified: boolean;
 };
 
+/** How many FAILED settlements in the lookback window trip REPEATED_FAILURES. */
+export const REPEATED_FAILURE_THRESHOLD = 3;
+
 export type RiskSnapshot = {
   isDuplicate: boolean;
   spentTodayBaseUnits: string;
   spentMonthBaseUnits: string;
   requestsInLastHour: number;
+  /** FAILED settlements for this agent in the recent window (UTC hour). */
+  recentFailedSettlements: number;
+  /** Workspace or agent-scoped operational incident is active. */
+  incidentActive: boolean;
 };
 
 export type PolicyEvaluationInput = {
@@ -148,6 +155,14 @@ export function evaluatePolicy(
 
   if (input.risk.isDuplicate) {
     blockReasons.push(ReasonCodes.DUPLICATE_REQUEST);
+  }
+
+  if (input.risk.recentFailedSettlements >= REPEATED_FAILURE_THRESHOLD) {
+    blockReasons.push(ReasonCodes.REPEATED_FAILURES);
+  }
+
+  if (input.risk.incidentActive) {
+    blockReasons.push(ReasonCodes.INCIDENT_ACTIVE);
   }
 
   const approvalThreshold = parseBaseUnits(

@@ -22,7 +22,27 @@ export class HealthController {
 
   @Public()
   @Get('ready')
-  @ApiOperation({ summary: 'PostgreSQL and Redis are reachable' })
+  @ApiOperation({
+    summary:
+      'Postgres + Redis required; blockchain_rpc is informational (skipped when unset)',
+  })
+  @ApiOkResponse({
+    schema: {
+      example: {
+        status: 'ok',
+        checks: [
+          { name: 'postgres', kind: 'required', status: 'ok' },
+          { name: 'redis', kind: 'required', status: 'ok' },
+          {
+            name: 'blockchain_rpc',
+            kind: 'info',
+            status: 'skipped',
+            detail: 'BLOCKCHAIN_RPC_URL not set',
+          },
+        ],
+      },
+    },
+  })
   ready() {
     return this.readiness.check();
   }

@@ -2,7 +2,7 @@
 
 Aegora control-plane backend: agents, policies, preflight, approvals, trust/risk integration, payment orchestration, transactions, receipts, workers and PostgreSQL persistence.
 
-**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals. Settlement/payments come later.
+**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → providers/services (`payTo`) → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals → bound payment authorization → PaymentManager gate → settlement (`POST /v1/payments/settle`). Default `PAYMENT_ADAPTER=stub` is not a real payment. Default `PAYMENT_MANAGER_MODE=inprocess` mirrors authorize/consume rules locally (not a chain tx). Set `PAYMENT_MANAGER_MODE=rpc` with RPC URL, PaymentManager address, and authorizer key for on-chain auth txs. Set `PAYMENT_ADAPTER=x402` with facilitator URL + `PAYMENT_SIGNER_MODE=env` + `PAYMENT_SIGNER_PRIVATE_KEY` (+ PaymentManager address) for sandbox exact settlement via `@x402/*` (never commit keys).
 
 ## Run locally
 
@@ -20,8 +20,16 @@ Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it doe
 
 - API: `http://localhost:4000/v1`
 - Liveness: `http://localhost:4000/health/live`
-- Readiness: `http://localhost:4000/health/ready`
+- Readiness: `http://localhost:4000/health/ready` (postgres + redis required; `blockchain_rpc` informational)
 - OpenAPI: `http://localhost:4000/docs`
+
+Export the OpenAPI document for frontend type generation (writes `openapi/openapi.json`):
+
+```bash
+npm run openapi:export
+```
+
+Sibling frontend checkout: `npm run openapi:sync` in `aegora-frontend` copies this file and regenerates TS types.
 
 ### Auth (local vs production)
 
@@ -54,6 +62,14 @@ npm run test:ci
 npm run test:e2e
 npm run build
 ```
+
+### Demo smoke (API must be running)
+
+```bash
+npm run demo:smoke
+```
+
+Exercises ALLOW settle+receipt+timeline, REVIEW→approve→settle, BLOCK (limit), and DUPLICATE_REQUEST. Details: [`docs/DEMO.md`](docs/DEMO.md). Production auth/bootstrap gates and residual risks: [`docs/SECURITY.md`](docs/SECURITY.md). Container / Compose deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 Canonical product PRD, architecture and ADRs: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs).
 

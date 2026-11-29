@@ -1,5 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AppError } from '../../../app/errors/app-error';
+import { ErrorCodes } from '../../../app/errors/error-codes';
 import {
   APPROVAL_REPOSITORY,
   type ApprovalRepository,
@@ -15,6 +17,8 @@ import type {
 @Injectable()
 export class InMemoryPreflightDecisionRepository implements PreflightDecisionRepository {
   private readonly byKey = new Map<string, StoredPreflight>();
+  /** Coalesce concurrent persist calls for the same idempotency key. */
+  private readonly inflight = new Map<string, Promise<PreflightResult>>();
 
   constructor(
     @Optional()
@@ -24,6 +28,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
 
   clear(): void {
     this.byKey.clear();
+    this.inflight.clear();
   }
 
   async findByIdempotencyKey(
@@ -34,8 +39,100 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
     return this.byKey.get(key(workspaceId, agentId, idempotencyKey)) ?? null;
   }
 
+  /** Used by {@link InMemoryRiskAdapter} — same semantics as Prisma fingerprint count. */
+  countByFingerprint(
+    workspaceId: string,
+    agentId: string,
+    requestFingerprint: string,
+  ): number {
+    let count = 0;
+    for (const row of this.byKey.values()) {
+      if (
+        row.workspaceId === workspaceId &&
+        row.agentId === agentId &&
+        row.requestFingerprint === requestFingerprint
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /** Used by {@link InMemoryRiskAdapter} for velocity windows. */
+  countCreatedSince(workspaceId: string, agentId: string, since: Date): number {
+    const sinceMs = since.getTime();
+    let count = 0;
+    for (const row of this.byKey.values()) {
+      if (
+        row.workspaceId === workspaceId &&
+        row.agentId === agentId &&
+        new Date(row.result.evaluatedAt).getTime() >= sinceMs
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
-    const requestId = randomUUID();
+    const mapKey = key(
+      input.workspaceId,
+      input.agentId,
+      input.idempotencyKey,
+    );
+    const existing = this.returnExistingOrThrow(mapKey, input);
+    if (existing) {
+      return existing;
+    }
+
+    const pending = this.inflight.get(mapKey);
+    if (pending) {
+      await pending;
+      const after = this.returnExistingOrThrow(mapKey, input);
+      if (after) {
+        return after;
+      }
+      throw new AppError(
+        ErrorCodes.INTERNAL_ERROR,
+        'Idempotency conflict could not be resolved',
+        500,
+      );
+    }
+
+    const work = this.createAndStore(mapKey, input);
+    this.inflight.set(mapKey, work);
+    try {
+      return await work;
+    } finally {
+      this.inflight.delete(mapKey);
+    }
+  }
+
+  private returnExistingOrThrow(
+    mapKey: string,
+    input: PersistPreflightInput,
+  ): PreflightResult | null {
+    const existing = this.byKey.get(mapKey);
+    if (!existing) {
+      return null;
+    }
+    if (existing.requestFingerprint !== input.requestFingerprint) {
+      throw new AppError(
+        ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+        'Idempotency key was reused with a different payment request',
+        409,
+      );
+    }
+    return existing.result;
+  }
+
+  private async createAndStore(
+    mapKey: string,
+    input: PersistPreflightInput,
+  ): Promise<PreflightResult> {
+    const requestId = input.paymentRequestId?.trim()
+      ? input.paymentRequestId.trim()
+      : randomUUID();
     const decisionId = randomUUID();
     let approvalId: string | null = null;
 
@@ -76,17 +173,14 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       evaluatedAt: input.evaluatedAt.toISOString(),
       correlationId: input.correlationId,
     };
-    this.byKey.set(
-      key(input.workspaceId, input.agentId, input.idempotencyKey),
-      {
-        requestId,
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        idempotencyKey: input.idempotencyKey,
-        requestFingerprint: input.requestFingerprint,
-        result,
-      },
-    );
+    this.byKey.set(mapKey, {
+      requestId,
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      idempotencyKey: input.idempotencyKey,
+      requestFingerprint: input.requestFingerprint,
+      result,
+    });
     return result;
   }
 }
