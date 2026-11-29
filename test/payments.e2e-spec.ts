@@ -73,7 +73,7 @@ const sampleRules = {
 };
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true })],
+  imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true })],
   controllers: [
     AgentsController,
     PoliciesController,
