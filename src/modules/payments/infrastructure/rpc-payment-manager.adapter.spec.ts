@@ -1,139 +1,162 @@
-import { ConfigService } from '@nestjs/config';
-import { id } from 'ethers';
 import { ErrorCodes } from '../../../app/errors/error-codes';
+import {
+  ChainRevertError,
+  ChainUncertainError,
+} from '../../../infrastructure/blockchain/chain.errors';
+import { DisabledChainAdapter } from '../../../infrastructure/blockchain/disabled-chain.adapter';
+import {
+  FAKE_SETTLEMENT_TARGET,
+  FakeChainAdapter,
+} from '../../../infrastructure/blockchain/fake-chain.adapter';
+import type { PaymentManagerAuthorizeInput } from '../ports/payment-manager.port';
 import { RpcPaymentManagerAdapter } from './rpc-payment-manager.adapter';
 
 describe('RpcPaymentManagerAdapter', () => {
   const payTo = '0x00000000000000000000000000000000000000a1';
-  const asset = '0x00000000000000000000000000000000000000b2';
-  const now = new Date('2026-11-12T03:00:00.000Z');
+  const policyHash = 'ab'.repeat(32);
+  const expiresAt = new Date(Date.now() + 60_000);
 
-  function makeAdapter(overrides: Record<string, string | undefined> = {}) {
-    const config = {
-      get: (key: string) => overrides[key],
-    } as unknown as ConfigService;
-    return new RpcPaymentManagerAdapter(config);
+  const input: PaymentManagerAuthorizeInput = {
+    paymentId: 'prq_1',
+    agentId: 'agt_1',
+    providerId: 'prov_1',
+    network: 'eip155:84532',
+    payTo,
+    assetAddress: FAKE_SETTLEMENT_TARGET.asset,
+    amountBaseUnits: '1000',
+    policyHash,
+    policyVersion: 1,
+    approvalRef: null,
+    expiresAt,
+  };
+
+  async function registeredChain() {
+    const chain = new FakeChainAdapter();
+    await chain.registerAgent('agt_1', 10_000n);
+    await chain.registerProvider('prov_1', payTo);
+    await chain.anchorPolicy('agt_1', policyHash, 1n);
+    return chain;
   }
 
-  it('fails closed when RPC config is missing', async () => {
-    const adapter = makeAdapter({});
-    await expect(
-      adapter.authorize({
-        paymentId: 'nonce-1',
-        agentId: 'agt_1',
-        payTo,
-        assetAddress: asset,
-        amountBaseUnits: '1000',
-        policyHash: 'hash',
-        policyVersion: 1,
-        approvalRef: null,
-        expiresAt: new Date(now.getTime() + 60_000),
-        now,
-      }),
-    ).rejects.toMatchObject({
-      code: ErrorCodes.PAYMENT_MANAGER_DENIED,
-    });
-  });
+  it('authorizes with the provider id and is then ready for settlement', async () => {
+    const chain = await registeredChain();
+    const authorize = jest.spyOn(chain, 'authorizePayment');
+    const adapter = new RpcPaymentManagerAdapter(chain);
 
-  it('authorize → isReady → consume via injected handles', async () => {
-    const adapter = makeAdapter({
-      BLOCKCHAIN_RPC_URL: 'http://127.0.0.1:8545',
-      AEGORA_PAYMENT_MANAGER_ADDRESS: payTo,
-      PAYMENT_AUTHORIZER_PRIVATE_KEY:
-        '0x1111111111111111111111111111111111111111111111111111111111111111',
-    });
+    await adapter.authorize(input);
 
-    const authorize = jest.fn(async () => ({ wait: async () => ({}) }));
-    const consume = jest.fn(async () => ({ wait: async () => ({}) }));
-    const isReadyForSettlement = jest.fn(async () => true);
-
-    adapter.useHandles({
-      reader: { isReadyForSettlement },
-      authorizer: { authorize },
-      settler: { consume },
-    });
-
-    await adapter.authorize({
-      paymentId: 'nonce-1',
+    expect(authorize).toHaveBeenCalledWith({
+      paymentId: 'prq_1',
       agentId: 'agt_1',
+      providerId: 'prov_1',
       payTo,
-      assetAddress: asset,
-      amountBaseUnits: '1000',
-      policyHash: 'hash',
-      policyVersion: 1,
-      approvalRef: null,
-      expiresAt: new Date(now.getTime() + 60_000),
-      now,
+      amountBaseUnits: 1000n,
+      policyHash,
+      policyVersion: 1n,
+      approvalRef: `0x${'0'.repeat(64)}`,
+      expiresAt: BigInt(Math.floor(expiresAt.getTime() / 1000)),
     });
-
-    expect(authorize).toHaveBeenCalledWith(
-      id('nonce-1'),
-      id('agt_1'),
-      payTo,
-      asset,
-      1000n,
-      id('hash'),
-      1n,
-      expect.any(String),
-      expect.any(BigInt),
-    );
-
-    await expect(
-      adapter.isReady(
-        {
-          paymentId: 'nonce-1',
-          agentId: 'agt_1',
-          payTo,
-          assetAddress: asset,
-          amountBaseUnits: '1000',
-        },
-        now,
-      ),
-    ).resolves.toBe(true);
-
-    await adapter.consume(
-      {
-        paymentId: 'nonce-1',
-        agentId: 'agt_1',
-        payTo,
-        assetAddress: asset,
-        amountBaseUnits: '1000',
-      },
-      now,
-    );
-    expect(consume).toHaveBeenCalled();
+    await expect(adapter.isReady(input)).resolves.toBe(true);
   });
 
-  it('maps paymentId used reverts to PAYMENT_MANAGER_REPLAY', async () => {
-    const adapter = makeAdapter({
-      BLOCKCHAIN_RPC_URL: 'http://127.0.0.1:8545',
-      AEGORA_PAYMENT_MANAGER_ADDRESS: payTo,
-      PAYMENT_AUTHORIZER_PRIVATE_KEY:
-        '0x1111111111111111111111111111111111111111111111111111111111111111',
+  it('accepts an identical retry', async () => {
+    const adapter = new RpcPaymentManagerAdapter(await registeredChain());
+
+    await adapter.authorize(input);
+
+    await expect(adapter.authorize(input)).resolves.toBeUndefined();
+  });
+
+  it('leaves consumption to the vault', async () => {
+    const chain = await registeredChain();
+    const execute = jest.spyOn(chain, 'executePayment');
+    const adapter = new RpcPaymentManagerAdapter(chain);
+    await adapter.authorize(input);
+
+    await adapter.consume();
+
+    expect(execute).not.toHaveBeenCalled();
+    await expect(chain.getAuthorization('prq_1')).resolves.toMatchObject({
+      status: 1,
     });
-    adapter.useHandles({
-      reader: { isReadyForSettlement: async () => false },
-      authorizer: {
-        authorize: async () => {
-          throw new Error('PaymentManager: paymentId used');
-        },
-      },
-      settler: { consume: async () => ({ wait: async () => ({}) }) },
+  });
+
+  it('explains how to fix a payment that is not set up on chain', async () => {
+    const adapter = new RpcPaymentManagerAdapter(new FakeChainAdapter());
+
+    await expect(adapter.authorize(input)).rejects.toMatchObject({
+      code: ErrorCodes.PAYMENT_MANAGER_DENIED,
+      message: expect.stringMatching(
+        /agent not active.*npm run chain:setup -- prq_1/,
+      ),
     });
+  });
+
+  it('refuses an asset the vault cannot pay, before writing anything', async () => {
+    const chain = await registeredChain();
+    const authorize = jest.spyOn(chain, 'authorizePayment');
+    const adapter = new RpcPaymentManagerAdapter(chain);
 
     await expect(
       adapter.authorize({
-        paymentId: 'nonce-1',
-        agentId: 'agt_1',
-        payTo,
-        assetAddress: asset,
-        amountBaseUnits: '1000',
-        policyHash: 'hash',
-        policyVersion: 1,
-        approvalRef: null,
-        expiresAt: new Date(now.getTime() + 60_000),
-        now,
+        ...input,
+        assetAddress: '0x00000000000000000000000000000000000000b2',
       }),
-    ).rejects.toMatchObject({ code: ErrorCodes.PAYMENT_MANAGER_REPLAY });
+    ).rejects.toMatchObject({ code: ErrorCodes.PAYMENT_MANAGER_MISMATCH });
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request for another network on a real chain', async () => {
+    const chain = await registeredChain();
+    jest.spyOn(chain, 'getSettlementTarget').mockResolvedValue({
+      chainId: 8453,
+      asset: FAKE_SETTLEMENT_TARGET.asset,
+    });
+    const authorize = jest.spyOn(chain, 'authorizePayment');
+    const adapter = new RpcPaymentManagerAdapter(chain);
+
+    await expect(adapter.authorize(input)).rejects.toMatchObject({
+      code: ErrorCodes.PAYMENT_MANAGER_MISMATCH,
+    });
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with a clear message when the chain is disabled', async () => {
+    const adapter = new RpcPaymentManagerAdapter(new DisabledChainAdapter());
+
+    await expect(adapter.authorize(input)).rejects.toMatchObject({
+      code: ErrorCodes.PAYMENT_MANAGER_DENIED,
+      message: expect.stringContaining('CHAIN_ADAPTER=ethers'),
+    });
+  });
+
+  it.each([
+    ['PaymentManager: paymentId used', ErrorCodes.PAYMENT_MANAGER_REPLAY],
+    ['PaymentManager: already expired', ErrorCodes.PAYMENT_MANAGER_EXPIRED],
+  ])('maps the revert "%s"', async (reason, code) => {
+    const chain = await registeredChain();
+    jest
+      .spyOn(chain, 'authorizePayment')
+      .mockRejectedValue(
+        new ChainRevertError(reason, 'AegoraPaymentManager', 'authorize'),
+      );
+
+    await expect(
+      new RpcPaymentManagerAdapter(chain).authorize(input),
+    ).rejects.toMatchObject({ code });
+  });
+
+  it('says nothing was paid when the authorization outcome is unknown', async () => {
+    const chain = await registeredChain();
+    jest
+      .spyOn(chain, 'authorizePayment')
+      .mockRejectedValue(new ChainUncertainError('Receipt timeout'));
+
+    await expect(
+      new RpcPaymentManagerAdapter(chain).authorize(input),
+    ).rejects.toMatchObject({
+      httpStatus: 502,
+      message: expect.stringContaining('nothing was paid'),
+    });
   });
 });

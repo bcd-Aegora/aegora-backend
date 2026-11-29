@@ -54,8 +54,9 @@ export class StaticAssetAddressResolver implements AssetAddressResolverPort {
     const map = parseAddressMap(
       this.config.get<string>('AEGORA_ASSET_ADDRESS_MAP'),
     );
-    if (map[key]) {
-      return map[key];
+    const exact = Object.entries(map).find(([k]) => k.toLowerCase() === key);
+    if (exact) {
+      return exact[1];
     }
     if (map[asset]) {
       return map[asset];

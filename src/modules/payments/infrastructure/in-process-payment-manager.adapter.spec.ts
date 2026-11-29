@@ -17,6 +17,8 @@ describe('InProcessPaymentManagerAdapter', () => {
   const base = {
     paymentId: 'nonce-1',
     agentId: 'agt_1',
+    providerId: 'prov_1',
+    network: 'eip155:84532',
     payTo,
     assetAddress,
     amountBaseUnits: '1000',

@@ -17,7 +17,8 @@ export type PaymentExecuteInput = {
   now?: Date;
 };
 
-export type PaymentExecuteOutcome = 'SETTLED' | 'FAILED';
+/** `UNKNOWN`: money may have moved; never treat it as a failure. */
+export type PaymentExecuteOutcome = 'SETTLED' | 'FAILED' | 'UNKNOWN';
 
 export type PaymentExecuteResult = {
   outcome: PaymentExecuteOutcome;

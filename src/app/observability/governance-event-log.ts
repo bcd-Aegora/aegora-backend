@@ -3,7 +3,11 @@
  * Never put Authorization headers, private keys, or raw tokens here.
  */
 export type GovernanceEvent = {
-  event: 'preflight.evaluated' | 'payment.settled' | 'payment.failed';
+  event:
+    | 'preflight.evaluated'
+    | 'payment.settled'
+    | 'payment.failed'
+    | 'payment.uncertain';
   workspaceId: string;
   correlationId: string | null;
   decision?: string;

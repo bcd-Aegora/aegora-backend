@@ -8,6 +8,9 @@ export class DisabledChainAdapter implements ChainPort {
     throw new ChainDisabledError();
   }
 
+  getSettlementTarget(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
   registerAgent(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }

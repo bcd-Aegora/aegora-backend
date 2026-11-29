@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { BlockchainModule } from '../../infrastructure/blockchain/blockchain.module';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
@@ -14,6 +15,7 @@ import { PrismaTransactionRepository } from './infrastructure/prisma-transaction
 import { RpcPaymentManagerAdapter } from './infrastructure/rpc-payment-manager.adapter';
 import { StaticAssetAddressResolver } from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
+import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
@@ -29,6 +31,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
 
 @Module({
   imports: [
+    BlockchainModule,
     DatabaseModule,
     WorkspaceAccessModule,
     ApprovalsModule,
@@ -48,6 +51,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     StaticAssetAddressResolver,
     StubPaymentAdapter,
     X402SandboxPaymentAdapter,
+    VaultPaymentAdapter,
     {
       provide: TRANSACTION_REPOSITORY,
       useExisting: PrismaTransactionRepository,
@@ -92,13 +96,27 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
         config: ConfigService,
         stub: StubPaymentAdapter,
         x402: X402SandboxPaymentAdapter,
+        vault: VaultPaymentAdapter,
       ) => {
+        // On chain, the SpendVault transfer is the payment: no other adapter
+        // may pay, or the provider would be paid twice.
+        const managerMode = (
+          config.get<string>('PAYMENT_MANAGER_MODE') ?? 'inprocess'
+        )
+          .trim()
+          .toLowerCase();
+        if (managerMode === 'rpc') return vault;
         const adapter = (config.get<string>('PAYMENT_ADAPTER') ?? 'stub')
           .trim()
           .toLowerCase();
         return adapter === 'x402' ? x402 : stub;
       },
-      inject: [ConfigService, StubPaymentAdapter, X402SandboxPaymentAdapter],
+      inject: [
+        ConfigService,
+        StubPaymentAdapter,
+        X402SandboxPaymentAdapter,
+        VaultPaymentAdapter,
+      ],
     },
   ],
   exports: [PaymentsService],

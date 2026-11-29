@@ -116,6 +116,17 @@ export function validateEnv(config: Record<string, unknown>) {
     }
   }
 
+  const setting = (name: string) =>
+    typeof config[name] === 'string' ? config[name].trim().toLowerCase() : '';
+  if (
+    setting('PAYMENT_MANAGER_MODE') === 'rpc' &&
+    setting('PAYMENT_ADAPTER') === 'x402'
+  ) {
+    throw new Error(
+      'Invalid environment: PAYMENT_MANAGER_MODE=rpc pays through the SpendVault and cannot be combined with PAYMENT_ADAPTER=x402',
+    );
+  }
+
   if (validated.NODE_ENV === 'production') {
     const missing = productionRequired.filter((key) => !validated[key]);
     if (missing.length > 0) {

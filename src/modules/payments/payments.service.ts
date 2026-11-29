@@ -143,7 +143,7 @@ export class PaymentsService {
       context.network,
     );
     const bound = {
-      paymentId: authorization.nonce,
+      paymentId: context.paymentRequestId,
       agentId: context.agentId,
       payTo,
       assetAddress,
@@ -152,10 +152,13 @@ export class PaymentsService {
 
     await this.paymentManager.authorize({
       ...bound,
+      providerId: context.providerId,
+      network: context.network,
       policyHash: context.policyHash,
       policyVersion: context.policyVersion,
       approvalRef: context.approvalId,
-      expiresAt,
+      // The stored expiry keeps a retry identical to the first attempt.
+      expiresAt: authorization.expiresAt,
       now,
     });
 
@@ -221,6 +224,39 @@ export class PaymentsService {
       assetAddress,
       now,
     });
+
+    if (result.outcome === 'UNKNOWN') {
+      // Money may have moved: keep the budget held, issue no receipt, and do
+      // not call it failed. Reconciliation has to read the chain.
+      const uncertain = await this.transactions.complete({
+        id: submitted.id,
+        status: TransactionStatuses.UNCERTAIN,
+        settlementReference: result.settlementReference,
+        failureDetail: result.failureDetail,
+        completedAt: new Date(),
+      });
+      if (!uncertain) {
+        throw new AppError(
+          ErrorCodes.TRANSACTION_NOT_FOUND,
+          'Transaction not found after settlement',
+          404,
+        );
+      }
+      this.logger.warn(
+        formatGovernanceEvent({
+          event: 'payment.uncertain',
+          workspaceId: uncertain.workspaceId,
+          correlationId: uncertain.correlationId,
+          decision: context.decision,
+          reasonCodes: context.reasonCodes,
+          paymentRequestId: uncertain.paymentRequestId,
+          policyVersion: context.policyVersion,
+          transactionId: uncertain.id,
+          transactionStatus: uncertain.status,
+        }),
+      );
+      return this.withDecisionEvidence(uncertain, context);
+    }
 
     await this.paymentManager.consume(bound, now);
     await this.authorizations.consume(authorization.id, now);

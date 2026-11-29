@@ -6,6 +6,7 @@ import type {
   ChainWriteResult,
   ManagedEntityStatus,
   ReceiptView,
+  SettlementTarget,
 } from './chain.port';
 import {
   toAgentBytes32,
@@ -14,6 +15,11 @@ import {
   normalizePolicyHash,
 } from './chain-ids';
 import { ChainRevertError } from './chain.errors';
+
+export const FAKE_SETTLEMENT_TARGET: SettlementTarget = {
+  chainId: 31337,
+  asset: '0x00000000000000000000000000000000000000a5',
+};
 
 @Injectable()
 export class FakeChainAdapter implements ChainPort {
@@ -298,7 +304,7 @@ export class FakeChainAdapter implements ChainPort {
       agentId: toAgentBytes32(input.agentId),
       providerId: toProviderBytes32(input.providerId),
       payTo: input.payTo,
-      asset: '0xasset',
+      asset: FAKE_SETTLEMENT_TARGET.asset,
       amountBaseUnits: input.amountBaseUnits,
       policyHash: normalizePolicyHash(input.policyHash),
       policyVersion: input.policyVersion,
@@ -319,7 +325,11 @@ export class FakeChainAdapter implements ChainPort {
     const auth = this.authorizations.get(id);
     if (!auth || auth.status !== 1) {
       if (auth?.status === 2)
-        return { txHash: null, blockNumber: 0, alreadyDone: true };
+        return {
+          txHash: ethers.id(`fake-payment:${paymentId}`),
+          blockNumber: 0,
+          alreadyDone: true,
+        };
       throw new ChainRevertError(
         'PaymentManager: not authorized',
         'AegoraSpendVault',
@@ -347,7 +357,15 @@ export class FakeChainAdapter implements ChainPort {
     this.vaultBalances.set(auth.agentId, balance - amount);
     this.spentToday.set(auth.agentId, spent + amount);
     auth.status = 2;
-    return this.tx();
+    return { ...this.tx(), txHash: ethers.id(`fake-payment:${paymentId}`) };
+  }
+  /** Test helper: the real vault is funded by a fund manager, not the backend. */
+  fundVault(agentId: string, amount: bigint): void {
+    const id = toAgentBytes32(agentId);
+    this.vaultBalances.set(id, (this.vaultBalances.get(id) ?? 0n) + amount);
+  }
+  async getSettlementTarget(): Promise<SettlementTarget> {
+    return FAKE_SETTLEMENT_TARGET;
   }
   async anchorEvidence(hash: string): Promise<ChainWriteResult> {
     if (!ethers.isHexString(hash, 32)) {
