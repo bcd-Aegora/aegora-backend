@@ -12,6 +12,21 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    services:
+      # Throwaway database for `npm run test:db`.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: aegora
+          POSTGRES_PASSWORD: aegora
+          POSTGRES_DB: aegora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegora -d aegora_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Detect package manifest
@@ -40,5 +55,9 @@ jobs:
         if: steps.pkg.outputs.ready == 'true'
       - run: npm run test:e2e
         if: steps.pkg.outputs.ready == 'true'
+      - run: npm run test:db --if-present
+        if: steps.pkg.outputs.ready == 'true'
+        env:
+          TEST_DATABASE_URL: postgresql://aegora:aegora@localhost:5432/aegora_test
       - run: npm run build
         if: steps.pkg.outputs.ready == 'true'

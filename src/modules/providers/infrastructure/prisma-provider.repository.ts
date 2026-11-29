@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { PaidServiceRecord, ProviderRecord } from '../domain/provider';
 import {
@@ -135,9 +136,7 @@ export class PrismaProviderRepository implements ProviderRepository {
     actorSubject: string,
   ): Promise<PaidServiceRecord | null> {
     const row = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.paidService.findFirst({
-        where: { id: serviceId, workspaceId },
-      });
+      const existing = await lockService(tx, workspaceId, serviceId);
       if (!existing) {
         return null;
       }
@@ -157,6 +156,8 @@ export class PrismaProviderRepository implements ProviderRepository {
               ? ServiceAuditActions.PAUSED
               : ServiceAuditActions.RESUMED,
           actorSubject,
+          // Stamped after the row lock, so history order matches write order.
+          createdAt: new Date(),
         },
       });
       return updated;
@@ -171,9 +172,7 @@ export class PrismaProviderRepository implements ProviderRepository {
     actorSubject: string,
   ): Promise<PaidServiceRecord | null> {
     const row = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.paidService.findFirst({
-        where: { id: serviceId, workspaceId },
-      });
+      const existing = await lockService(tx, workspaceId, serviceId);
       if (!existing) {
         return null;
       }
@@ -195,6 +194,7 @@ export class PrismaProviderRepository implements ProviderRepository {
           action: ServiceAuditActions.UPDATED,
           actorSubject,
           changes,
+          createdAt: new Date(),
         },
       });
       return updated;
@@ -225,6 +225,22 @@ export class PrismaProviderRepository implements ProviderRepository {
       createdAt: row.createdAt,
     }));
   }
+}
+
+/**
+ * Reads a service and holds its row lock until the transaction ends. Concurrent
+ * changes to one service queue here, so each one sees the previous result and
+ * records a correct history event, or none when nothing is left to change.
+ */
+async function lockService(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  serviceId: string,
+) {
+  await tx.$queryRaw`SELECT id FROM paid_services WHERE id = ${serviceId} AND workspace_id = ${workspaceId} FOR UPDATE`;
+  return tx.paidService.findFirst({
+    where: { id: serviceId, workspaceId },
+  });
 }
 
 function toProvider(row: {
