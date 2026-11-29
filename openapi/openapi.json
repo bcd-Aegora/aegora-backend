@@ -31,10 +31,37 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "status": "ok",
+                    "checks": [
+                      {
+                        "name": "postgres",
+                        "kind": "required",
+                        "status": "ok"
+                      },
+                      {
+                        "name": "redis",
+                        "kind": "required",
+                        "status": "ok"
+                      },
+                      {
+                        "name": "blockchain_rpc",
+                        "kind": "info",
+                        "status": "skipped",
+                        "detail": "BLOCKCHAIN_RPC_URL not set"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
           }
         },
-        "summary": "PostgreSQL and Redis are reachable",
+        "summary": "Postgres + Redis required; blockchain_rpc is informational (skipped when unset)",
         "tags": [
           "health"
         ]
@@ -708,6 +735,55 @@
           }
         ],
         "summary": "Resume a paused paid service",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/v1/services/{serviceId}": {
+      "patch": {
+        "operationId": "ProvidersController_updateService",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePaidServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidServiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a service name or category (payTo, network and externalKey cannot change)",
         "tags": [
           "providers"
         ]
@@ -1883,6 +1959,24 @@
           "createdAt",
           "updatedAt"
         ]
+      },
+      "UpdatePaidServiceDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Research feed"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 64,
+            "example": "data",
+            "description": "Send null to clear the category"
+          }
+        }
       },
       "IncidentResponseDto": {
         "type": "object",

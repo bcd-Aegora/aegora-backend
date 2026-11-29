@@ -6,6 +6,7 @@ import type {
   CreatePaidServiceInput,
   CreateProviderInput,
   ProviderRepository,
+  UpdateServiceDetailsInput,
 } from '../ports/provider.repository';
 
 @Injectable()
@@ -116,6 +117,25 @@ export class PrismaProviderRepository implements ProviderRepository {
     const row = await this.prisma.paidService.update({
       where: { id: serviceId },
       data: { status },
+    });
+    return toService(row);
+  }
+
+  async updateServiceDetails(
+    workspaceId: string,
+    serviceId: string,
+    patch: UpdateServiceDetailsInput,
+  ): Promise<PaidServiceRecord | null> {
+    const existing = await this.findServiceById(workspaceId, serviceId);
+    if (!existing) {
+      return null;
+    }
+    const row = await this.prisma.paidService.update({
+      where: { id: serviceId },
+      data: {
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.category !== undefined ? { category: patch.category } : {}),
+      },
     });
     return toService(row);
   }

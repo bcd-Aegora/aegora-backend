@@ -152,6 +152,40 @@ export class ProvidersService {
     return this.setServiceStatus(command, ServiceStatuses.ACTIVE);
   }
 
+  async updateService(command: {
+    workspaceId: string;
+    userSubject: string;
+    serviceId: string;
+    name?: string;
+    category?: string | null;
+  }): Promise<PaidServiceRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PROVIDERS_WRITE,
+    );
+    if (command.name === undefined && command.category === undefined) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Provide a name or a category to update',
+        400,
+      );
+    }
+    const updated = await this.providers.updateServiceDetails(
+      command.workspaceId,
+      command.serviceId,
+      { name: command.name, category: command.category },
+    );
+    if (!updated) {
+      throw new AppError(
+        ErrorCodes.SERVICE_NOT_FOUND,
+        'Service not found',
+        404,
+      );
+    }
+    return updated;
+  }
+
   private async setServiceStatus(
     command: {
       workspaceId: string;
