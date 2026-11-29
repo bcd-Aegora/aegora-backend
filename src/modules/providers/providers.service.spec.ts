@@ -279,4 +279,149 @@ describe('ProvidersService', () => {
       } satisfies Partial<AppError>);
     });
   });
+
+  describe('service audit trail', () => {
+    async function registerService(actor = userSubject) {
+      const provider = await service.createProvider({
+        workspaceId,
+        userSubject: actor,
+        name: 'Acme',
+      });
+      return service.createService({
+        workspaceId,
+        userSubject: actor,
+        providerId: provider.id,
+        externalKey: 'prov_demo',
+        name: 'Feed',
+        payTo: '0x00000000000000000000000000000000000000b2',
+        network: 'eip155:84532',
+        category: 'data',
+      });
+    }
+
+    const history = (serviceId: string) =>
+      service.getServiceHistory({ workspaceId, userSubject, serviceId });
+
+    it('records REGISTERED with the actor and the initial values', async () => {
+      const paid = await registerService();
+      const events = await history(paid.id);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        action: 'REGISTERED',
+        actorSubject: userSubject,
+        serviceId: paid.id,
+        changes: { name: 'Feed', category: 'data' },
+      });
+    });
+
+    it('records UPDATED with only the changed fields', async () => {
+      const paid = await registerService();
+      await service.updateService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+        name: 'Research feed',
+        category: 'data',
+      });
+      const [latest] = await history(paid.id);
+      expect(latest).toMatchObject({
+        action: 'UPDATED',
+        changes: { name: { from: 'Feed', to: 'Research feed' } },
+      });
+      expect(latest.changes).not.toHaveProperty('category');
+    });
+
+    it('writes no event for an edit that changes nothing', async () => {
+      const paid = await registerService();
+      const result = await service.updateService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+        name: 'Feed',
+        category: 'data',
+      });
+      expect(result.name).toBe('Feed');
+      expect(await history(paid.id)).toHaveLength(1);
+    });
+
+    it('records PAUSED then RESUMED and ignores a repeated pause', async () => {
+      const paid = await registerService();
+      await service.pauseService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+      });
+      await service.pauseService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+      });
+      await service.resumeService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+      });
+      await service.resumeService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+      });
+      const events = await history(paid.id);
+      expect(events.map((e) => e.action)).toEqual([
+        'RESUMED',
+        'PAUSED',
+        'REGISTERED',
+      ]);
+      expect(events[0].changes).toBeNull();
+    });
+
+    it('lists the newest event first', async () => {
+      const paid = await registerService();
+      await service.updateService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+        category: 'research',
+      });
+      const events = await history(paid.id);
+      expect(events.map((e) => e.action)).toEqual(['UPDATED', 'REGISTERED']);
+    });
+
+    it('returns SERVICE_NOT_FOUND for a service in another workspace', async () => {
+      const paid = await registerService();
+      workspaceAccess.seed({
+        workspaceId: 'ws_other',
+        userSubject,
+        role: 'OWNER',
+      });
+      await expect(
+        service.getServiceHistory({
+          workspaceId: 'ws_other',
+          userSubject,
+          serviceId: paid.id,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.SERVICE_NOT_FOUND });
+    });
+
+    it('does not touch the stored service on a no-op pause', async () => {
+      const paid = await registerService();
+      const first = await service.pauseService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+      });
+      const before = first.updatedAt.getTime();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await service.pauseService({
+        workspaceId,
+        userSubject,
+        serviceId: paid.id,
+      });
+      expect(second.updatedAt.getTime()).toBe(before);
+      const paused = (await history(paid.id)).filter(
+        (e) => e.action === 'PAUSED',
+      );
+      expect(paused).toHaveLength(1);
+    });
+  });
 });

@@ -51,7 +51,7 @@ describe('Providers API (e2e)', () => {
   let workspaceAccess: InMemoryWorkspaceAccess;
 
   const call = (
-    method: 'post' | 'patch',
+    method: 'get' | 'post' | 'patch',
     path: string,
     workspace = workspaceId,
   ) =>
@@ -180,5 +180,62 @@ describe('Providers API (e2e)', () => {
       .send({ name: 'Nope' })
       .expect(403);
     expect(res.body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
+  });
+
+  describe('service history', () => {
+    it('records register, edit, pause and resume newest first', async () => {
+      const id = await createService();
+      await call('patch', `/v1/services/${id}`)
+        .send({ name: 'Research feed' })
+        .expect(200);
+      await call('post', `/v1/services/${id}/pause`).expect(201);
+      await call('post', `/v1/services/${id}/resume`).expect(201);
+
+      const res = await call('get', `/v1/services/${id}/history`).expect(200);
+      expect(res.body.events.map((e: { action: string }) => e.action)).toEqual([
+        'RESUMED',
+        'PAUSED',
+        'UPDATED',
+        'REGISTERED',
+      ]);
+      const updated = res.body.events[2];
+      expect(updated).toMatchObject({
+        actorSubject: 'user-1',
+        changes: { name: { from: 'Feed', to: 'Research feed' } },
+      });
+      expect(typeof updated.createdAt).toBe('string');
+      expect(res.body.events[0].changes).toBeNull();
+    });
+
+    it('does not record a no-op edit', async () => {
+      const id = await createService();
+      await call('patch', `/v1/services/${id}`)
+        .send({ name: 'Feed' })
+        .expect(200);
+      const res = await call('get', `/v1/services/${id}/history`).expect(200);
+      expect(res.body.events).toHaveLength(1);
+    });
+
+    it('lets a reviewer read the history', async () => {
+      const id = await createService();
+      workspaceAccess.seed({
+        workspaceId,
+        userSubject: 'reviewer-1',
+        role: 'REVIEWER',
+      });
+      authState.subject = 'reviewer-1';
+      const res = await call('get', `/v1/services/${id}/history`).expect(200);
+      expect(res.body.events).toHaveLength(1);
+    });
+
+    it('returns 404 for a service in another workspace', async () => {
+      const id = await createService();
+      const res = await call(
+        'get',
+        `/v1/services/${id}/history`,
+        otherWorkspaceId,
+      ).expect(404);
+      expect(res.body.error.code).toBe(ErrorCodes.SERVICE_NOT_FOUND);
+    });
   });
 });

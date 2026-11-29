@@ -789,6 +789,45 @@
         ]
       }
     },
+    "/v1/services/{serviceId}/history": {
+      "get": {
+        "operationId": "ProvidersController_getServiceHistory",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHistoryResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "History of a service: who registered, edited, paused or resumed it (newest first, max 100)",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/v1/risk/incidents": {
       "get": {
         "operationId": "RiskController_list",
@@ -1977,6 +2016,57 @@
             "description": "Send null to clear the category"
           }
         }
+      },
+      "ServiceHistoryEventDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "REGISTERED",
+              "UPDATED",
+              "PAUSED",
+              "RESUMED"
+            ],
+            "type": "string"
+          },
+          "actorSubject": {
+            "type": "string",
+            "description": "Subject of the user who made the change."
+          },
+          "changes": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "REGISTERED: { name, category }. UPDATED: { name?: {from,to}, category?: {from,to} }. PAUSED and RESUMED: null."
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actorSubject",
+          "changes",
+          "createdAt"
+        ]
+      },
+      "ServiceHistoryResponseDto": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceHistoryEventDto"
+            }
+          }
+        },
+        "required": [
+          "events"
+        ]
       },
       "IncidentResponseDto": {
         "type": "object",

@@ -42,6 +42,7 @@ describe('CatalogTrustAdapter', () => {
       name: 'Feed',
       payTo: '0x00000000000000000000000000000000000000a1',
       network: 'eip155:84532',
+      actorSubject: 'user-1',
     });
 
     await expect(
@@ -67,6 +68,7 @@ describe('CatalogTrustAdapter', () => {
       name: 'Feed',
       payTo: '0x00000000000000000000000000000000000000a2',
       network: 'eip155:84532',
+      actorSubject: 'user-1',
     });
 
     await expect(

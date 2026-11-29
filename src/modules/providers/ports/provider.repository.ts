@@ -1,4 +1,8 @@
 import type { PaidServiceRecord, ProviderRecord } from '../domain/provider';
+import type {
+  ServiceAuditEventRecord,
+  ServiceDetailsPatch,
+} from '../domain/service-audit';
 import type { ProviderStatus, ServiceStatus } from '../domain/provider-status';
 
 export const PROVIDER_REPOSITORY = Symbol('PROVIDER_REPOSITORY');
@@ -17,13 +21,10 @@ export type CreatePaidServiceInput = {
   payTo: string;
   network: string;
   category?: string | null;
+  actorSubject: string;
 };
 
-export type UpdateServiceDetailsInput = {
-  name?: string;
-  /** `null` clears the category; `undefined` leaves it unchanged. */
-  category?: string | null;
-};
+export type UpdateServiceDetailsInput = ServiceDetailsPatch;
 
 export type ProviderRepository = {
   createProvider(input: CreateProviderInput): Promise<ProviderRecord>;
@@ -52,10 +53,17 @@ export type ProviderRepository = {
     workspaceId: string,
     serviceId: string,
     status: ServiceStatus,
+    actorSubject: string,
   ): Promise<PaidServiceRecord | null>;
   updateServiceDetails(
     workspaceId: string,
     serviceId: string,
     patch: UpdateServiceDetailsInput,
+    actorSubject: string,
   ): Promise<PaidServiceRecord | null>;
+  /** Newest first, at most 100. `null` when the service is not in the workspace. */
+  listServiceEvents(
+    workspaceId: string,
+    serviceId: string,
+  ): Promise<ServiceAuditEventRecord[] | null>;
 };
