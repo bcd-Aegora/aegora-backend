@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { ProviderTrustSnapshot } from '../../policies/domain/evaluate-policy';
 import { ProvidersService } from '../../providers/providers.service';
-import type {
-  ProviderTrustLookup,
-  TrustPort,
-} from '../ports/trust.port';
+import type { ProviderTrustLookup, TrustPort } from '../ports/trust.port';
 
 /**
  * Catalog-backed trust: `providers.verified` + ACTIVE status.

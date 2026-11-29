@@ -67,7 +67,9 @@ export class PrismaTransactionRepository implements TransactionRepository {
       });
       return toRecord(row);
     } catch {
-      const existing = await this.findByPaymentRequestId(input.paymentRequestId);
+      const existing = await this.findByPaymentRequestId(
+        input.paymentRequestId,
+      );
       if (existing) {
         return existing;
       }

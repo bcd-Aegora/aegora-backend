@@ -10,10 +10,7 @@ import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
 import { ReasonCodes } from '../policies/domain/reason-codes';
 import { PoliciesService } from '../policies/policies.service';
-import {
-  BUDGET_PORT,
-  type BudgetPort,
-} from '../risk/ports/budget.port';
+import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import { requestFingerprint } from './domain/request-fingerprint';
 import type { PreflightResult } from './domain/preflight-result';
 import {

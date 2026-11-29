@@ -8,7 +8,9 @@ export type PayToResolverPort = {
   resolve(workspaceId: string, providerId: string): Promise<string>;
 };
 
-export const ASSET_ADDRESS_RESOLVER_PORT = Symbol('ASSET_ADDRESS_RESOLVER_PORT');
+export const ASSET_ADDRESS_RESOLVER_PORT = Symbol(
+  'ASSET_ADDRESS_RESOLVER_PORT',
+);
 
 export type AssetAddressResolverPort = {
   resolve(asset: string, network: string): Promise<string>;

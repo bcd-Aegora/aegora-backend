@@ -60,7 +60,8 @@ export class PaidServiceResponseDto {
   status!: ServiceStatus;
 
   @ApiProperty({
-    description: 'Successful settlements recorded for this service externalKey.',
+    description:
+      'Successful settlements recorded for this service externalKey.',
   })
   settledCount!: number;
 

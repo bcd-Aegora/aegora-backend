@@ -36,8 +36,8 @@ class ControllableRisk implements RiskPort {
     spentTodayBaseUnits: '0',
     spentMonthBaseUnits: '0',
     requestsInLastHour: 0,
-  recentFailedSettlements: 0,
-  incidentActive: false,
+    recentFailedSettlements: 0,
+    incidentActive: false,
   };
   delayMs = 0;
   async getRiskSnapshot(_lookup: RiskLookup): Promise<RiskSnapshot> {
@@ -237,8 +237,8 @@ describe('PreflightService', () => {
       spentTodayBaseUnits: '0',
       spentMonthBaseUnits: '0',
       requestsInLastHour: 0,
-    recentFailedSettlements: 0,
-    incidentActive: false,
+      recentFailedSettlements: 0,
+      incidentActive: false,
     };
     const result = await service.run({
       workspaceId,
@@ -262,8 +262,8 @@ describe('PreflightService', () => {
       spentTodayBaseUnits: '0',
       spentMonthBaseUnits: '0',
       requestsInLastHour: 20,
-    recentFailedSettlements: 0,
-    incidentActive: false,
+      recentFailedSettlements: 0,
+      incidentActive: false,
     };
     const result = await service.run({
       workspaceId,

@@ -108,10 +108,7 @@ export class RpcPaymentManagerAdapter implements PaymentManagerPort {
     }
   }
 
-  async consume(
-    fields: PaymentManagerBoundFields,
-    _now: Date,
-  ): Promise<void> {
+  async consume(fields: PaymentManagerBoundFields, _now: Date): Promise<void> {
     const { settler } = await this.getHandles();
     try {
       const tx = await settler.consume(
@@ -139,7 +136,9 @@ export class RpcPaymentManagerAdapter implements PaymentManagerPort {
   }
 }
 
-function createEthersHandles(config: ConfigService): PaymentManagerEthersHandles {
+function createEthersHandles(
+  config: ConfigService,
+): PaymentManagerEthersHandles {
   const rpcUrl = required(config, 'BLOCKCHAIN_RPC_URL');
   const address = required(config, 'AEGORA_PAYMENT_MANAGER_ADDRESS');
   const authorizerKey = required(config, 'PAYMENT_AUTHORIZER_PRIVATE_KEY');
@@ -164,7 +163,8 @@ function createEthersHandles(config: ConfigService): PaymentManagerEthersHandles
 
   return {
     reader: reader as unknown as PaymentManagerEthersHandles['reader'],
-    authorizer: authorizer as unknown as PaymentManagerEthersHandles['authorizer'],
+    authorizer:
+      authorizer as unknown as PaymentManagerEthersHandles['authorizer'],
     settler: settler as unknown as PaymentManagerEthersHandles['settler'],
   };
 }

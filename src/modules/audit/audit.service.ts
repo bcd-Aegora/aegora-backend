@@ -4,7 +4,10 @@ import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
-import { buildAuditTimeline, type AuditTimeline } from './domain/audit-timeline';
+import {
+  buildAuditTimeline,
+  type AuditTimeline,
+} from './domain/audit-timeline';
 import {
   AUDIT_TIMELINE_PORT,
   type AuditTimelinePort,
