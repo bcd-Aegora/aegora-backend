@@ -78,12 +78,12 @@ describe('buildAuditTimeline', () => {
       receipt: null,
     });
 
-    expect(timeline.steps.find((s) => s.id === AuditStepIds.PREFLIGHT)?.state).toBe(
-      AuditStepStates.FAILED,
-    );
-    expect(timeline.steps.find((s) => s.id === AuditStepIds.PAYMENT)?.state).toBe(
-      AuditStepStates.SKIPPED,
-    );
+    expect(
+      timeline.steps.find((s) => s.id === AuditStepIds.PREFLIGHT)?.state,
+    ).toBe(AuditStepStates.FAILED);
+    expect(
+      timeline.steps.find((s) => s.id === AuditStepIds.PAYMENT)?.state,
+    ).toBe(AuditStepStates.SKIPPED);
   });
 
   it('tracks pending REVIEW approval', () => {
@@ -108,7 +108,9 @@ describe('buildAuditTimeline', () => {
       receipt: null,
     });
 
-    expect(timeline.steps.find((s) => s.id === AuditStepIds.APPROVAL)).toMatchObject({
+    expect(
+      timeline.steps.find((s) => s.id === AuditStepIds.APPROVAL),
+    ).toMatchObject({
       state: AuditStepStates.PENDING,
       title: 'Waiting for a reviewer',
     });

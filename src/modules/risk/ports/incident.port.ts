@@ -22,6 +22,9 @@ export type OpenIncidentInput = {
 export type IncidentPort = {
   hasActiveIncident(workspaceId: string, agentId: string): Promise<boolean>;
   open(input: OpenIncidentInput): Promise<RiskIncidentRecord>;
-  clear(incidentId: string, clearedBySubject: string): Promise<RiskIncidentRecord | null>;
+  clear(
+    incidentId: string,
+    clearedBySubject: string,
+  ): Promise<RiskIncidentRecord | null>;
   listActive(workspaceId: string): Promise<RiskIncidentRecord[]>;
 };

@@ -33,7 +33,9 @@ describe('ReadinessService', () => {
         name: 'blockchain_rpc',
         kind: 'info',
         ping: () =>
-          Promise.reject(new ReadinessSkippedError('BLOCKCHAIN_RPC_URL not set')),
+          Promise.reject(
+            new ReadinessSkippedError('BLOCKCHAIN_RPC_URL not set'),
+          ),
       },
     ]);
 

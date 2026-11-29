@@ -15,9 +15,7 @@ import type {
 } from '../ports/payment-authorization.port';
 
 @Injectable()
-export class PrismaPaymentAuthorizationRepository
-  implements PaymentAuthorizationPort
-{
+export class PrismaPaymentAuthorizationRepository implements PaymentAuthorizationPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async authorize(

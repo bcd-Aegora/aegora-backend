@@ -55,7 +55,8 @@ describe('x402-sandbox-settlement', () => {
     const result = await settleBoundPaymentViaFacilitator({
       input,
       payloadFactory: {
-        createPaymentPayload: async () => ({ x402Version: 2 }) as PaymentPayload,
+        createPaymentPayload: async () =>
+          ({ x402Version: 2 }) as PaymentPayload,
       },
       facilitator: {
         verify: async () => ({

@@ -16,10 +16,7 @@ import {
   type ServiceMetricsPort,
 } from '../providers/ports/service-metrics.port';
 import { ReceiptsService } from '../receipts/receipts.service';
-import {
-  BUDGET_PORT,
-  type BudgetPort,
-} from '../risk/ports/budget.port';
+import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import type { TransactionRecord } from './domain/transaction';
 import {
   TransactionStatuses,
@@ -108,9 +105,7 @@ export class PaymentsService {
           404,
         );
       }
-      return context
-        ? this.withDecisionEvidence(existing, context)
-        : existing;
+      return context ? this.withDecisionEvidence(existing, context) : existing;
     }
 
     if (!context || context.workspaceId !== command.workspaceId) {
@@ -258,10 +253,7 @@ export class PaymentsService {
       }
     }
 
-    if (
-      nextStatus === TransactionStatuses.SETTLED &&
-      this.receipts
-    ) {
+    if (nextStatus === TransactionStatuses.SETTLED && this.receipts) {
       await this.receipts.issue({
         workspaceId: context.workspaceId,
         agentId: context.agentId,
@@ -359,7 +351,9 @@ export class PaymentsService {
       ...row,
       decision: row.decision ?? evidence.decision,
       reasonCodes:
-        row.reasonCodes.length > 0 ? row.reasonCodes : [...evidence.reasonCodes],
+        row.reasonCodes.length > 0
+          ? row.reasonCodes
+          : [...evidence.reasonCodes],
       policyVersion: row.policyVersion ?? evidence.policyVersion,
       policyHash: row.policyHash ?? evidence.policyHash,
       approvalId: row.approvalId ?? evidence.approvalId,

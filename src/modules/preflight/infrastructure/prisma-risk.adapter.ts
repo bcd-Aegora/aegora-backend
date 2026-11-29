@@ -94,9 +94,7 @@ export class PrismaRiskAdapter implements RiskPort {
     ]);
 
     const settledTodayBaseUnits = settledRows
-      .filter(
-        (row) => row.completedAt !== null && row.completedAt >= dayStart,
-      )
+      .filter((row) => row.completedAt !== null && row.completedAt >= dayStart)
       .map((row) => row.amountBaseUnits);
     const settledMonthBaseUnits = settledRows.map((row) => row.amountBaseUnits);
 

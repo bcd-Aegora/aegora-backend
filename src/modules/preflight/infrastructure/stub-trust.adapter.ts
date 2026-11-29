@@ -9,7 +9,9 @@ import type { TrustPort } from '../ports/trust.port';
  * report `{ verified: false }` so live preflight can exercise PROVIDER_NOT_VERIFIED.
  * All other ids remain verified.
  */
-export function stubTrustForProviderId(providerId: string): ProviderTrustSnapshot {
+export function stubTrustForProviderId(
+  providerId: string,
+): ProviderTrustSnapshot {
   return {
     verified: !providerId.toLowerCase().includes('unverified'),
   };

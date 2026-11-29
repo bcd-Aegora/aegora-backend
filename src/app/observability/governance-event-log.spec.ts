@@ -45,4 +45,3 @@ describe('formatGovernanceEvent', () => {
     expect(line).not.toMatch(/0x[a-fA-F0-9]{64}/);
   });
 });
-
