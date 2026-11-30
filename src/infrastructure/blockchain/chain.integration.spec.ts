@@ -7,6 +7,8 @@ import {
   EthersChainAdapter,
 } from './ethers-chain.adapter';
 import { ChainRevertError } from './chain.errors';
+import { InMemoryPaymentAuthorizationRepository } from '../../modules/payments/infrastructure/in-memory-payment-authorization.repository';
+import { VaultPaymentAdapter } from '../../modules/payments/infrastructure/vault-payment.adapter';
 
 type LocalManifest = {
   chainId: number;
@@ -184,6 +186,19 @@ describe('ethers chain integration', () => {
       );
       expect(repeatedExecute.alreadyDone).toBe(true);
       expect(repeatedExecute.txHash).toBe(firstExecute.txHash);
+      await expect(
+        new VaultPaymentAdapter(
+          adapter,
+          new InMemoryPaymentAuthorizationRepository(),
+        ).findOutcome({
+          paymentRequestId: paymentId,
+          agentId,
+          amountBaseUnits: amount.toString(),
+        }),
+      ).resolves.toMatchObject({
+        outcome: 'SETTLED',
+        settlementReference: firstExecute.txHash,
+      });
 
       const receiptHash = ethers.id(`receipt-${suffix}`);
       const firstReceipt = await adapter.anchorReceipt(paymentId, receiptHash);
@@ -229,6 +244,58 @@ describe('ethers chain integration', () => {
     await expect(
       new EthersChainAdapter(config).onModuleInit(),
     ).rejects.toThrow();
+  });
+
+  testIf('reconciles an unpaid authorization by block time', async () => {
+    const { config } = integrationInputs();
+    const adapter = new EthersChainAdapter(config);
+    await adapter.onModuleInit();
+    const provider = createChainProvider(
+      process.env.BLOCKCHAIN_RPC_URL ?? 'http://127.0.0.1:8545',
+    );
+    const vault = new VaultPaymentAdapter(
+      adapter,
+      new InMemoryPaymentAuthorizationRepository(),
+    );
+
+    const suffix = `${Date.now()}-${Math.random()}`;
+    const agentId = `integration-expiry-agent-${suffix}`;
+    const providerId = `integration-expiry-provider-${suffix}`;
+    const paymentId = `integration-expiry-payment-${suffix}`;
+    const payTo = '0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc';
+    const policyHash = 'd'.repeat(64);
+    const query = {
+      paymentRequestId: paymentId,
+      agentId,
+      amountBaseUnits: '1',
+    };
+
+    await adapter.registerAgent(agentId, 10_000n, ethers.ZeroHash);
+    await adapter.registerProvider(providerId, payTo, ethers.ZeroHash);
+    await adapter.anchorPolicy(agentId, policyHash, 1n);
+    await adapter.authorizePayment({
+      paymentId,
+      agentId,
+      providerId,
+      payTo,
+      amountBaseUnits: 1n,
+      policyHash,
+      policyVersion: 1n,
+      approvalRef: ethers.ZeroHash,
+      expiresAt: (await adapter.getBlockTimestamp()) + 60n,
+    });
+
+    await expect(vault.findOutcome(query)).resolves.toMatchObject({
+      outcome: 'UNKNOWN',
+    });
+
+    await provider.send('evm_increaseTime', [120]);
+    await provider.send('evm_mine', []);
+
+    await expect(vault.findOutcome(query)).resolves.toMatchObject({
+      outcome: 'FAILED',
+    });
+    provider.destroy();
   });
 
   testIf('authorize after revoked agent returns readable revert', async () => {

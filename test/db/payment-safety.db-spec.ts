@@ -4,6 +4,7 @@ import { PrismaService } from '../../src/infrastructure/database/prisma.service'
 import { PrismaAgentRepository } from '../../src/modules/agents/infrastructure/prisma-agent.repository';
 import { PrismaApprovalRepository } from '../../src/modules/approvals/infrastructure/prisma-approval.repository';
 import { PrismaSettlementContextAdapter } from '../../src/modules/payments/infrastructure/prisma-settlement-context.adapter';
+import { PrismaTransactionRepository } from '../../src/modules/payments/infrastructure/prisma-transaction.repository';
 import {
   Decisions,
   type Decision,
@@ -58,6 +59,7 @@ describe('Payment safety queries (database)', () => {
   });
 
   afterAll(async () => {
+    await prisma.transaction.deleteMany({ where: { workspaceId } });
     await prisma.approvalRequest.deleteMany({ where: { workspaceId } });
     await prisma.paymentRequest.deleteMany({ where: { workspaceId } });
     // Agents and policies are removed by the cascade.
@@ -105,6 +107,42 @@ describe('Payment safety queries (database)', () => {
       payTo,
     });
   }
+
+  it('never overwrites a finished transaction', async () => {
+    const { requestId } = await record(Decisions.ALLOW, '1000', payToA);
+    const transactions = new PrismaTransactionRepository(prisma);
+    const created = await transactions.create({
+      workspaceId,
+      agentId,
+      paymentRequestId: requestId,
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      createdBySubject: 'user-1',
+      correlationId: null,
+    });
+    await transactions.markSubmitted(created.id, new Date());
+    const finish = (status: 'SETTLED' | 'UNCERTAIN') =>
+      transactions.complete({
+        id: created.id,
+        status,
+        settlementReference: null,
+        failureDetail: null,
+        completedAt: new Date(),
+      });
+
+    await expect(finish('UNCERTAIN')).resolves.toMatchObject({
+      status: 'UNCERTAIN',
+    });
+    await expect(finish('SETTLED')).resolves.toMatchObject({
+      status: 'SETTLED',
+    });
+    await expect(finish('UNCERTAIN')).resolves.toBeNull();
+    await expect(transactions.findById(created.id)).resolves.toMatchObject({
+      status: 'SETTLED',
+    });
+  });
 
   it('ignores blocked and unapproved requests as the change baseline', async () => {
     await record(Decisions.ALLOW, '1000', payToA);

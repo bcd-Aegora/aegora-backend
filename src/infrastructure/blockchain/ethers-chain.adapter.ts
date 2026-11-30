@@ -865,6 +865,13 @@ export class EthersChainAdapter implements ChainPort, OnModuleInit {
     );
   }
 
+  async getBlockTimestamp(): Promise<bigint> {
+    const block = await this.provider.getBlock('latest');
+    if (!block) {
+      throw new ChainUncertainError('The node returned no latest block');
+    }
+    return BigInt(block.timestamp);
+  }
   async getVaultBalance(agentId: string): Promise<bigint> {
     return BigInt(await this.vault.balanceOf(toAgentBytes32(agentId)));
   }

@@ -11,6 +11,7 @@ import {
 import type {
   PaymentExecuteInput,
   PaymentExecuteResult,
+  PaymentOutcomeQuery,
   PaymentPort,
 } from '../ports/payment.port';
 import {
@@ -18,8 +19,10 @@ import {
   type PaymentAuthorizationPort,
 } from '../ports/payment-authorization.port';
 
-/** `AegoraPaymentManager.AuthStatus.Consumed`. */
+/** `AegoraPaymentManager.AuthStatus`. */
+const AUTHORIZED = 1;
 const CONSUMED = 2;
+const REVOKED = 3;
 
 /**
  * Pays from the agent's SpendVault balance. The transfer and the consumption of
@@ -81,6 +84,40 @@ export class VaultPaymentAdapter implements PaymentPort {
         return unknown(lookupError);
       }
       return failed(`SpendVault rejected the payment: ${error.reason}`);
+    }
+  }
+
+  async findOutcome(query: PaymentOutcomeQuery): Promise<PaymentExecuteResult> {
+    try {
+      // Read before the authorization: once a block is past the expiry, no
+      // later block can consume it.
+      const chainTime = await this.chain.getBlockTimestamp();
+      const authorization = await this.chain.getAuthorization(
+        query.paymentRequestId,
+      );
+      if (authorization.status === CONSUMED) {
+        // A used authorization makes this a lookup of its payment: nothing is sent.
+        return settled(
+          await this.chain.executePayment(
+            query.paymentRequestId,
+            query.agentId,
+            authorization.payTo,
+            BigInt(query.amountBaseUnits),
+          ),
+        );
+      }
+      if (authorization.status === REVOKED) {
+        return failed('The authorization was revoked on chain before payment');
+      }
+      if (
+        authorization.status === AUTHORIZED &&
+        chainTime > authorization.expiresAt
+      ) {
+        return failed('The authorization expired on chain without payment');
+      }
+      return unknown(null);
+    } catch (error) {
+      return unknown(error);
     }
   }
 }

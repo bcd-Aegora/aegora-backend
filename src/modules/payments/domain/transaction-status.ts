@@ -21,7 +21,8 @@ const allowedTransitions: Record<
   ],
   SETTLED: [],
   FAILED: [],
-  UNCERTAIN: [],
+  // Only reconciliation, once the outcome is established.
+  UNCERTAIN: [TransactionStatuses.SETTLED, TransactionStatuses.FAILED],
 };
 
 export function canTransitionTransactionStatus(
@@ -36,7 +37,6 @@ export function isTerminalTransactionStatus(
 ): boolean {
   return (
     status === TransactionStatuses.SETTLED ||
-    status === TransactionStatuses.FAILED ||
-    status === TransactionStatuses.UNCERTAIN
+    status === TransactionStatuses.FAILED
   );
 }

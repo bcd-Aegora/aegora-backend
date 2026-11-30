@@ -490,4 +490,41 @@ describe('Payments API (e2e)', () => {
         expect(body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
       });
   });
+
+  it('reports that the stub adapter cannot reconcile a stuck payment', async () => {
+    const transactions = app.get(InMemoryTransactionRepository);
+    const stuck = await transactions.create({
+      workspaceId,
+      agentId,
+      paymentRequestId: 'prq_stuck_e2e',
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      createdBySubject: 'user-1',
+      correlationId: null,
+    });
+    await transactions.markSubmitted(stuck.id, new Date());
+    const reconcile = () =>
+      request(app.getHttpServer())
+        .post(`/v1/payments/transactions/${stuck.id}/reconcile`)
+        .set('authorization', 'Bearer test-token')
+        .set('x-workspace-id', workspaceId);
+
+    await reconcile()
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(
+          ErrorCodes.PAYMENT_RECONCILIATION_UNAVAILABLE,
+        );
+      });
+
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'reviewer-1',
+      role: 'REVIEWER',
+    });
+    authState.subject = 'reviewer-1';
+    await reconcile().expect(403);
+  });
 });

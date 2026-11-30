@@ -71,6 +71,8 @@ export type ChainPort = {
   ): Promise<ChainWriteResult>;
   isPolicyActive(agentId: string): Promise<boolean>;
   getSettlementTarget(): Promise<SettlementTarget>;
+  /** Timestamp of the latest block, in seconds: the clock contracts expire by. */
+  getBlockTimestamp(): Promise<bigint>;
   authorizePayment(input: {
     paymentId: string;
     agentId: string;

@@ -1163,6 +1163,45 @@
         ]
       }
     },
+    "/v1/payments/transactions/{id}/reconcile": {
+      "post": {
+        "operationId": "PaymentsController_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Finish a SUBMITTED or UNCERTAIN transaction from the chain record. Never pays. Needs on-chain settlement.",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/payments/transactions": {
       "get": {
         "operationId": "PaymentsController_list",

@@ -25,6 +25,7 @@ import type { TransactionRecord } from './domain/transaction';
 import {
   TransactionStatuses,
   canTransitionTransactionStatus,
+  isTerminalTransactionStatus,
 } from './domain/transaction-status';
 import {
   GOVERNANCE_STATE_PORT,
@@ -62,6 +63,13 @@ export type SettlePaymentCommand = {
   workspaceId: string;
   userSubject: string;
   paymentRequestId: string;
+  now?: Date;
+};
+
+export type ReconcilePaymentCommand = {
+  workspaceId: string;
+  userSubject: string;
+  transactionId: string;
   now?: Date;
 };
 
@@ -281,11 +289,7 @@ export class PaymentsService {
         completedAt: new Date(),
       });
       if (!uncertain) {
-        throw new AppError(
-          ErrorCodes.TRANSACTION_NOT_FOUND,
-          'Transaction not found after settlement',
-          404,
-        );
+        return this.finishedElsewhere(submitted.id, context);
       }
       this.logger.warn(
         formatGovernanceEvent({
@@ -319,13 +323,106 @@ export class PaymentsService {
       completedAt: new Date(),
     });
     if (!completed) {
+      return this.finishedElsewhere(submitted.id, context);
+    }
+
+    await this.recordOutcome(completed, context);
+    return this.withDecisionEvidence(completed, context);
+  }
+
+  /**
+   * Finishes a payment left `SUBMITTED` or `UNCERTAIN`, once the system of
+   * record shows what happened. Nothing is paid here.
+   */
+  async reconcile(
+    command: ReconcilePaymentCommand,
+  ): Promise<TransactionRecord> {
+    await this.workspaceAccess.assertCan(
+      command.userSubject,
+      command.workspaceId,
+      WorkspacePermissions.PAYMENTS_EXECUTE,
+    );
+    const row = await this.transactions.findById(command.transactionId);
+    if (!row || row.workspaceId !== command.workspaceId) {
       throw new AppError(
         ErrorCodes.TRANSACTION_NOT_FOUND,
-        'Transaction not found after settlement',
+        'Transaction not found',
+        404,
+      );
+    }
+    if (isTerminalTransactionStatus(row.status)) {
+      return row;
+    }
+    if (
+      !canTransitionTransactionStatus(row.status, TransactionStatuses.SETTLED)
+    ) {
+      throw new AppError(
+        ErrorCodes.TRANSACTION_INVALID_TRANSITION,
+        `Cannot reconcile a transaction in ${row.status}`,
+        409,
+      );
+    }
+    if (!this.payments.findOutcome) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_RECONCILIATION_UNAVAILABLE,
+        'This payment adapter keeps no record to reconcile against',
+        409,
+      );
+    }
+    const context = await this.settlementContexts.findByPaymentRequestId(
+      row.paymentRequestId,
+    );
+    if (!context) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_REQUEST_NOT_FOUND,
+        'Payment request not found',
         404,
       );
     }
 
+    const result = await this.payments.findOutcome({
+      paymentRequestId: row.paymentRequestId,
+      agentId: row.agentId,
+      amountBaseUnits: row.amountBaseUnits,
+    });
+    if (result.outcome === 'UNKNOWN') {
+      return this.withDecisionEvidence(row, context);
+    }
+
+    const now = command.now ?? new Date();
+    const completed = await this.transactions.complete({
+      id: row.id,
+      status:
+        result.outcome === 'SETTLED'
+          ? TransactionStatuses.SETTLED
+          : TransactionStatuses.FAILED,
+      // Keep the hash of the attempt when the chain adds nothing.
+      settlementReference:
+        result.settlementReference ?? row.settlementReference,
+      failureDetail: result.failureDetail,
+      // Spend counts against the day of the attempt, not of this check.
+      completedAt: row.completedAt ?? now,
+    });
+    if (!completed) {
+      return this.finishedElsewhere(row.id, context);
+    }
+
+    const authorization = await this.authorizations.findByPaymentRequestId(
+      row.paymentRequestId,
+    );
+    if (authorization) {
+      await this.authorizations.consume(authorization.id, now);
+    }
+    await this.recordOutcome(completed, context);
+    return this.withDecisionEvidence(completed, context);
+  }
+
+  /** Budget, receipt, metrics and log for a `SETTLED` or `FAILED` payment. */
+  private async recordOutcome(
+    completed: TransactionRecord,
+    context: SettlementContext,
+  ): Promise<void> {
+    const nextStatus = completed.status;
     if (this.budget) {
       if (nextStatus === TransactionStatuses.SETTLED) {
         await this.budget.commit(context.paymentRequestId);
@@ -381,8 +478,22 @@ export class PaymentsService {
         transactionStatus: completed.status,
       }),
     );
+  }
 
-    return this.withDecisionEvidence(completed, context);
+  /** Another writer recorded the outcome first; report theirs. */
+  private async finishedElsewhere(
+    transactionId: string,
+    context: SettlementContext,
+  ): Promise<TransactionRecord> {
+    const row = await this.transactions.findById(transactionId);
+    if (!row) {
+      throw new AppError(
+        ErrorCodes.TRANSACTION_NOT_FOUND,
+        'Transaction not found after settlement',
+        404,
+      );
+    }
+    return this.withDecisionEvidence(row, context);
   }
 
   async get(

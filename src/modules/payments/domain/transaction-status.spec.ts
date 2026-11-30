@@ -41,11 +41,22 @@ describe('transaction status transitions', () => {
     ).toBe(true);
   });
 
-  it('treats SETTLED FAILED and UNCERTAIN as terminal', () => {
+  it('lets reconciliation finish an UNCERTAIN payment', () => {
+    for (const to of [
+      TransactionStatuses.SETTLED,
+      TransactionStatuses.FAILED,
+    ]) {
+      expect(
+        canTransitionTransactionStatus(TransactionStatuses.UNCERTAIN, to),
+      ).toBe(true);
+    }
+  });
+
+  it('treats only SETTLED and FAILED as terminal', () => {
     expect(isTerminalTransactionStatus(TransactionStatuses.SETTLED)).toBe(true);
     expect(isTerminalTransactionStatus(TransactionStatuses.FAILED)).toBe(true);
     expect(isTerminalTransactionStatus(TransactionStatuses.UNCERTAIN)).toBe(
-      true,
+      false,
     );
     expect(isTerminalTransactionStatus(TransactionStatuses.SUBMITTED)).toBe(
       false,
