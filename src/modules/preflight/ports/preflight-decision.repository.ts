@@ -29,6 +29,7 @@ export type PersistPreflightInput = {
   /** Catalog payTo at decision time; null when unresolved. */
   payToSnapshot: string | null;
   requestFingerprint: string;
+  orderId: string | null;
   createdBySubject: string;
   correlationId: string | null;
   policyId: string;

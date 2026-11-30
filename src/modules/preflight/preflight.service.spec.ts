@@ -451,6 +451,126 @@ describe('PreflightService', () => {
     expect(pending[0]?.id).toBe(first.approvalId);
   });
 
+  describe('repeat purchases', () => {
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    let run: (
+      overrides?: Partial<Parameters<PreflightService['run']>[0]>,
+    ) => ReturnType<PreflightService['run']>;
+    let catalog: { payTo: string };
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now });
+      const store = new InMemoryPreflightDecisionRepository(
+        new InMemoryApprovalRepository(),
+      );
+      const workspaceAccess = new InMemoryWorkspaceAccess();
+      workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+      const agentsService = new AgentsService(agents, workspaceAccess);
+      catalog = { payTo: `0x${'a'.repeat(40)}` };
+      const local = new PreflightService(
+        agentsService,
+        new PoliciesService(policies, agentsService, workspaceAccess),
+        store,
+        trust,
+        new InMemoryRiskAdapter(store),
+        workspaceAccess,
+        undefined,
+        {
+          resolveActivePayTo: () => Promise.resolve(catalog.payTo),
+        } as unknown as ProvidersService,
+      );
+      let sequence = 0;
+      run = (overrides = {}) =>
+        local.run({
+          workspaceId,
+          userSubject,
+          agentId,
+          idempotencyKey: `idem-repeat-${++sequence}`,
+          amountBaseUnits: '50000',
+          asset: 'USDC',
+          network: 'eip155:84532',
+          providerId: 'prov_1',
+          category: 'data',
+          ...overrides,
+        });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('allows the same price for a different order', async () => {
+      await run({ orderId: 'order-1' });
+      const next = await run({ orderId: 'order-2' });
+
+      expect(next.decision).toBe(Decisions.ALLOW);
+    });
+
+    it('blocks the same order even at a different price', async () => {
+      await run({ orderId: 'order-1' });
+      const repeat = await run({
+        orderId: 'order-1',
+        amountBaseUnits: '50001',
+      });
+
+      expect(repeat.reasonCodes).toContain(ReasonCodes.DUPLICATE_REQUEST);
+    });
+
+    it('allows a new preflight once the earlier ALLOW is too old to pay', async () => {
+      await run({ orderId: 'order-1' });
+      jest.advanceTimersByTime(15 * MINUTE);
+      const next = await run({ orderId: 'order-1' });
+
+      expect(next.decision).toBe(Decisions.ALLOW);
+    });
+
+    it('allows the same request without an order ID weeks later', async () => {
+      await run();
+      jest.advanceTimersByTime(28 * 24 * HOUR);
+      const next = await run();
+
+      expect(next.decision).toBe(Decisions.ALLOW);
+    });
+
+    it('allows a new preflight after the policy changes', async () => {
+      await run({ orderId: 'order-1' });
+      const workspaceAccess = new InMemoryWorkspaceAccess();
+      workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+      const agentsService = new AgentsService(agents, workspaceAccess);
+      await new PoliciesService(
+        policies,
+        agentsService,
+        workspaceAccess,
+      ).createVersion({
+        workspaceId,
+        userSubject,
+        agentId,
+        rules: policyRules,
+      });
+      const next = await run({ orderId: 'order-1' });
+
+      expect(next.decision).toBe(Decisions.ALLOW);
+    });
+
+    it('rejects an idempotency key reused for another order', async () => {
+      await run({ idempotencyKey: 'idem-order-key', orderId: 'order-1' });
+
+      await expect(
+        run({ idempotencyKey: 'idem-order-key', orderId: 'order-2' }),
+      ).rejects.toMatchObject({ code: ErrorCodes.IDEMPOTENCY_KEY_REUSE });
+    });
+
+    it('still checks the recipient when an old request is repeated', async () => {
+      await run();
+      jest.advanceTimersByTime(HOUR);
+      catalog.payTo = `0x${'b'.repeat(40)}`;
+      const next = await run();
+
+      expect(next.reasonCodes).toContain(ReasonCodes.MATERIAL_RECIPIENT_CHANGE);
+    });
+  });
+
   describe('material change baseline', () => {
     const payToA = `0x${'a'.repeat(40)}`;
     const payToB = `0x${'b'.repeat(40)}`;

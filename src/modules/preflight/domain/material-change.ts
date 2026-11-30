@@ -4,7 +4,6 @@ export const MATERIAL_AMOUNT_CHANGE_BPS = 2000n;
 export type RelatedPriorRequest = {
   amountBaseUnits: string;
   payToSnapshot: string | null;
-  requestFingerprint: string;
 };
 
 export type MaterialChangeFlags = {
@@ -13,20 +12,16 @@ export type MaterialChangeFlags = {
 };
 
 /**
- * Compare the current intent to a related prior request (different fingerprint).
+ * Compare the current intent to the latest accepted request.
  * Amount uses integer bps: abs(new-prior)*10000/prior >= 2000 → material.
  * Recipient: both payTo snapshots present and differ (case-insensitive) → material.
  */
 export function materialChangeFlags(input: {
   amountBaseUnits: string;
   payTo: string | null;
-  requestFingerprint: string;
   prior: RelatedPriorRequest | null;
 }): MaterialChangeFlags {
-  if (
-    !input.prior ||
-    input.prior.requestFingerprint === input.requestFingerprint
-  ) {
+  if (!input.prior) {
     return { materialAmountChange: false, materialRecipientChange: false };
   }
 

@@ -50,6 +50,17 @@ export class CreatePreflightDto {
   @MaxLength(128)
   providerId!: string;
 
+  @ApiPropertyOptional({
+    example: 'order-1042',
+    description:
+      'Your ID for this purchase. The same provider and order ID cannot be paid twice. Without it, an identical request is treated as a repeat for 24 hours.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  orderId?: string;
+
   @ApiPropertyOptional({ example: 'data', nullable: true })
   @IsOptional()
   @IsString()

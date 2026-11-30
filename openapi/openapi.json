@@ -1816,6 +1816,13 @@
             "maxLength": 128,
             "example": "prov_weather"
           },
+          "orderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "example": "order-1042",
+            "description": "Your ID for this purchase. The same provider and order ID cannot be paid twice. Without it, an identical request is treated as a repeat for 24 hours."
+          },
           "category": {
             "type": "string",
             "nullable": true,

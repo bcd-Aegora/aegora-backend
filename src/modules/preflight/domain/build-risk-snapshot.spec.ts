@@ -8,7 +8,7 @@ import {
 describe('buildRiskSnapshot', () => {
   it('flags duplicates and sums settled spend plus open holds', () => {
     const snapshot = buildRiskSnapshot({
-      fingerprintSeenBefore: true,
+      repeatsLiveRequest: true,
       requestsInLastHour: 3,
       settledTodayBaseUnits: ['100', '250'],
       openHoldBaseUnits: ['50'],
@@ -30,7 +30,7 @@ describe('buildRiskSnapshot', () => {
   it('rejects non-integer money strings', () => {
     expect(() =>
       buildRiskSnapshot({
-        fingerprintSeenBefore: false,
+        repeatsLiveRequest: false,
         requestsInLastHour: 0,
         settledTodayBaseUnits: ['1.5'],
         settledMonthBaseUnits: [],

@@ -6,6 +6,13 @@ describe('InMemoryBudgetAdapter', () => {
   const agentId = 'agt_1';
   const now = new Date('2026-11-12T15:00:00.000Z');
 
+  /** A distinct purchase with no velocity limit. */
+  const purchase = (name: string) => ({
+    repeat: { providerId: 'prov_1', orderId: null, requestFingerprint: name },
+    activePolicyVersion: 1,
+    velocityLimitPerHour: null,
+  });
+
   let budget: InMemoryBudgetAdapter;
 
   beforeEach(() => {
@@ -17,6 +24,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-a',
+      ...purchase('idem-a'),
       amountBaseUnits: '700',
       dailyBudgetBaseUnits: '1000',
       now,
@@ -27,6 +35,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-b',
+      ...purchase('idem-b'),
       amountBaseUnits: '400',
       dailyBudgetBaseUnits: '1000',
       now,
@@ -47,6 +56,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-same',
+      ...purchase('idem-same'),
       amountBaseUnits: '100',
       dailyBudgetBaseUnits: '1000',
       now,
@@ -55,6 +65,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-same',
+      ...purchase('idem-same'),
       amountBaseUnits: '100',
       dailyBudgetBaseUnits: '1000',
       now,
@@ -78,6 +89,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-lifecycle',
+      ...purchase('idem-lifecycle'),
       amountBaseUnits: '500',
       dailyBudgetBaseUnits: '1000',
       now,
@@ -98,6 +110,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-lifecycle-2',
+      ...purchase('idem-lifecycle-2'),
       amountBaseUnits: '500',
       dailyBudgetBaseUnits: '1000',
       now,
@@ -125,6 +138,7 @@ describe('InMemoryBudgetAdapter', () => {
           workspaceId,
           agentId,
           idempotencyKey: `idem-c-${i}`,
+          ...purchase(`idem-c-${i}`),
           amountBaseUnits: '300',
           dailyBudgetBaseUnits: '1000',
           now,
@@ -150,6 +164,7 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-m1',
+      ...purchase('idem-m1'),
       amountBaseUnits: '800',
       dailyBudgetBaseUnits: '5000',
       monthlyBudgetBaseUnits: '1000',
@@ -161,11 +176,59 @@ describe('InMemoryBudgetAdapter', () => {
       workspaceId,
       agentId,
       idempotencyKey: 'idem-m2',
+      ...purchase('idem-m2'),
       amountBaseUnits: '300',
       dailyBudgetBaseUnits: '5000',
       monthlyBudgetBaseUnits: '1000',
       now,
     });
     expect(second).toEqual({ ok: false, reason: 'MONTHLY_BUDGET_EXCEEDED' });
+  });
+
+  it('refuses a second reservation for the same order', async () => {
+    const reserve = (idempotencyKey: string) =>
+      budget.tryReserve({
+        workspaceId,
+        agentId,
+        idempotencyKey,
+        amountBaseUnits: '100',
+        dailyBudgetBaseUnits: '1000',
+        activePolicyVersion: 1,
+        velocityLimitPerHour: null,
+        repeat: {
+          providerId: 'prov_1',
+          orderId: 'order-1',
+          requestFingerprint: idempotencyKey,
+        },
+        now,
+      });
+
+    await reserve('idem-order-a');
+
+    await expect(reserve('idem-order-b')).resolves.toEqual({
+      ok: false,
+      reason: 'DUPLICATE_REQUEST',
+    });
+  });
+
+  it('counts reservations against the velocity limit', async () => {
+    const reserve = (name: string) =>
+      budget.tryReserve({
+        workspaceId,
+        agentId,
+        idempotencyKey: name,
+        ...purchase(name),
+        velocityLimitPerHour: 1,
+        amountBaseUnits: '100',
+        dailyBudgetBaseUnits: '1000',
+        now,
+      });
+
+    await reserve('idem-v-a');
+
+    await expect(reserve('idem-v-b')).resolves.toEqual({
+      ok: false,
+      reason: 'VELOCITY_LIMIT_EXCEEDED',
+    });
   });
 });

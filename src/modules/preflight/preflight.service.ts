@@ -34,6 +34,7 @@ export type RunPreflightCommand = {
   network: string;
   providerId: string;
   category?: string | null;
+  orderId?: string | null;
   correlationId?: string | null;
   now?: Date;
 };
@@ -68,6 +69,7 @@ export class PreflightService {
     });
 
     const category = command.category?.trim() ? command.category.trim() : null;
+    const orderId = command.orderId?.trim() || null;
     const fingerprint = requestFingerprint({
       agentId: agent.id,
       amountBaseUnits: command.amountBaseUnits,
@@ -75,6 +77,7 @@ export class PreflightService {
       network: command.network,
       providerId: command.providerId,
       category,
+      orderId,
     });
 
     const existing = await this.decisions.findByIdempotencyKey(
@@ -115,6 +118,8 @@ export class PreflightService {
         agentId: agent.id,
         requestFingerprint: fingerprint,
         providerId: command.providerId.trim(),
+        orderId,
+        activePolicyVersion: policy.version,
         amountBaseUnits: command.amountBaseUnits,
         payTo: payToSnapshot,
       }),
@@ -151,17 +156,20 @@ export class PreflightService {
         amountBaseUnits: command.amountBaseUnits,
         dailyBudgetBaseUnits: policy.rules.dailyBudgetBaseUnits,
         monthlyBudgetBaseUnits: policy.rules.monthlyBudgetBaseUnits,
+        repeat: {
+          providerId: command.providerId.trim(),
+          orderId,
+          requestFingerprint: fingerprint,
+        },
+        activePolicyVersion: policy.version,
+        velocityLimitPerHour: policy.rules.velocityLimitPerHour,
         now,
       });
       if (!reserved.ok) {
         evaluation = {
           ...evaluation,
           decision: Decisions.BLOCK,
-          reasonCodes: [
-            reserved.reason === 'MONTHLY_BUDGET_EXCEEDED'
-              ? ReasonCodes.MONTHLY_BUDGET_EXCEEDED
-              : ReasonCodes.DAILY_BUDGET_EXCEEDED,
-          ],
+          reasonCodes: [ReasonCodes[reserved.reason]],
         };
       } else {
         paymentRequestId = reserved.paymentRequestId;
@@ -186,6 +194,7 @@ export class PreflightService {
       category,
       payToSnapshot,
       requestFingerprint: fingerprint,
+      orderId,
       createdBySubject: command.userSubject,
       correlationId: command.correlationId ?? null,
       policyId: policy.id,

@@ -77,6 +77,7 @@ describe('Payment safety queries (database)', () => {
       category: null,
       payToSnapshot: payTo,
       requestFingerprint: randomUUID(),
+      orderId: null,
       createdBySubject: 'user-1',
       correlationId: null,
       policyId,
@@ -98,6 +99,8 @@ describe('Payment safety queries (database)', () => {
       agentId,
       requestFingerprint: randomUUID(),
       providerId: 'prov_1',
+      orderId: null,
+      activePolicyVersion: 1,
       amountBaseUnits,
       payTo,
     });

@@ -19,6 +19,22 @@ test('buildPreflightRequest accepts a valid body', () => {
   }
 });
 
+test('buildPreflightRequest sends a trimmed order ID', () => {
+  const result = buildPreflightRequest({
+    agentId: 'agt_1',
+    providerId: 'prov_demo',
+    amountBaseUnits: '50000',
+    asset: 'USDC',
+    network: 'eip155:84532',
+    idempotencyKey: 'pf_1',
+    orderId: ' order-1 ',
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.body.orderId, 'order-1');
+  }
+});
+
 test('buildPreflightRequest rejects leading-zero amounts', () => {
   const result = buildPreflightRequest({
     agentId: 'agt_1',

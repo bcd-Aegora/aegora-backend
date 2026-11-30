@@ -9,7 +9,6 @@ describe('materialChangeFlags', () => {
       materialChangeFlags({
         amountBaseUnits: '1000',
         payTo: '0xabc',
-        requestFingerprint: 'fp_1',
         prior: null,
       }),
     ).toEqual({ materialAmountChange: false, materialRecipientChange: false });
@@ -21,11 +20,9 @@ describe('materialChangeFlags', () => {
       materialChangeFlags({
         amountBaseUnits: '1200',
         payTo: '0xabc',
-        requestFingerprint: 'fp_2',
         prior: {
           amountBaseUnits: '1000',
           payToSnapshot: '0xabc',
-          requestFingerprint: 'fp_1',
         },
       }).materialAmountChange,
     ).toBe(true);
@@ -36,11 +33,9 @@ describe('materialChangeFlags', () => {
       materialChangeFlags({
         amountBaseUnits: '1199',
         payTo: '0xabc',
-        requestFingerprint: 'fp_2',
         prior: {
           amountBaseUnits: '1000',
           payToSnapshot: '0xabc',
-          requestFingerprint: 'fp_1',
         },
       }).materialAmountChange,
     ).toBe(false);
@@ -51,11 +46,9 @@ describe('materialChangeFlags', () => {
       materialChangeFlags({
         amountBaseUnits: '1000',
         payTo: '0xBBB',
-        requestFingerprint: 'fp_2',
         prior: {
           amountBaseUnits: '1000',
           payToSnapshot: '0xaaa',
-          requestFingerprint: 'fp_1',
         },
       }),
     ).toEqual({ materialAmountChange: false, materialRecipientChange: true });

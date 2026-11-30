@@ -9,6 +9,11 @@ import {
 import { ApprovalStatuses } from '../../approvals/domain/approval-status';
 import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { PreflightResult } from '../domain/preflight-result';
+import {
+  repeatMatch,
+  type PriorAttempt,
+  type RepeatIdentity,
+} from '../domain/repeat-request';
 import type {
   PersistPreflightInput,
   PreflightDecisionRepository,
@@ -25,6 +30,8 @@ type RiskRow = {
   createdAt: Date;
   decision: Decision;
   approvalId: string | null;
+  orderId: string | null;
+  policyVersion: number;
 };
 
 @Injectable()
@@ -54,23 +61,32 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
     return this.byKey.get(key(workspaceId, agentId, idempotencyKey)) ?? null;
   }
 
-  /** Used by {@link InMemoryRiskAdapter} — same semantics as Prisma fingerprint count. */
-  countByFingerprint(
-    workspaceId: string,
-    agentId: string,
-    requestFingerprint: string,
-  ): number {
-    let count = 0;
-    for (const row of this.byKey.values()) {
-      if (
-        row.workspaceId === workspaceId &&
-        row.agentId === agentId &&
-        row.requestFingerprint === requestFingerprint
-      ) {
-        count += 1;
-      }
-    }
-    return count;
+  /** Earlier requests for the same purchase. No transaction ledger here. */
+  async findPriorAttempts(
+    lookup: RepeatIdentity & { workspaceId: string; agentId: string },
+  ): Promise<PriorAttempt[]> {
+    const match = Object.entries(repeatMatch(lookup)) as [
+      keyof RiskRow,
+      string | null,
+    ][];
+    const rows = this.riskRows.filter(
+      (row) =>
+        row.workspaceId === lookup.workspaceId &&
+        row.agentId === lookup.agentId &&
+        match.every(([field, value]) => row[field] === value),
+    );
+    return Promise.all(
+      rows.map(async (row) => ({
+        decision: row.decision,
+        policyVersion: row.policyVersion,
+        evaluatedAt: row.createdAt,
+        approval:
+          row.approvalId && this.approvals
+            ? await this.approvals.findById(row.approvalId)
+            : null,
+        transactionStatus: null,
+      })),
+    );
   }
 
   /** Used by {@link InMemoryRiskAdapter} for velocity windows. */
@@ -94,7 +110,6 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
     workspaceId: string;
     agentId: string;
     providerId: string;
-    requestFingerprint: string;
     since: Date;
   }): Promise<RiskRow | null> {
     const sinceMs = input.since.getTime();
@@ -104,7 +119,6 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
         row.workspaceId !== input.workspaceId ||
         row.agentId !== input.agentId ||
         row.providerId !== input.providerId ||
-        row.requestFingerprint === input.requestFingerprint ||
         row.createdAt.getTime() < sinceMs
       ) {
         continue;
@@ -244,6 +258,8 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       createdAt: input.evaluatedAt,
       decision: input.decision,
       approvalId,
+      orderId: input.orderId,
+      policyVersion: input.policyVersion,
     });
     return result;
   }

@@ -72,4 +72,50 @@ describe('x402-sandbox-settlement', () => {
     expect(result.outcome).toBe('FAILED');
     expect(result.failureDetail).toMatch(/insufficient_funds/);
   });
+
+  describe('once settlement has been requested', () => {
+    const settleWith = (settle: () => Promise<SettleResponse>) =>
+      settleBoundPaymentViaFacilitator({
+        input,
+        payloadFactory: {
+          createPaymentPayload: async () =>
+            ({ x402Version: 2 }) as PaymentPayload,
+        },
+        facilitator: { verify: async () => ({ isValid: true }), settle },
+      });
+
+    it('reports an unknown outcome when the call fails', async () => {
+      const result = await settleWith(async () => {
+        throw new Error('socket hang up');
+      });
+
+      expect(result.outcome).toBe('UNKNOWN');
+      expect(result.failureDetail).toMatch(/socket hang up/);
+    });
+
+    it('reports an unknown outcome when a transaction was sent', async () => {
+      const result = await settleWith(async () => ({
+        success: false,
+        errorReason: 'confirmation_timeout',
+        transaction: '0xabc',
+        network: 'eip155:84532',
+      }));
+
+      expect(result).toMatchObject({
+        outcome: 'UNKNOWN',
+        settlementReference: '0xabc',
+      });
+    });
+
+    it('fails when the facilitator refuses without sending anything', async () => {
+      const result = await settleWith(async () => ({
+        success: false,
+        errorReason: 'insufficient_funds',
+        transaction: '',
+        network: 'eip155:84532',
+      }));
+
+      expect(result.outcome).toBe('FAILED');
+    });
+  });
 });

@@ -1,11 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AppError } from '../../../app/errors/app-error';
+import { ErrorCodes } from '../../../app/errors/error-codes';
+import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import { ALLOW_SETTLEMENT_TTL_MS } from '../../payments/domain/settlement-guard';
 import { TransactionStatuses } from '../../payments/domain/transaction-status';
 import {
+  hourAgo,
   utcDayStart,
   utcMonthStart,
 } from '../../preflight/domain/build-risk-snapshot';
+import {
+  blocksRepeat,
+  repeatMatch,
+} from '../../preflight/domain/repeat-request';
+import { findPriorAttempts } from '../../preflight/infrastructure/find-prior-attempts';
 import { sumBaseUnitStrings, wouldExceedBudget } from '../domain/budget-math';
 import type {
   BudgetPort,
@@ -21,7 +31,7 @@ export class PrismaBudgetAdapter implements BudgetPort {
     const now = input.now ?? new Date();
     const dayStart = utcDayStart(now);
     const monthStart = utcMonthStart(now);
-    // One lock per agent so daily + monthly checks cannot race each other.
+    // One lock per agent so repeat, velocity and budget checks cannot race.
     const lockKey = `${input.workspaceId}:${input.agentId}:budget`;
 
     return this.prisma.$transaction(async (tx) => {
@@ -37,10 +47,34 @@ export class PrismaBudgetAdapter implements BudgetPort {
         },
       });
       if (existing) {
+        if (
+          existing.requestFingerprint &&
+          existing.requestFingerprint !== input.repeat.requestFingerprint
+        ) {
+          throw new AppError(
+            ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+            'Idempotency key was reused with a different payment request',
+            409,
+          );
+        }
         return {
           ok: true as const,
           paymentRequestId: existing.paymentRequestId,
           alreadyExisted: true,
+        };
+      }
+
+      if (await repeatsLiveRequest(tx, input, now)) {
+        return { ok: false as const, reason: 'DUPLICATE_REQUEST' as const };
+      }
+      if (
+        input.velocityLimitPerHour !== null &&
+        (await countRequestsSince(tx, input, hourAgo(now))) >=
+          input.velocityLimitPerHour
+      ) {
+        return {
+          ok: false as const,
+          reason: 'VELOCITY_LIMIT_EXCEEDED' as const,
         };
       }
 
@@ -129,6 +163,8 @@ export class PrismaBudgetAdapter implements BudgetPort {
           amountBaseUnits: input.amountBaseUnits.trim(),
           dayUtc: dayStart,
           status: 'OPEN',
+          createdAt: now,
+          ...input.repeat,
         },
       });
 
@@ -170,4 +206,67 @@ export class PrismaBudgetAdapter implements BudgetPort {
     });
     return sumBaseUnitStrings(rows.map((r) => r.amountBaseUnits));
   }
+}
+
+/**
+ * A hold exists from the moment a request is admitted, slightly before the
+ * request itself is stored, so both are checked. Holds are read first.
+ */
+async function repeatsLiveRequest(
+  tx: Prisma.TransactionClient,
+  input: TryReserveBudgetInput,
+  now: Date,
+): Promise<boolean> {
+  const owner = { workspaceId: input.workspaceId, agentId: input.agentId };
+  const recentHolds = await tx.budgetHold.findMany({
+    where: {
+      ...owner,
+      ...repeatMatch(input.repeat),
+      status: 'OPEN',
+      createdAt: { gt: new Date(now.getTime() - ALLOW_SETTLEMENT_TTL_MS) },
+    },
+    select: { paymentRequestId: true },
+  });
+  const priors = await findPriorAttempts(
+    tx,
+    { ...owner, ...input.repeat },
+    now,
+  );
+  const stored = new Set(priors.map((prior) => prior.paymentRequestId));
+
+  return (
+    recentHolds.some((hold) => !stored.has(hold.paymentRequestId)) ||
+    priors.some((prior) =>
+      blocksRepeat(prior, {
+        now,
+        activePolicyVersion: input.activePolicyVersion,
+        hasOrderId: input.repeat.orderId !== null,
+      }),
+    )
+  );
+}
+
+/** Stored requests plus admitted ones not stored yet, each counted once. */
+async function countRequestsSince(
+  tx: Prisma.TransactionClient,
+  input: TryReserveBudgetInput,
+  since: Date,
+): Promise<number> {
+  const where = {
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    createdAt: { gte: since },
+  };
+  const holds = await tx.budgetHold.findMany({
+    where,
+    select: { paymentRequestId: true },
+  });
+  const requests = await tx.paymentRequest.findMany({
+    where,
+    select: { id: true },
+  });
+  return new Set([
+    ...holds.map((hold) => hold.paymentRequestId),
+    ...requests.map((request) => request.id),
+  ]).size;
 }

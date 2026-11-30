@@ -1,9 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AppError } from '../../../app/errors/app-error';
+import { ErrorCodes } from '../../../app/errors/error-codes';
+import { ALLOW_SETTLEMENT_TTL_MS } from '../../payments/domain/settlement-guard';
 import {
+  hourAgo,
   utcDayStart,
   utcMonthStart,
 } from '../../preflight/domain/build-risk-snapshot';
+import {
+  REPEAT_WINDOW_MS,
+  repeatMatch,
+} from '../../preflight/domain/repeat-request';
 import {
   parseBaseUnits,
   sumBaseUnitStrings,
@@ -25,6 +33,8 @@ type Hold = {
   amountBaseUnits: string;
   dayUtc: string; // YYYY-MM-DD
   status: HoldStatus;
+  repeat: TryReserveBudgetInput['repeat'];
+  createdAt: Date;
 };
 
 @Injectable()
@@ -55,6 +65,15 @@ export class InMemoryBudgetAdapter implements BudgetPort {
     const existingId = this.byIdempotency.get(idemKey);
     if (existingId) {
       const existing = this.byPaymentRequestId.get(existingId)!;
+      if (
+        existing.repeat.requestFingerprint !== input.repeat.requestFingerprint
+      ) {
+        throw new AppError(
+          ErrorCodes.IDEMPOTENCY_KEY_REUSE,
+          'Idempotency key was reused with a different payment request',
+          409,
+        );
+      }
       return {
         ok: true,
         paymentRequestId: existing.paymentRequestId,
@@ -66,6 +85,22 @@ export class InMemoryBudgetAdapter implements BudgetPort {
     const dayStart = utcDayStart(now);
     const monthStart = utcMonthStart(now);
     const dayKey = dayStart.toISOString().slice(0, 10);
+
+    const holds = [...this.byPaymentRequestId.values()].filter(
+      (hold) =>
+        hold.workspaceId === input.workspaceId &&
+        hold.agentId === input.agentId,
+    );
+    if (holds.some((hold) => isRepeatOf(hold, input, now))) {
+      return { ok: false, reason: 'DUPLICATE_REQUEST' };
+    }
+    if (
+      input.velocityLimitPerHour !== null &&
+      holds.filter((hold) => hold.createdAt >= hourAgo(now)).length >=
+        input.velocityLimitPerHour
+    ) {
+      return { ok: false, reason: 'VELOCITY_LIMIT_EXCEEDED' };
+    }
 
     const spentDay = sumBaseUnitStrings([
       this.sumHoldsSync(input.workspaceId, input.agentId, dayStart, 'OPEN'),
@@ -119,6 +154,8 @@ export class InMemoryBudgetAdapter implements BudgetPort {
       amountBaseUnits: input.amountBaseUnits.trim(),
       dayUtc: dayKey,
       status: 'OPEN',
+      repeat: input.repeat,
+      createdAt: now,
     };
     this.byPaymentRequestId.set(paymentRequestId, hold);
     this.byIdempotency.set(idemKey, paymentRequestId);
@@ -193,6 +230,29 @@ export class InMemoryBudgetAdapter implements BudgetPort {
     }
     return sumBaseUnitStrings(amounts);
   }
+}
+
+/** Holds stand in for stored requests here: open ones block while payable. */
+function isRepeatOf(
+  hold: Hold,
+  input: TryReserveBudgetInput,
+  now: Date,
+): boolean {
+  const match = Object.entries(repeatMatch(input.repeat)) as [
+    keyof Hold['repeat'],
+    string | null,
+  ][];
+  if (!match.every(([field, value]) => hold.repeat[field] === value)) {
+    return false;
+  }
+  const age = now.getTime() - hold.createdAt.getTime();
+  if (hold.status === 'OPEN') {
+    return age < ALLOW_SETTLEMENT_TTL_MS;
+  }
+  return (
+    hold.status === 'COMMITTED' &&
+    (input.repeat.orderId !== null || age < REPEAT_WINDOW_MS)
+  );
 }
 
 function idemMapKey(

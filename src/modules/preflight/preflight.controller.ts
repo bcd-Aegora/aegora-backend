@@ -45,6 +45,7 @@ export class PreflightController {
       network: body.network,
       providerId: body.providerId,
       category: body.category,
+      orderId: body.orderId,
       correlationId: request.requestId ?? null,
     });
     return toPreflightResponse(result);

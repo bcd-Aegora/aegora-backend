@@ -1,3 +1,5 @@
+import type { RepeatIdentity } from '../../preflight/domain/repeat-request';
+
 export const BUDGET_PORT = Symbol('BUDGET_PORT');
 
 export type TryReserveBudgetInput = {
@@ -8,6 +10,10 @@ export type TryReserveBudgetInput = {
   dailyBudgetBaseUnits: string;
   /** When set, also enforce monthly budget under the same atomic reserve. */
   monthlyBudgetBaseUnits?: string | null;
+  /** Rechecked under the same lock, so simultaneous requests cannot slip by. */
+  repeat: RepeatIdentity;
+  activePolicyVersion: number;
+  velocityLimitPerHour: number | null;
   now?: Date;
 };
 
@@ -20,11 +26,15 @@ export type ReserveBudgetResult =
     }
   | {
       ok: false;
-      reason: 'DAILY_BUDGET_EXCEEDED' | 'MONTHLY_BUDGET_EXCEEDED';
+      reason:
+        | 'DUPLICATE_REQUEST'
+        | 'VELOCITY_LIMIT_EXCEEDED'
+        | 'DAILY_BUDGET_EXCEEDED'
+        | 'MONTHLY_BUDGET_EXCEEDED';
     };
 
 export type BudgetPort = {
-  /** Atomically hold budget for an ALLOW/REVIEW intent. Idempotent on idempotencyKey. */
+  /** Atomically admit an ALLOW/REVIEW intent and hold its budget. Idempotent on idempotencyKey. */
   tryReserve(input: TryReserveBudgetInput): Promise<ReserveBudgetResult>;
   /** Move OPEN hold → COMMITTED after successful settlement. */
   commit(paymentRequestId: string): Promise<void>;
