@@ -12,6 +12,10 @@ export type SettlementContext = {
   network: string;
   providerId: string;
   category: string | null;
+  /** Recipient seen at preflight; null when the catalog had none. */
+  payToSnapshot: string | null;
+  /** When preflight made the decision. */
+  evaluatedAt: Date;
   requestFingerprint: string;
   decision: Decision;
   reasonCodes: readonly string[];

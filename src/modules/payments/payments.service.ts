@@ -17,11 +17,19 @@ import {
 } from '../providers/ports/service-metrics.port';
 import { ReceiptsService } from '../receipts/receipts.service';
 import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
+import {
+  checkSettlementGuard,
+  recipientChanged,
+} from './domain/settlement-guard';
 import type { TransactionRecord } from './domain/transaction';
 import {
   TransactionStatuses,
   canTransitionTransactionStatus,
 } from './domain/transaction-status';
+import {
+  GOVERNANCE_STATE_PORT,
+  type GovernanceStatePort,
+} from './ports/governance-state.port';
 import {
   PAYMENT_AUTHORIZATION_PORT,
   type PaymentAuthorizationPort,
@@ -39,6 +47,7 @@ import {
 } from './ports/payto.resolver.port';
 import {
   SETTLEMENT_CONTEXT_PORT,
+  type SettlementContext,
   type SettlementContextPort,
 } from './ports/settlement-context.port';
 import {
@@ -76,6 +85,8 @@ export class PaymentsService {
     @Inject(PAYMENT_PORT) private readonly payments: PaymentPort,
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(GOVERNANCE_STATE_PORT)
+    private readonly governance: GovernanceStatePort,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
     @Optional() private readonly receipts?: ReceiptsService,
     @Optional()
@@ -117,7 +128,26 @@ export class PaymentsService {
     }
 
     const now = command.now ?? new Date();
-    await this.assertSettlementAllowed(context, now);
+    const approvalDecidedAt = await this.assertSettlementAllowed(context, now);
+    await this.assertStillPermitted(
+      context,
+      command.userSubject,
+      approvalDecidedAt,
+      now,
+    );
+
+    // Compare the recipient before anything is authorized.
+    const payTo = await this.payToResolver.resolve(
+      context.workspaceId,
+      context.providerId,
+    );
+    if (recipientChanged(context.payToSnapshot, payTo)) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Payment recipient changed after preflight: run preflight again',
+        409,
+      );
+    }
 
     const expiresAt = new Date(now.getTime() + AUTHORIZATION_TTL_MS);
     const authorization = await this.authorizations.authorize({
@@ -134,10 +164,6 @@ export class PaymentsService {
       expiresAt,
     });
 
-    const payTo = await this.payToResolver.resolve(
-      context.workspaceId,
-      context.providerId,
-    );
     const assetAddress = await this.assetResolver.resolve(
       context.asset,
       context.network,
@@ -396,6 +422,40 @@ export class PaymentsService {
     };
   }
 
+  /** Rechecks live agent, incident and policy state against the decision. */
+  private async assertStillPermitted(
+    context: SettlementContext,
+    userSubject: string,
+    approvalDecidedAt: Date | null,
+    now: Date,
+  ): Promise<void> {
+    const state = await this.governance.read({
+      workspaceId: context.workspaceId,
+      userSubject,
+      agentId: context.agentId,
+    });
+    const denial = checkSettlementGuard({
+      decision: context.decision,
+      evaluatedAt: context.evaluatedAt,
+      approvalDecidedAt,
+      policyVersion: context.policyVersion,
+      policyHash: context.policyHash,
+      state,
+      now,
+    });
+    if (!denial) {
+      return;
+    }
+    throw new AppError(
+      denial.kind === 'DECISION_STALE' && context.decision === Decisions.REVIEW
+        ? ErrorCodes.APPROVAL_EXPIRED
+        : ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+      denial.message,
+      409,
+    );
+  }
+
+  /** Returns when the approval was given, or null for ALLOW. */
   private async assertSettlementAllowed(
     context: {
       decision: string;
@@ -403,7 +463,7 @@ export class PaymentsService {
       workspaceId: string;
     },
     now: Date,
-  ): Promise<void> {
+  ): Promise<Date | null> {
     if (context.decision === Decisions.BLOCK) {
       throw new AppError(
         ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
@@ -413,7 +473,7 @@ export class PaymentsService {
     }
 
     if (context.decision === Decisions.ALLOW) {
-      return;
+      return null;
     }
 
     if (context.decision === Decisions.REVIEW) {
@@ -449,7 +509,7 @@ export class PaymentsService {
           409,
         );
       }
-      return;
+      return approval.decidedAt;
     }
 
     throw new AppError(

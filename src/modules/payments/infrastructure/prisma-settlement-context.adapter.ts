@@ -30,6 +30,8 @@ export class PrismaSettlementContextAdapter implements SettlementContextPort {
       network: row.network,
       providerId: row.providerId,
       category: row.category,
+      payToSnapshot: row.payToSnapshot,
+      evaluatedAt: row.decision.evaluatedAt,
       requestFingerprint: row.requestFingerprint,
       decision: row.decision.decision as Decision,
       reasonCodes: [...row.decision.reasonCodes],

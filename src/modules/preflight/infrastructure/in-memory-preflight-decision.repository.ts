@@ -6,7 +6,8 @@ import {
   APPROVAL_REPOSITORY,
   type ApprovalRepository,
 } from '../../approvals/ports/approval.repository';
-import { Decisions } from '../../policies/domain/decision';
+import { ApprovalStatuses } from '../../approvals/domain/approval-status';
+import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { PreflightResult } from '../domain/preflight-result';
 import type {
   PersistPreflightInput,
@@ -22,6 +23,8 @@ type RiskRow = {
   payToSnapshot: string | null;
   requestFingerprint: string;
   createdAt: Date;
+  decision: Decision;
+  approvalId: string | null;
 };
 
 @Injectable()
@@ -86,14 +89,14 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
     return count;
   }
 
-  /** Most recent related request for material amount/recipient checks. */
-  findRelatedPrior(input: {
+  /** Most recent accepted request for material amount/recipient checks. */
+  async findRelatedPrior(input: {
     workspaceId: string;
     agentId: string;
     providerId: string;
     requestFingerprint: string;
     since: Date;
-  }): RiskRow | null {
+  }): Promise<RiskRow | null> {
     const sinceMs = input.since.getTime();
     let best: RiskRow | null = null;
     for (const row of this.riskRows) {
@@ -106,11 +109,26 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       ) {
         continue;
       }
-      if (!best || row.createdAt.getTime() > best.createdAt.getTime()) {
+      if (!(await this.wasAccepted(row))) {
+        continue;
+      }
+      // Rows are in insertion order, so on a timestamp tie the later one wins.
+      if (!best || row.createdAt.getTime() >= best.createdAt.getTime()) {
         best = row;
       }
     }
     return best;
+  }
+
+  private async wasAccepted(row: RiskRow): Promise<boolean> {
+    if (row.decision === Decisions.ALLOW) {
+      return true;
+    }
+    if (!row.approvalId || !this.approvals) {
+      return false;
+    }
+    const approval = await this.approvals.findById(row.approvalId);
+    return approval?.status === ApprovalStatuses.APPROVED;
   }
 
   async persist(input: PersistPreflightInput): Promise<PreflightResult> {
@@ -224,6 +242,8 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       payToSnapshot: input.payToSnapshot,
       requestFingerprint: input.requestFingerprint,
       createdAt: input.evaluatedAt,
+      decision: input.decision,
+      approvalId,
     });
     return result;
   }
