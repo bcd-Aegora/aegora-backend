@@ -11,7 +11,9 @@ import {
   utcMonthStart,
 } from '../domain/build-risk-snapshot';
 import { dayAgo, materialChangeFlags } from '../domain/material-change';
+import { blocksRepeat } from '../domain/repeat-request';
 import type { RiskLookup, RiskPort } from '../ports/risk.port';
+import { findPriorAttempts } from './find-prior-attempts';
 
 /**
  * Deterministic risk facts from payment_requests, txs, budget holds, and incidents.
@@ -28,7 +30,7 @@ export class PrismaRiskAdapter implements RiskPort {
     const monthStart = utcMonthStart(now);
 
     const [
-      fingerprintCount,
+      priorAttempts,
       requestsInLastHour,
       settledRows,
       openHoldsToday,
@@ -37,13 +39,7 @@ export class PrismaRiskAdapter implements RiskPort {
       activeIncidents,
       relatedPrior,
     ] = await Promise.all([
-      this.prisma.paymentRequest.count({
-        where: {
-          workspaceId: lookup.workspaceId,
-          agentId: lookup.agentId,
-          requestFingerprint: lookup.requestFingerprint,
-        },
-      }),
+      findPriorAttempts(this.prisma, lookup, now),
       this.prisma.paymentRequest.count({
         where: {
           workspaceId: lookup.workspaceId,
@@ -102,7 +98,6 @@ export class PrismaRiskAdapter implements RiskPort {
           agentId: lookup.agentId,
           providerId: lookup.providerId,
           createdAt: { gte: sinceDay },
-          NOT: { requestFingerprint: lookup.requestFingerprint },
           // Only accepted payments set the baseline, so a blocked or
           // unapproved request cannot make its own change look normal.
           OR: [
@@ -114,7 +109,6 @@ export class PrismaRiskAdapter implements RiskPort {
         select: {
           amountBaseUnits: true,
           payToSnapshot: true,
-          requestFingerprint: true,
         },
       }),
     ]);
@@ -126,12 +120,17 @@ export class PrismaRiskAdapter implements RiskPort {
     const change = materialChangeFlags({
       amountBaseUnits: lookup.amountBaseUnits,
       payTo: lookup.payTo,
-      requestFingerprint: lookup.requestFingerprint,
       prior: relatedPrior,
     });
 
     return buildRiskSnapshot({
-      fingerprintSeenBefore: fingerprintCount > 0,
+      repeatsLiveRequest: priorAttempts.some((prior) =>
+        blocksRepeat(prior, {
+          now,
+          activePolicyVersion: lookup.activePolicyVersion,
+          hasOrderId: lookup.orderId !== null,
+        }),
+      ),
       requestsInLastHour,
       settledTodayBaseUnits,
       openHoldBaseUnits: openHoldsToday.map((h) => h.amountBaseUnits),

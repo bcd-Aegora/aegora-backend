@@ -1,8 +1,8 @@
 import type { RiskSnapshot } from '../../policies/domain/evaluate-policy';
 
 export type RiskFacts = {
-  /** True when another payment request already used this fingerprint for the agent. */
-  fingerprintSeenBefore: boolean;
+  /** True when an earlier request for the same purchase still blocks a repeat. */
+  repeatsLiveRequest: boolean;
   /** Prior payment-request count for the agent inside the velocity window. */
   requestsInLastHour: number;
   /** SETTLED amounts (base units) completed today (UTC). */
@@ -22,7 +22,7 @@ export type RiskFacts = {
 /** Pure risk projection used by adapters — no I/O. */
 export function buildRiskSnapshot(facts: RiskFacts): RiskSnapshot {
   return {
-    isDuplicate: facts.fingerprintSeenBefore,
+    isDuplicate: facts.repeatsLiveRequest,
     spentTodayBaseUnits: sumBaseUnits([
       ...facts.settledTodayBaseUnits,
       ...(facts.openHoldBaseUnits ?? []),

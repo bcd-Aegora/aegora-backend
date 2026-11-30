@@ -7,6 +7,7 @@ export type FingerprintInput = {
   network: string;
   providerId: string;
   category: string | null;
+  orderId: string | null;
 };
 
 export function requestFingerprint(input: FingerprintInput): string {
@@ -17,6 +18,8 @@ export function requestFingerprint(input: FingerprintInput): string {
     category: input.category?.trim() ?? null,
     network: input.network.trim(),
     providerId: input.providerId.trim(),
+    // Left out when absent, so fingerprints already stored stay valid.
+    ...(input.orderId ? { orderId: input.orderId } : {}),
   });
   return createHash('sha256').update(payload).digest('hex');
 }

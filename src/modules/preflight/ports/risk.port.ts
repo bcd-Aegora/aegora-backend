@@ -7,6 +7,8 @@ export type RiskLookup = {
   agentId: string;
   requestFingerprint: string;
   providerId: string;
+  orderId: string | null;
+  activePolicyVersion: number;
   amountBaseUnits: string;
   /** Catalog payTo for this intent when known; null skips recipient comparison. */
   payTo: string | null;

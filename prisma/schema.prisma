@@ -170,6 +170,8 @@ model PaymentRequest {
   /** Catalog payTo snapshotted at preflight for material recipient checks (null if unresolved). */
   payToSnapshot      String?          @map("pay_to_snapshot")
   requestFingerprint String           @map("request_fingerprint")
+  /** Caller's purchase ID; null when not supplied. */
+  orderId            String?          @map("order_id")
   createdBySubject   String           @map("created_by_subject")
   correlationId      String?          @map("correlation_id")
   createdAt          DateTime         @default(now()) @map("created_at")
@@ -184,6 +186,7 @@ model PaymentRequest {
   @@index([workspaceId, agentId, requestFingerprint])
   @@index([workspaceId, agentId, createdAt])
   @@index([workspaceId, agentId, providerId, createdAt])
+  @@index([workspaceId, agentId, providerId, orderId])
   @@map("payment_requests")
 }
 
@@ -402,6 +405,10 @@ model BudgetHold {
   idempotencyKey   String           @map("idempotency_key")
   paymentRequestId String           @unique @map("payment_request_id")
   amountBaseUnits  String           @map("amount_base_units")
+  /** Repeat identity of the reserving request, seen before it is persisted. */
+  requestFingerprint String?        @map("request_fingerprint")
+  providerId       String?          @map("provider_id")
+  orderId          String?          @map("order_id")
   dayUtc           DateTime         @map("day_utc") @db.Date
   status           BudgetHoldStatus @default(OPEN)
   createdAt        DateTime         @default(now()) @map("created_at")
