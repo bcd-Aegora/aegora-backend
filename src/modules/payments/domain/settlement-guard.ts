@@ -24,8 +24,9 @@ export type SettlementDenial = {
 };
 
 /**
- * Preflight is a snapshot. Before money moves, check that the agent, incident
- * and policy state still permit it and that the decision is recent. Pure: no I/O.
+ * Preflight is a snapshot. Before money moves, check that the agent, incident,
+ * provider and policy state still permit it and that the decision is recent.
+ * Pure: no I/O.
  */
 export function checkSettlementGuard(
   input: SettlementGuardInput,
@@ -37,6 +38,11 @@ export function checkSettlementGuard(
   }
   if (state.incidentActive) {
     return changed('An active incident is blocking payments for this agent');
+  }
+
+  // Preflight blocks unverified providers, so this one has changed since.
+  if (!state.providerVerified) {
+    return changed('Provider is no longer verified');
   }
 
   const policy = state.activePolicy;

@@ -399,6 +399,59 @@ describe('Payments API (e2e)', () => {
       });
   });
 
+  it('refuses to pay once the provider is no longer verified', async () => {
+    const preflight = await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({
+        agentId,
+        idempotencyKey: 'e2e-pay-unverified-001',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+      })
+      .expect(201);
+    expect(preflight.body.decision).toBe('ALLOW');
+
+    settlementContexts.seed({
+      paymentRequestId: preflight.body.requestId,
+      workspaceId,
+      agentId,
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: new Date(preflight.body.evaluatedAt),
+      requestFingerprint: 'fp_test',
+      decision: Decisions.ALLOW,
+      reasonCodes: [],
+      policyVersion: preflight.body.policyVersion,
+      policyHash: preflight.body.policyHash,
+      approvalId: null,
+      correlationId: preflight.body.correlationId,
+    });
+
+    const trust = jest
+      .spyOn(app.get(StubTrustAdapter), 'getProviderTrust')
+      .mockResolvedValue({ verified: false });
+
+    await request(app.getHttpServer())
+      .post('/v1/payments/settle')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ paymentRequestId: preflight.body.requestId })
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.PAYMENT_SETTLEMENT_DENIED);
+      });
+    expect(trust).toHaveBeenCalledWith({ workspaceId, providerId: 'prov_1' });
+  });
+
   it('rejects REVIEWER settlement attempts', async () => {
     workspaceAccess.seed({
       workspaceId,

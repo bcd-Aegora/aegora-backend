@@ -63,6 +63,7 @@ describe('PaymentsService', () => {
         expiresAt: null,
       },
       incidentActive: false,
+      providerVerified: true,
     };
     currentPayTo = null;
     transactions = new InMemoryTransactionRepository();
@@ -568,6 +569,26 @@ describe('PaymentsService', () => {
         await transactions.findByPaymentRequestId(paymentRequestId),
       ).toBeNull();
     }
+
+    it('refuses to pay a provider that is no longer verified', async () => {
+      seed();
+      governance.providerVerified = false;
+
+      await expect(
+        service.settle({
+          workspaceId,
+          userSubject,
+          paymentRequestId,
+          now,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        message: expect.stringContaining('no longer verified'),
+      });
+      await expect(
+        transactions.findByPaymentRequestId(paymentRequestId),
+      ).resolves.toBeNull();
+    });
 
     it.each([AgentStatuses.PAUSED, AgentStatuses.REVOKED])(
       'denies when the agent is %s after preflight',
