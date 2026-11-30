@@ -10,6 +10,8 @@ import { AgentsController } from '../src/modules/agents/agents.controller';
 import { AgentsService } from '../src/modules/agents/agents.service';
 import { InMemoryAgentRepository } from '../src/modules/agents/infrastructure/in-memory-agent.repository';
 import { AGENT_REPOSITORY } from '../src/modules/agents/ports/agent.repository';
+import { RecordingChainSyncAdapter } from '../src/modules/chain-sync/infrastructure/recording-chain-sync.adapter';
+import { CHAIN_SYNC_PORT } from '../src/modules/chain-sync/ports/chain-sync.port';
 import { InMemoryWorkspaceAccess } from '../src/modules/identity/in-memory-workspace-access';
 import { OidcAuthGuard } from '../src/modules/identity/oidc-auth.guard';
 import { WORKSPACE_ACCESS } from '../src/modules/identity/ports/workspace-access.port';
@@ -53,9 +55,11 @@ const sampleRules = {
     InMemoryPolicyRepository,
     InMemoryPreflightDecisionRepository,
     InMemoryWorkspaceAccess,
+    RecordingChainSyncAdapter,
     StubTrustAdapter,
     InMemoryRiskAdapter,
     { provide: AGENT_REPOSITORY, useExisting: InMemoryAgentRepository },
+    { provide: CHAIN_SYNC_PORT, useExisting: RecordingChainSyncAdapter },
     { provide: POLICY_REPOSITORY, useExisting: InMemoryPolicyRepository },
     {
       provide: PREFLIGHT_DECISION_REPOSITORY,

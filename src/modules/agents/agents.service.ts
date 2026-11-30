@@ -7,6 +7,10 @@ import {
   WorkspacePermissions,
   type WorkspacePermission,
 } from '../identity/workspace-permissions';
+import {
+  CHAIN_SYNC_PORT,
+  type ChainSyncPort,
+} from '../chain-sync/ports/chain-sync.port';
 import type { AgentRecord, UpdateAgentInput } from './domain/agent';
 import {
   AgentStatuses,
@@ -41,6 +45,7 @@ export class AgentsService {
   constructor(
     @Inject(AGENT_REPOSITORY) private readonly agents: AgentRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(CHAIN_SYNC_PORT) private readonly chainSync: ChainSyncPort,
   ) {}
 
   async create(command: CreateAgentCommand): Promise<AgentRecord> {
@@ -50,7 +55,7 @@ export class AgentsService {
       WorkspacePermissions.AGENTS_WRITE,
     );
 
-    return this.agents.create({
+    const created = await this.agents.create({
       workspaceId: command.workspaceId,
       name: command.name,
       walletLabel: command.walletLabel,
@@ -59,6 +64,14 @@ export class AgentsService {
       walletCustody: command.walletCustody,
       network: command.network,
     });
+
+    // Outbox insert must succeed; BullMQ dispatch failures are swallowed in the
+    // adapter so pause/create still work when Redis is briefly down (ADR-0011).
+    await this.chainSync.enqueueRegisterAgent({
+      workspaceId: created.workspaceId,
+      agentId: created.id,
+    });
+    return created;
   }
 
   async list(workspaceId: string, userSubject: string): Promise<AgentRecord[]> {
@@ -149,6 +162,12 @@ export class AgentsService {
     if (!updated) {
       throw new AppError(ErrorCodes.AGENT_NOT_FOUND, 'Agent not found', 404);
     }
+
+    await this.chainSync.enqueueSetAgentStatus({
+      workspaceId: updated.workspaceId,
+      agentId: updated.id,
+      status: updated.status,
+    });
     return updated;
   }
 

@@ -9,6 +9,8 @@ import { AgentsController } from '../src/modules/agents/agents.controller';
 import { AgentsService } from '../src/modules/agents/agents.service';
 import { InMemoryAgentRepository } from '../src/modules/agents/infrastructure/in-memory-agent.repository';
 import { AGENT_REPOSITORY } from '../src/modules/agents/ports/agent.repository';
+import { RecordingChainSyncAdapter } from '../src/modules/chain-sync/infrastructure/recording-chain-sync.adapter';
+import { CHAIN_SYNC_PORT } from '../src/modules/chain-sync/ports/chain-sync.port';
 import { InMemoryApprovalRepository } from '../src/modules/approvals/infrastructure/in-memory-approval.repository';
 import { APPROVAL_REPOSITORY } from '../src/modules/approvals/ports/approval.repository';
 import { InMemoryWorkspaceAccess } from '../src/modules/identity/in-memory-workspace-access';
@@ -91,6 +93,8 @@ const sampleRules = {
     PreflightService,
     PaymentsService,
     ReceiptsService,
+    RecordingChainSyncAdapter,
+    { provide: CHAIN_SYNC_PORT, useExisting: RecordingChainSyncAdapter },
     InMemoryAgentRepository,
     InMemoryPolicyRepository,
     InMemoryPreflightDecisionRepository,

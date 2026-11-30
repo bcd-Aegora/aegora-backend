@@ -1,5 +1,6 @@
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { RecordingChainSyncAdapter } from '../chain-sync/infrastructure/recording-chain-sync.adapter';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { AgentsService } from './agents.service';
 import { AgentStatuses } from './domain/agent-status';
@@ -12,13 +13,15 @@ describe('AgentsService', () => {
 
   let agents: InMemoryAgentRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
+  let chainSync: RecordingChainSyncAdapter;
   let service: AgentsService;
 
   beforeEach(() => {
     agents = new InMemoryAgentRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
+    chainSync = new RecordingChainSyncAdapter();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    service = new AgentsService(agents, workspaceAccess);
+    service = new AgentsService(agents, workspaceAccess, chainSync);
   });
 
   it('creates and lists agents inside the caller workspace', async () => {
@@ -34,6 +37,9 @@ describe('AgentsService', () => {
     const listed = await service.list(workspaceId, userSubject);
     expect(listed).toHaveLength(1);
     expect(listed[0]?.id).toBe(created.id);
+    expect(chainSync.registerCalls).toEqual([
+      { workspaceId, agentId: created.id },
+    ]);
   });
 
   it('denies cross-workspace access even when the agent id is known', async () => {
@@ -59,12 +65,13 @@ describe('AgentsService', () => {
     } satisfies Partial<AppError>);
   });
 
-  it('pauses and revokes agents through valid transitions only', async () => {
+  it('pauses, resumes and revokes agents through valid transitions only', async () => {
     const created = await service.create({
       workspaceId,
       userSubject,
       name: 'ResearchBot',
     });
+    chainSync.clear();
 
     const paused = await service.pause({
       workspaceId,
@@ -72,6 +79,20 @@ describe('AgentsService', () => {
       agentId: created.id,
     });
     expect(paused.status).toBe(AgentStatuses.PAUSED);
+    expect(chainSync.statusCalls).toEqual([
+      { workspaceId, agentId: created.id, status: 'PAUSED' },
+    ]);
+
+    const resumed = await service.resume({
+      workspaceId,
+      userSubject,
+      agentId: created.id,
+    });
+    expect(resumed.status).toBe(AgentStatuses.ACTIVE);
+    expect(chainSync.statusCalls).toEqual([
+      { workspaceId, agentId: created.id, status: 'PAUSED' },
+      { workspaceId, agentId: created.id, status: 'ACTIVE' },
+    ]);
 
     const revoked = await service.revoke({
       workspaceId,
@@ -79,6 +100,11 @@ describe('AgentsService', () => {
       agentId: created.id,
     });
     expect(revoked.status).toBe(AgentStatuses.REVOKED);
+    expect(chainSync.statusCalls).toEqual([
+      { workspaceId, agentId: created.id, status: 'PAUSED' },
+      { workspaceId, agentId: created.id, status: 'ACTIVE' },
+      { workspaceId, agentId: created.id, status: 'REVOKED' },
+    ]);
 
     await expect(
       service.pause({
