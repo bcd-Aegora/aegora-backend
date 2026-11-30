@@ -8,6 +8,7 @@ import {
 } from '../../approvals/ports/approval.repository';
 import { ApprovalStatuses } from '../../approvals/domain/approval-status';
 import { Decisions, type Decision } from '../../policies/domain/decision';
+import { noDecisions, type DecisionCounts } from '../domain/decision-counts';
 import type { PreflightResult } from '../domain/preflight-result';
 import {
   repeatMatch,
@@ -103,6 +104,24 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       }
     }
     return count;
+  }
+
+  async countByDecision(
+    workspaceId: string,
+    from: Date,
+    to: Date,
+  ): Promise<DecisionCounts> {
+    const counts = noDecisions();
+    for (const row of this.riskRows) {
+      if (
+        row.workspaceId === workspaceId &&
+        row.createdAt >= from &&
+        row.createdAt < to
+      ) {
+        counts[row.decision] += 1;
+      }
+    }
+    return counts;
   }
 
   /** Most recent accepted request for material amount/recipient checks. */

@@ -1,5 +1,6 @@
 import type { Decision } from '../../policies/domain/decision';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
+import type { DecisionCounts } from '../domain/decision-counts';
 import type { PreflightResult } from '../domain/preflight-result';
 
 export const PREFLIGHT_DECISION_REPOSITORY = Symbol(
@@ -49,4 +50,10 @@ export type PreflightDecisionRepository = {
     idempotencyKey: string,
   ): Promise<StoredPreflight | null>;
   persist(input: PersistPreflightInput): Promise<PreflightResult>;
+  /** Decisions evaluated from `from` up to, not including, `to`. */
+  countByDecision(
+    workspaceId: string,
+    from: Date,
+    to: Date,
+  ): Promise<DecisionCounts>;
 };

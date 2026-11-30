@@ -56,6 +56,8 @@ That creates workspace `ws_demo` and memberships:
 
 Protected routes also need `X-Workspace-Id: ws_demo`.
 
+`GET /v1/preflight/decision-counts?day=YYYY-MM-DD` (`payments:read`) returns the Allow, Review and Block counts for one UTC day, including blocked requests that never reach payment. `day` defaults to today.
+
 ```bash
 npm run format:check
 npm run lint
