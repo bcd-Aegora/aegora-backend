@@ -13,14 +13,20 @@ import {
 } from '../../preflight/domain/build-risk-snapshot';
 import {
   blocksRepeat,
+  needsReservation,
   repeatMatch,
 } from '../../preflight/domain/repeat-request';
-import { findPriorAttempts } from '../../preflight/infrastructure/find-prior-attempts';
+import {
+  findAttemptsById,
+  findPriorAttempts,
+} from '../../preflight/infrastructure/find-prior-attempts';
 import { sumBaseUnitStrings, wouldExceedBudget } from '../domain/budget-math';
-import type {
-  BudgetPort,
-  ReserveBudgetResult,
-  TryReserveBudgetInput,
+import {
+  SETTLEMENT_CLAIM_TTL_MS,
+  type BudgetPort,
+  type ReleaseUnspendableInput,
+  type ReserveBudgetResult,
+  type TryReserveBudgetInput,
 } from '../ports/budget.port';
 
 @Injectable()
@@ -174,6 +180,86 @@ export class PrismaBudgetAdapter implements BudgetPort {
         alreadyExisted: false,
       };
     });
+  }
+
+  /**
+   * Both updates here and in claimForSettlement are conditional, so a hold
+   * claimed after it was read is left alone.
+   */
+  async releaseUnspendable(input: ReleaseUnspendableInput): Promise<void> {
+    const { workspaceId, agentId, now } = input;
+    const open = await this.prisma.budgetHold.findMany({
+      where: {
+        workspaceId,
+        agentId,
+        status: 'OPEN',
+        // Older holds no longer count against any budget window.
+        dayUtc: { gte: utcMonthStart(now) },
+      },
+      select: { paymentRequestId: true, createdAt: true },
+    });
+    if (open.length === 0) {
+      return;
+    }
+
+    const attempts = new Map(
+      (
+        await findAttemptsById(
+          this.prisma,
+          open.map((hold) => hold.paymentRequestId),
+        )
+      ).map((attempt) => [attempt.paymentRequestId, attempt]),
+    );
+    const spent: string[] = [];
+    const neverStored: string[] = [];
+    for (const hold of open) {
+      const attempt = attempts.get(hold.paymentRequestId);
+      if (attempt) {
+        if (!needsReservation(attempt, input)) {
+          spent.push(hold.paymentRequestId);
+        }
+      } else if (
+        now.getTime() - hold.createdAt.getTime() >=
+        ALLOW_SETTLEMENT_TTL_MS
+      ) {
+        neverStored.push(hold.paymentRequestId);
+      }
+    }
+
+    if (spent.length > 0) {
+      await this.prisma.budgetHold.updateMany({
+        where: {
+          paymentRequestId: { in: spent },
+          status: 'OPEN',
+          OR: [
+            { settlementClaimedAt: null },
+            {
+              settlementClaimedAt: {
+                lte: new Date(now.getTime() - SETTLEMENT_CLAIM_TTL_MS),
+              },
+            },
+          ],
+        },
+        data: { status: 'RELEASED' },
+      });
+    }
+    // Deleted, not released, so a retry with the same key is admitted afresh.
+    if (neverStored.length > 0) {
+      await this.prisma.budgetHold.deleteMany({
+        where: { paymentRequestId: { in: neverStored }, status: 'OPEN' },
+      });
+    }
+  }
+
+  async claimForSettlement(
+    paymentRequestId: string,
+    now: Date,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.budgetHold.updateMany({
+      where: { paymentRequestId, status: 'OPEN' },
+      data: { settlementClaimedAt: now },
+    });
+    return count === 1;
   }
 
   async commit(paymentRequestId: string): Promise<void> {

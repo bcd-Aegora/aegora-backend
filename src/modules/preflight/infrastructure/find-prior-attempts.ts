@@ -14,16 +14,31 @@ export async function findPriorAttempts(
   lookup: RepeatIdentity & { workspaceId: string; agentId: string },
   now: Date,
 ): Promise<StoredAttempt[]> {
+  return loadAttempts(client, {
+    workspaceId: lookup.workspaceId,
+    agentId: lookup.agentId,
+    ...repeatMatch(lookup),
+    // Without an order ID nothing older than the window can block a repeat.
+    ...(lookup.orderId
+      ? {}
+      : { createdAt: { gte: new Date(now.getTime() - REPEAT_WINDOW_MS) } }),
+  });
+}
+
+/** Persisted requests among the given IDs, with what happened to each. */
+export function findAttemptsById(
+  client: Prisma.TransactionClient,
+  paymentRequestIds: string[],
+): Promise<StoredAttempt[]> {
+  return loadAttempts(client, { id: { in: paymentRequestIds } });
+}
+
+async function loadAttempts(
+  client: Prisma.TransactionClient,
+  where: Prisma.PaymentRequestWhereInput,
+): Promise<StoredAttempt[]> {
   const rows = await client.paymentRequest.findMany({
-    where: {
-      workspaceId: lookup.workspaceId,
-      agentId: lookup.agentId,
-      ...repeatMatch(lookup),
-      // Without an order ID nothing older than the window can block a repeat.
-      ...(lookup.orderId
-        ? {}
-        : { createdAt: { gte: new Date(now.getTime() - REPEAT_WINDOW_MS) } }),
-    },
+    where,
     include: { decision: true, approval: true, transaction: true },
   });
 

@@ -414,6 +414,79 @@ describe('PaymentsService', () => {
     ).toBe(PaymentAuthorizationStatuses.CONSUMED);
   });
 
+  describe('budget reservation', () => {
+    /** A PaymentsService whose budget answers the claim as given. */
+    function serviceWithClaim(claimed: boolean) {
+      const budget = {
+        claimForSettlement: jest.fn().mockResolvedValue(claimed),
+        commit: jest.fn(),
+        release: jest.fn(),
+      };
+      const authorize = jest.spyOn(authorizations, 'authorize');
+      const local = new PaymentsService(
+        transactions,
+        contexts,
+        authorizations,
+        paymentManager,
+        { resolve: () => Promise.resolve(`0x${'a'.repeat(40)}`) },
+        { resolve: () => Promise.resolve(`0x${'b'.repeat(40)}`) },
+        new StubPaymentAdapter(authorizations),
+        approvals,
+        workspaceAccess,
+        { read: () => Promise.resolve(governance) },
+        budget as unknown as BudgetPort,
+      );
+      contexts.seed({
+        paymentRequestId: 'prq_claim',
+        workspaceId,
+        agentId: 'agt_1',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+        payToSnapshot: null,
+        evaluatedAt: now,
+        requestFingerprint: 'fp_claim',
+        decision: Decisions.ALLOW,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash: 'hash',
+        approvalId: null,
+        correlationId: null,
+      });
+      const settle = () =>
+        local.settle({
+          workspaceId,
+          userSubject,
+          paymentRequestId: 'prq_claim',
+          now,
+        });
+      return { budget, authorize, settle };
+    }
+
+    it('claims the reservation before paying', async () => {
+      const { budget, settle } = serviceWithClaim(true);
+
+      await expect(settle()).resolves.toMatchObject({
+        status: TransactionStatuses.SETTLED,
+      });
+      expect(budget.claimForSettlement).toHaveBeenCalledWith('prq_claim', now);
+    });
+
+    it('refuses to pay once the reservation was released', async () => {
+      const { authorize, settle } = serviceWithClaim(false);
+
+      await expect(settle()).rejects.toMatchObject({
+        code: ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+      });
+      expect(authorize).not.toHaveBeenCalled();
+      await expect(
+        transactions.findByPaymentRequestId('prq_claim'),
+      ).resolves.toBeNull();
+    });
+  });
+
   describe('rechecks before paying', () => {
     const MINUTE = 60_000;
     const paymentRequestId = 'prq_recheck';
@@ -586,7 +659,11 @@ describe('PaymentsService', () => {
     const payTo = '0x00000000000000000000000000000000000000a1';
     const policyHash = 'ab'.repeat(32);
     let chain: FakeChainAdapter;
-    let budget: { commit: jest.Mock; release: jest.Mock };
+    let budget: {
+      claimForSettlement: jest.Mock;
+      commit: jest.Mock;
+      release: jest.Mock;
+    };
     let onChain: PaymentsService;
 
     beforeEach(async () => {
@@ -594,7 +671,11 @@ describe('PaymentsService', () => {
       await chain.registerAgent('agt_1', 100_000n);
       await chain.registerProvider('prov_1', payTo);
       await chain.anchorPolicy('agt_1', policyHash, 1n);
-      budget = { commit: jest.fn(), release: jest.fn() };
+      budget = {
+        claimForSettlement: jest.fn().mockResolvedValue(true),
+        commit: jest.fn(),
+        release: jest.fn(),
+      };
       governance.activePolicy!.policyHash = policyHash;
       onChain = new PaymentsService(
         transactions,

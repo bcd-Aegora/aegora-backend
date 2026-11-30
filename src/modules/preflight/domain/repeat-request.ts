@@ -62,6 +62,31 @@ export function blocksRepeat(
     );
   }
 
+  return canStillPay(prior, context);
+}
+
+/** A paid or possibly paid request still counts against the budget. */
+export function needsReservation(
+  prior: PriorAttempt,
+  context: { now: Date; activePolicyVersion: number },
+): boolean {
+  if (prior.transactionStatus) {
+    return prior.transactionStatus !== TransactionStatuses.FAILED;
+  }
+  // The caller may have read the policy just before a newer one was published.
+  return (
+    prior.policyVersion > context.activePolicyVersion ||
+    canStillPay(prior, context)
+  );
+}
+
+/** Whether settlement could still accept a request that has no transaction. */
+function canStillPay(
+  prior: PriorAttempt,
+  context: { now: Date; activePolicyVersion: number },
+): boolean {
+  const now = context.now.getTime();
+
   if (
     prior.decision === Decisions.BLOCK ||
     prior.policyVersion !== context.activePolicyVersion
