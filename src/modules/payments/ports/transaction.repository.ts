@@ -34,5 +34,9 @@ export type TransactionRepository = {
     id: string,
     submittedAt: Date,
   ): Promise<TransactionRecord | null>;
+  /**
+   * Records an outcome. Null when the transaction is missing or already
+   * `SETTLED` or `FAILED`: a finished transaction is never overwritten.
+   */
   complete(input: CompleteTransactionInput): Promise<TransactionRecord | null>;
 };

@@ -27,6 +27,18 @@ export type PaymentExecuteResult = {
   failureDetail: string | null;
 };
 
+export type PaymentOutcomeQuery = {
+  paymentRequestId: string;
+  agentId: string;
+  amountBaseUnits: string;
+};
+
 export type PaymentPort = {
   execute(input: PaymentExecuteInput): Promise<PaymentExecuteResult>;
+  /**
+   * What the system of record shows for an earlier attempt, without paying.
+   * `UNKNOWN` while it can still go either way. Absent when the adapter keeps
+   * no record to ask.
+   */
+  findOutcome?(query: PaymentOutcomeQuery): Promise<PaymentExecuteResult>;
 };

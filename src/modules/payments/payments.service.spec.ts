@@ -683,6 +683,195 @@ describe('PaymentsService', () => {
       const auth = await authorizations.findByPaymentRequestId('prq_chain');
       expect(auth?.status).toBe(PaymentAuthorizationStatuses.AUTHORIZED);
     });
+
+    describe('reconciliation', () => {
+      const txHash = `0x${'c'.repeat(64)}`;
+
+      const reconcile = (transactionId: string) =>
+        onChain.reconcile({ workspaceId, userSubject, transactionId });
+
+      /** Settles while the vault call times out, leaving the outcome unknown. */
+      async function leaveUnknown() {
+        chain.fundVault('agt_1', 80_000n);
+        const execute = jest
+          .spyOn(chain, 'executePayment')
+          .mockRejectedValueOnce(
+            new ChainUncertainError('Receipt timeout', txHash),
+          );
+        const row = await settle();
+        expect(row.status).toBe(TransactionStatuses.UNCERTAIN);
+        execute.mockClear();
+        return { row, execute };
+      }
+
+      /** Moves the chain clock past the authorization's lifetime. */
+      const passExpiry = () =>
+        jest
+          .spyOn(chain, 'getBlockTimestamp')
+          .mockResolvedValue(BigInt(Math.floor(Date.now() / 1000) + 3600));
+
+      async function expectUntouched() {
+        expect(budget.commit).not.toHaveBeenCalled();
+        expect(budget.release).not.toHaveBeenCalled();
+        expect(await receipts.findByPaymentRequestId('prq_chain')).toBeNull();
+      }
+
+      it('records SETTLED once the chain shows the payment', async () => {
+        const { row } = await leaveUnknown();
+        // The payment that timed out reaches the chain after all.
+        await chain.executePayment('prq_chain', 'agt_1', payTo, 50_000n);
+
+        const resolved = await reconcile(row.id);
+
+        expect(resolved.status).toBe(TransactionStatuses.SETTLED);
+        expect(resolved.settlementReference).toMatch(/^0x[a-f0-9]{64}$/);
+        expect(budget.commit).toHaveBeenCalledWith('prq_chain');
+        expect(
+          await receipts.findByPaymentRequestId('prq_chain'),
+        ).not.toBeNull();
+        const auth = await authorizations.findByPaymentRequestId('prq_chain');
+        expect(auth?.status).toBe(PaymentAuthorizationStatuses.CONSUMED);
+        await expect(chain.getVaultBalance('agt_1')).resolves.toBe(30_000n);
+      });
+
+      it('records FAILED once the authorization expired unpaid, without paying', async () => {
+        const { row, execute } = await leaveUnknown();
+        passExpiry();
+
+        const resolved = await reconcile(row.id);
+
+        expect(resolved.status).toBe(TransactionStatuses.FAILED);
+        expect(resolved.failureDetail).toContain('expired');
+        expect(resolved.settlementReference).toBe(txHash);
+        expect(budget.release).toHaveBeenCalledWith('prq_chain');
+        expect(await receipts.findByPaymentRequestId('prq_chain')).toBeNull();
+        expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('records FAILED when the authorization was revoked', async () => {
+        const { row, execute } = await leaveUnknown();
+        const authorization = await chain.getAuthorization('prq_chain');
+        jest
+          .spyOn(chain, 'getAuthorization')
+          .mockResolvedValue({ ...authorization, status: 3 });
+
+        const resolved = await reconcile(row.id);
+
+        expect(resolved.status).toBe(TransactionStatuses.FAILED);
+        expect(resolved.failureDetail).toContain('revoked');
+        expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('leaves the payment unresolved while it can still happen', async () => {
+        const { row, execute } = await leaveUnknown();
+
+        const resolved = await reconcile(row.id);
+
+        expect(resolved.status).toBe(TransactionStatuses.UNCERTAIN);
+        expect(execute).not.toHaveBeenCalled();
+        await expectUntouched();
+      });
+
+      it('leaves the payment unresolved when the chain cannot be read', async () => {
+        const { row } = await leaveUnknown();
+        jest
+          .spyOn(chain, 'getAuthorization')
+          .mockRejectedValue(new Error('rpc down'));
+
+        const resolved = await reconcile(row.id);
+
+        expect(resolved.status).toBe(TransactionStatuses.UNCERTAIN);
+        await expectUntouched();
+      });
+
+      it('resolves a payment left SUBMITTED', async () => {
+        jest.spyOn(chain, 'isReadyForSettlement').mockResolvedValueOnce(false);
+        await expect(settle()).rejects.toMatchObject({
+          code: ErrorCodes.PAYMENT_MANAGER_DENIED,
+        });
+        const stuck = await transactions.findByPaymentRequestId('prq_chain');
+        expect(stuck?.status).toBe(TransactionStatuses.SUBMITTED);
+        passExpiry();
+
+        const resolved = await reconcile(stuck!.id);
+
+        expect(resolved.status).toBe(TransactionStatuses.FAILED);
+        expect(budget.release).toHaveBeenCalledWith('prq_chain');
+      });
+
+      it('refuses a payment that was never submitted', async () => {
+        const created = await transactions.create({
+          workspaceId,
+          agentId: 'agt_1',
+          paymentRequestId: 'prq_chain',
+          amountBaseUnits: '50000',
+          asset: 'USDC',
+          network: 'eip155:84532',
+          providerId: 'prov_1',
+          createdBySubject: userSubject,
+          correlationId: null,
+        });
+
+        await expect(reconcile(created.id)).rejects.toMatchObject({
+          code: ErrorCodes.TRANSACTION_INVALID_TRANSITION,
+        });
+      });
+
+      it('changes nothing for a payment that already finished', async () => {
+        chain.fundVault('agt_1', 80_000n);
+        const row = await settle();
+        budget.commit.mockClear();
+
+        const again = await reconcile(row.id);
+
+        expect(again.status).toBe(TransactionStatuses.SETTLED);
+        expect(budget.commit).not.toHaveBeenCalled();
+      });
+
+      it('keeps the reconciled result when a slow settlement finishes later', async () => {
+        chain.fundVault('agt_1', 80_000n);
+        const pay = chain.executePayment.bind(chain);
+        jest
+          .spyOn(chain, 'executePayment')
+          .mockImplementationOnce(async (...args) => {
+            await pay(...args);
+            const stuck =
+              await transactions.findByPaymentRequestId('prq_chain');
+            await reconcile(stuck!.id);
+            throw new ChainUncertainError('Receipt timeout', txHash);
+          });
+
+        const row = await settle();
+
+        expect(row.status).toBe(TransactionStatuses.SETTLED);
+        expect(budget.commit).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  it('cannot reconcile when the payment adapter keeps no record', async () => {
+    const created = await transactions.create({
+      workspaceId,
+      agentId: 'agt_1',
+      paymentRequestId: 'prq_stuck',
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      createdBySubject: userSubject,
+      correlationId: null,
+    });
+    await transactions.markSubmitted(created.id, now);
+
+    await expect(
+      service.reconcile({
+        workspaceId,
+        userSubject,
+        transactionId: created.id,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.PAYMENT_RECONCILIATION_UNAVAILABLE,
+    });
   });
 
   it('lists workspace transactions newest first', async () => {

@@ -99,21 +99,17 @@ export class PrismaTransactionRepository implements TransactionRepository {
   async complete(
     input: CompleteTransactionInput,
   ): Promise<TransactionRecord | null> {
-    try {
-      const row = await this.prisma.transaction.update({
-        where: { id: input.id },
-        data: {
-          status: input.status,
-          settlementReference: input.settlementReference,
-          failureDetail: input.failureDetail,
-          completedAt: input.completedAt,
-        },
-        include: decisionInclude,
-      });
-      return toRecord(row);
-    } catch {
-      return null;
-    }
+    // Conditional, so two writers cannot both finish the same transaction.
+    const { count } = await this.prisma.transaction.updateMany({
+      where: { id: input.id, status: { notIn: ['SETTLED', 'FAILED'] } },
+      data: {
+        status: input.status,
+        settlementReference: input.settlementReference,
+        failureDetail: input.failureDetail,
+        completedAt: input.completedAt,
+      },
+    });
+    return count === 1 ? this.findById(input.id) : null;
   }
 }
 

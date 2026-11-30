@@ -472,6 +472,9 @@ export class FakeChainAdapter implements ChainPort {
       auth.amountBaseUnits === amount
     );
   }
+  async getBlockTimestamp(): Promise<bigint> {
+    return BigInt(Math.floor(Date.now() / 1000));
+  }
   async getVaultBalance(agentId: string): Promise<bigint> {
     return this.vaultBalances.get(toAgentBytes32(agentId)) ?? 0n;
   }

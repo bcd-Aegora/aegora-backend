@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -39,6 +39,25 @@ export class PaymentsController {
       workspaceId: workspace.workspaceId,
       userSubject: workspace.userSubject,
       paymentRequestId: body.paymentRequestId,
+    });
+    return toTransactionResponse(row);
+  }
+
+  @Post('transactions/:id/reconcile')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Finish a SUBMITTED or UNCERTAIN transaction from the chain record. Never pays. Needs on-chain settlement.',
+  })
+  @ApiOkResponse({ type: TransactionResponseDto })
+  async reconcile(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<TransactionResponseDto> {
+    const row = await this.paymentsService.reconcile({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      transactionId: id,
     });
     return toTransactionResponse(row);
   }

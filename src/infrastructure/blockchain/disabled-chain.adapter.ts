@@ -11,6 +11,9 @@ export class DisabledChainAdapter implements ChainPort {
   getSettlementTarget(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }
+  getBlockTimestamp(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
   registerAgent(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }

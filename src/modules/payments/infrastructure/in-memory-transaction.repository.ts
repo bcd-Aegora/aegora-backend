@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { TransactionRecord } from '../domain/transaction';
-import { TransactionStatuses } from '../domain/transaction-status';
+import {
+  TransactionStatuses,
+  isTerminalTransactionStatus,
+} from '../domain/transaction-status';
 import type {
   CompleteTransactionInput,
   CreateTransactionInput,
@@ -94,7 +97,7 @@ export class InMemoryTransactionRepository implements TransactionRepository {
     input: CompleteTransactionInput,
   ): Promise<TransactionRecord | null> {
     const row = this.byId.get(input.id);
-    if (!row) {
+    if (!row || isTerminalTransactionStatus(row.status)) {
       return null;
     }
     row.status = input.status;

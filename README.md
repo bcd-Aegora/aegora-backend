@@ -104,7 +104,9 @@ With `PAYMENT_MANAGER_MODE=rpc` a payment is authorized on the PaymentManager an
 
 - `SETTLED`: the vault transferred the amount.
 - `FAILED`: the chain shows nothing was paid (for example, not enough vault balance). The budget is released.
-- `UNCERTAIN`: the outcome could not be read. The budget stays held and nothing retries it; check the transaction on chain.
+- `UNCERTAIN`: the outcome could not be read. The budget stays held and nothing retries it.
+
+To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays: a used authorization becomes `SETTLED`; a revoked one, or one past its expiry by block time, becomes `FAILED`; anything else is left as it is. Nothing calls it automatically, and the stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
 
 The app does not yet register agents, providers or policies on chain, or fund the vault. On a local chain:
 
