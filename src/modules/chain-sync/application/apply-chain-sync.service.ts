@@ -73,7 +73,7 @@ export class ApplyChainSyncService {
           await this.applySetAgentStatus(job.id, job.entityId);
           return;
         case 'PUBLISH_POLICY':
-          await this.applyPublishPolicy(job.id, job.payload);
+          await this.applyPublishPolicy(job.id, job.entityId);
           return;
         case 'REGISTER_PROVIDER':
           await this.applyRegisterProvider(
@@ -148,15 +148,16 @@ export class ApplyChainSyncService {
 
   private async applyPublishPolicy(
     jobId: string,
-    payload: Record<string, unknown>,
+    agentId: string,
   ): Promise<void> {
-    const policyId =
-      typeof payload.policyId === 'string' ? payload.policyId : '';
-    const policy = policyId ? await this.policies.getById(policyId) : null;
+    // Live ACTIVE policy only — a late PROCESSING job must not re-anchor a
+    // superseded version after a newer publish already ran (same pattern as
+    // SET_AGENT_STATUS reading current Postgres status).
+    const policy = await this.policies.getActiveForAgent(agentId);
     if (!policy) {
       await this.jobs.markFailed(
         jobId,
-        `Policy ${policyId || '(missing)'} not found for Registry publish`,
+        `No active policy for agent ${agentId} for Registry publish`,
       );
       return;
     }

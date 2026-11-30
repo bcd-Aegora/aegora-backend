@@ -73,6 +73,49 @@ describe('ApplyChainSyncService', () => {
     await expect(chain.isPolicyActive(agentId)).resolves.toBe(true);
   });
 
+  it('publishes the live active policy when a superseded job was already claimed', async () => {
+    await sync.enqueueRegisterAgent({ workspaceId, agentId });
+    policies.set({
+      id: 'pol_old',
+      agentId,
+      workspaceId,
+      version: 1,
+      policyHash: 'aa'.repeat(32),
+      perTransactionMaxBaseUnits: '100',
+      expiresAt: null,
+    });
+
+    const stale = await store.create({
+      workspaceId,
+      entityType: 'POLICY',
+      entityId: agentId,
+      operation: 'PUBLISH_POLICY',
+      payload: { policyId: 'pol_old' },
+    });
+    const claimed = await store.claimForProcessing(stale.id);
+    expect(claimed?.status).toBe('PROCESSING');
+
+    policies.set({
+      id: 'pol_new',
+      agentId,
+      workspaceId,
+      version: 2,
+      policyHash: 'bb'.repeat(32),
+      perTransactionMaxBaseUnits: '999',
+      expiresAt: null,
+    });
+    await sync.enqueuePublishPolicy({
+      workspaceId,
+      agentId,
+      policyId: 'pol_new',
+    });
+
+    await applier.apply(stale.id);
+    const after = await store.findById(stale.id);
+    expect(after?.status).toBe('SUPERSEDED');
+    await expect(chain.isPolicyActive(agentId)).resolves.toBe(true);
+  });
+
   it('registers a provider and pauses when not verified', async () => {
     providers.set({
       serviceId,

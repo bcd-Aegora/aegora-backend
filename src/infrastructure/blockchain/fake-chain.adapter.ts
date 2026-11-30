@@ -173,6 +173,14 @@ export class FakeChainAdapter implements ChainPort {
     const id = toAgentBytes32(agentId);
     const current = this.policies.get(id);
     const normalized = normalizePolicyHash(policyHash);
+    if (
+      current &&
+      current.hash === normalized &&
+      current.version === version &&
+      !current.revoked
+    ) {
+      return { txHash: null, blockNumber: this.sequence, alreadyDone: true };
+    }
     if (current && version <= current.version)
       throw new ChainRevertError(
         'Registry: version not increasing',
