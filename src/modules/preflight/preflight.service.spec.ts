@@ -90,7 +90,11 @@ describe('PreflightService', () => {
     risk = new ControllableRisk();
     const workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+    const agentsService = new AgentsService(
+      agents,
+      workspaceAccess,
+      new RecordingChainSyncAdapter(),
+    );
     const policiesService = new PoliciesService(
       policies,
       agentsService,
@@ -294,7 +298,11 @@ describe('PreflightService', () => {
   it('fails closed when the agent has no active policy', async () => {
     const workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+    const agentsService = new AgentsService(
+      agents,
+      workspaceAccess,
+      new RecordingChainSyncAdapter(),
+    );
     const policiesService = new PoliciesService(
       policies,
       agentsService,
@@ -340,7 +348,11 @@ describe('PreflightService', () => {
       userSubject: 'reviewer-1',
       role: 'REVIEWER',
     });
-    const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+    const agentsService = new AgentsService(
+      agents,
+      workspaceAccess,
+      new RecordingChainSyncAdapter(),
+    );
     const policiesService = new PoliciesService(
       policies,
       agentsService,
@@ -406,7 +418,11 @@ describe('PreflightService', () => {
     );
     const workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+    const agentsService = new AgentsService(
+      agents,
+      workspaceAccess,
+      new RecordingChainSyncAdapter(),
+    );
     const policiesService = new PoliciesService(
       policies,
       agentsService,
@@ -467,7 +483,11 @@ describe('PreflightService', () => {
       );
       const workspaceAccess = new InMemoryWorkspaceAccess();
       workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-      const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+      const agentsService = new AgentsService(
+        agents,
+        workspaceAccess,
+        new RecordingChainSyncAdapter(),
+      );
       catalog = { payTo: `0x${'a'.repeat(40)}` };
       const local = new PreflightService(
         agentsService,
@@ -538,7 +558,11 @@ describe('PreflightService', () => {
       await run({ orderId: 'order-1' });
       const workspaceAccess = new InMemoryWorkspaceAccess();
       workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-      const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+      const agentsService = new AgentsService(
+        agents,
+        workspaceAccess,
+        new RecordingChainSyncAdapter(),
+      );
       await new PoliciesService(
         policies,
         agentsService,
@@ -584,7 +608,11 @@ describe('PreflightService', () => {
       const store = new InMemoryPreflightDecisionRepository(approvalRows);
       const workspaceAccess = new InMemoryWorkspaceAccess();
       workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-      const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+      const agentsService = new AgentsService(
+        agents,
+        workspaceAccess,
+        new RecordingChainSyncAdapter(),
+      );
       catalog = { payTo: payToA };
       const local = new PreflightService(
         agentsService,

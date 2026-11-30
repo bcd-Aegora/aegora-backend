@@ -41,7 +41,11 @@ describe('PoliciesService', () => {
     policies = new InMemoryPolicyRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+    const agentsService = new AgentsService(
+      agents,
+      workspaceAccess,
+      new RecordingChainSyncAdapter(),
+    );
     service = new PoliciesService(policies, agentsService, workspaceAccess);
 
     const agent = await agentsService.create({
@@ -87,7 +91,11 @@ describe('PoliciesService', () => {
   });
 
   it('rejects policy creation for revoked agents', async () => {
-    const agentsService = new AgentsService(agents, workspaceAccess, new RecordingChainSyncAdapter());
+    const agentsService = new AgentsService(
+      agents,
+      workspaceAccess,
+      new RecordingChainSyncAdapter(),
+    );
     await agentsService.revoke({ workspaceId, userSubject, agentId });
 
     await expect(
