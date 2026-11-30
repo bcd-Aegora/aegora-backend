@@ -45,6 +45,6 @@ import { TRUST_PORT } from './ports/trust.port';
       useExisting: PrismaRiskAdapter,
     },
   ],
-  exports: [PreflightService],
+  exports: [PreflightService, TRUST_PORT],
 })
 export class PreflightModule {}

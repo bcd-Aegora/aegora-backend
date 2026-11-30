@@ -13,6 +13,8 @@ export type GovernanceState = {
     expiresAt: Date | null;
   } | null;
   incidentActive: boolean;
+  /** Same trust source preflight uses. */
+  providerVerified: boolean;
 };
 
 export type GovernanceStatePort = {
@@ -20,5 +22,6 @@ export type GovernanceStatePort = {
     workspaceId: string;
     userSubject: string;
     agentId: string;
+    providerId: string;
   }): Promise<GovernanceState>;
 };

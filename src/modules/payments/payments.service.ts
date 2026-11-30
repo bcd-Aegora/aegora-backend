@@ -433,6 +433,7 @@ export class PaymentsService {
       workspaceId: context.workspaceId,
       userSubject,
       agentId: context.agentId,
+      providerId: context.providerId,
     });
     const denial = checkSettlementGuard({
       decision: context.decision,

@@ -6,6 +6,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { PoliciesModule } from '../policies/policies.module';
+import { PreflightModule } from '../preflight/preflight.module';
 import { ProvidersModule } from '../providers/providers.module';
 import { ReceiptsModule } from '../receipts/receipts.module';
 import { RiskModule } from '../risk/risk.module';
@@ -44,6 +45,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     ReceiptsModule,
     AgentsModule,
     PoliciesModule,
+    PreflightModule,
   ],
   controllers: [PaymentsController],
   providers: [
