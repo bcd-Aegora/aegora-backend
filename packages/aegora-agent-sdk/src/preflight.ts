@@ -5,6 +5,8 @@ export type PreflightInput = {
   asset: string;
   network: string;
   category?: string;
+  /** Your ID for this purchase; the same order cannot be paid twice. */
+  orderId?: string;
   idempotencyKey: string;
 };
 
@@ -16,6 +18,7 @@ export type PreflightBody = {
   network: string;
   providerId: string;
   category?: string;
+  orderId?: string;
 };
 
 export type BuildResult =
@@ -33,6 +36,7 @@ export function buildPreflightRequest(input: PreflightInput): BuildResult {
   const asset = input.asset.trim();
   const network = input.network.trim();
   const category = input.category?.trim() ?? '';
+  const orderId = input.orderId?.trim() ?? '';
   const idempotencyKey = input.idempotencyKey.trim();
 
   if (!agentId) errors.agentId = 'agentId is required';
@@ -57,6 +61,7 @@ export function buildPreflightRequest(input: PreflightInput): BuildResult {
       network,
       providerId,
       ...(category ? { category } : {}),
+      ...(orderId ? { orderId } : {}),
     },
   };
 }
