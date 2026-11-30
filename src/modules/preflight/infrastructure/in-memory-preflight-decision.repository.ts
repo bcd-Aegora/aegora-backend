@@ -112,7 +112,8 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       if (!(await this.wasAccepted(row))) {
         continue;
       }
-      if (!best || row.createdAt.getTime() > best.createdAt.getTime()) {
+      // Rows are in insertion order, so on a timestamp tie the later one wins.
+      if (!best || row.createdAt.getTime() >= best.createdAt.getTime()) {
         best = row;
       }
     }
