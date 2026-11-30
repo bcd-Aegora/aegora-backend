@@ -75,7 +75,7 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
 
   async markSucceeded(id: string, txHash: string | null): Promise<void> {
     const job = this.jobs.get(id);
-    if (!job) return;
+    if (!job || job.status !== 'PROCESSING') return;
     job.status = 'SUCCEEDED';
     job.txHash = txHash;
     job.lastError = null;
@@ -83,14 +83,14 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
 
   async markFailed(id: string, error: string): Promise<void> {
     const job = this.jobs.get(id);
-    if (!job) return;
+    if (!job || job.status !== 'PROCESSING') return;
     job.status = 'FAILED';
     job.lastError = error.slice(0, 2000);
   }
 
   async markSkipped(id: string, detail: string): Promise<void> {
     const job = this.jobs.get(id);
-    if (!job) return;
+    if (!job || job.status !== 'PROCESSING') return;
     job.status = 'SKIPPED';
     job.lastError = detail.slice(0, 2000);
   }

@@ -4,9 +4,12 @@ import { id as keccakId } from 'ethers';
 import {
   CHAIN_PORT,
   type ChainPort,
-  type ManagedEntityStatus,
 } from '../../../infrastructure/blockchain/chain.port';
 import { ChainDisabledError } from '../../../infrastructure/blockchain/chain.errors';
+import {
+  AGENT_STATUS_READER,
+  type AgentStatusReader,
+} from '../ports/agent-status.reader';
 import {
   CHAIN_SYNC_JOB_STORE,
   type ChainSyncJobStore,
@@ -24,6 +27,7 @@ export class ApplyChainSyncService {
   constructor(
     @Inject(CHAIN_SYNC_JOB_STORE) private readonly jobs: ChainSyncJobStore,
     @Inject(CHAIN_PORT) private readonly chain: ChainPort,
+    @Inject(AGENT_STATUS_READER) private readonly agents: AgentStatusReader,
     private readonly config: ConfigService,
   ) {}
 
@@ -43,6 +47,11 @@ export class ApplyChainSyncService {
     }
 
     try {
+      // A newer lifecycle job may have superseded this row while we held it.
+      if (!(await this.stillClaimed(job.id))) {
+        return;
+      }
+
       if (job.operation === 'REGISTER_AGENT') {
         const result = await this.chain.registerAgent(
           job.entityId,
@@ -54,18 +63,17 @@ export class ApplyChainSyncService {
       }
 
       if (job.operation === 'SET_AGENT_STATUS') {
-        const raw = job.payload.status;
-        const status =
-          typeof raw === 'string' ? (raw as ManagedEntityStatus) : null;
-        if (
-          status !== 'ACTIVE' &&
-          status !== 'PAUSED' &&
-          status !== 'REVOKED'
-        ) {
+        // Always mirror current Postgres status, not the possibly-stale payload,
+        // so a superseded in-flight worker cannot re-pause after a resume.
+        const status = await this.agents.getStatus(job.entityId);
+        if (!status) {
           await this.jobs.markFailed(
             job.id,
-            `Invalid agent status in payload: ${JSON.stringify(raw)}`,
+            `Agent ${job.entityId} not found for Registry status sync`,
           );
+          return;
+        }
+        if (!(await this.stillClaimed(job.id))) {
           return;
         }
         const result = await this.chain.setAgentStatus(job.entityId, status);
@@ -88,5 +96,10 @@ export class ApplyChainSyncService {
       await this.jobs.markFailed(job.id, message);
       throw error;
     }
+  }
+
+  private async stillClaimed(syncJobId: string): Promise<boolean> {
+    const current = await this.jobs.findById(syncJobId);
+    return current?.status === 'PROCESSING';
   }
 }

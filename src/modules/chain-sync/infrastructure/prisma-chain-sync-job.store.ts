@@ -67,8 +67,9 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
   }
 
   async markSucceeded(id: string, txHash: string | null): Promise<void> {
-    await this.prisma.chainSyncJob.update({
-      where: { id },
+    // Ignore if a newer job superseded this row while the chain call ran.
+    await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'PROCESSING' },
       data: {
         status: 'SUCCEEDED',
         txHash,
@@ -79,8 +80,8 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
   }
 
   async markFailed(id: string, error: string): Promise<void> {
-    await this.prisma.chainSyncJob.update({
-      where: { id },
+    await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'PROCESSING' },
       data: {
         status: 'FAILED',
         lastError: error.slice(0, 2000),
@@ -90,8 +91,8 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
   }
 
   async markSkipped(id: string, detail: string): Promise<void> {
-    await this.prisma.chainSyncJob.update({
-      where: { id },
+    await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'PROCESSING' },
       data: {
         status: 'SKIPPED',
         lastError: detail.slice(0, 2000),

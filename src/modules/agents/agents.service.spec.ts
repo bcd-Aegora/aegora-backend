@@ -65,7 +65,7 @@ describe('AgentsService', () => {
     } satisfies Partial<AppError>);
   });
 
-  it('pauses and revokes agents through valid transitions only', async () => {
+  it('pauses, resumes and revokes agents through valid transitions only', async () => {
     const created = await service.create({
       workspaceId,
       userSubject,
@@ -83,6 +83,17 @@ describe('AgentsService', () => {
       { workspaceId, agentId: created.id, status: 'PAUSED' },
     ]);
 
+    const resumed = await service.resume({
+      workspaceId,
+      userSubject,
+      agentId: created.id,
+    });
+    expect(resumed.status).toBe(AgentStatuses.ACTIVE);
+    expect(chainSync.statusCalls).toEqual([
+      { workspaceId, agentId: created.id, status: 'PAUSED' },
+      { workspaceId, agentId: created.id, status: 'ACTIVE' },
+    ]);
+
     const revoked = await service.revoke({
       workspaceId,
       userSubject,
@@ -91,6 +102,7 @@ describe('AgentsService', () => {
     expect(revoked.status).toBe(AgentStatuses.REVOKED);
     expect(chainSync.statusCalls).toEqual([
       { workspaceId, agentId: created.id, status: 'PAUSED' },
+      { workspaceId, agentId: created.id, status: 'ACTIVE' },
       { workspaceId, agentId: created.id, status: 'REVOKED' },
     ]);
 

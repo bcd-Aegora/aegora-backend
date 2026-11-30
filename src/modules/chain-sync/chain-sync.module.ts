@@ -5,7 +5,9 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApplyChainSyncService } from './application/apply-chain-sync.service';
 import { CHAIN_SYNC_QUEUE } from './chain-sync.constants';
 import { BullmqChainSyncAdapter } from './infrastructure/bullmq-chain-sync.adapter';
+import { PrismaAgentStatusReader } from './infrastructure/prisma-agent-status.reader';
 import { PrismaChainSyncJobStore } from './infrastructure/prisma-chain-sync-job.store';
+import { AGENT_STATUS_READER } from './ports/agent-status.reader';
 import { CHAIN_SYNC_JOB_STORE } from './ports/chain-sync-job.store';
 import { CHAIN_SYNC_PORT } from './ports/chain-sync.port';
 import { ChainSyncProcessor } from './workers/chain-sync.processor';
@@ -19,11 +21,16 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
   providers: [
     ApplyChainSyncService,
     PrismaChainSyncJobStore,
+    PrismaAgentStatusReader,
     BullmqChainSyncAdapter,
     ChainSyncProcessor,
     {
       provide: CHAIN_SYNC_JOB_STORE,
       useExisting: PrismaChainSyncJobStore,
+    },
+    {
+      provide: AGENT_STATUS_READER,
+      useExisting: PrismaAgentStatusReader,
     },
     {
       provide: CHAIN_SYNC_PORT,

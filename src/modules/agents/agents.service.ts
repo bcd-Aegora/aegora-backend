@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
@@ -42,8 +42,6 @@ export type WorkspaceScopedCommand = {
 
 @Injectable()
 export class AgentsService {
-  private readonly logger = new Logger(AgentsService.name);
-
   constructor(
     @Inject(AGENT_REPOSITORY) private readonly agents: AgentRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
@@ -67,7 +65,12 @@ export class AgentsService {
       network: command.network,
     });
 
-    await this.enqueueRegister(created);
+    // Outbox insert must succeed; BullMQ dispatch failures are swallowed in the
+    // adapter so pause/create still work when Redis is briefly down (ADR-0011).
+    await this.chainSync.enqueueRegisterAgent({
+      workspaceId: created.workspaceId,
+      agentId: created.id,
+    });
     return created;
   }
 
@@ -160,39 +163,12 @@ export class AgentsService {
       throw new AppError(ErrorCodes.AGENT_NOT_FOUND, 'Agent not found', 404);
     }
 
-    await this.enqueueStatus(updated);
+    await this.chainSync.enqueueSetAgentStatus({
+      workspaceId: updated.workspaceId,
+      agentId: updated.id,
+      status: updated.status,
+    });
     return updated;
-  }
-
-  private async enqueueRegister(agent: AgentRecord): Promise<void> {
-    try {
-      await this.chainSync.enqueueRegisterAgent({
-        workspaceId: agent.workspaceId,
-        agentId: agent.id,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `Agent ${agent.id} created but Registry sync enqueue failed: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
-    }
-  }
-
-  private async enqueueStatus(agent: AgentRecord): Promise<void> {
-    try {
-      await this.chainSync.enqueueSetAgentStatus({
-        workspaceId: agent.workspaceId,
-        agentId: agent.id,
-        status: agent.status,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `Agent ${agent.id} status ${agent.status} saved but Registry sync enqueue failed: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
-    }
   }
 
   private async requireWorkspaceAgent(
