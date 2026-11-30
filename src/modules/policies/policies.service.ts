@@ -3,6 +3,10 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
 import { AgentStatuses } from '../agents/domain/agent-status';
+import {
+  CHAIN_SYNC_PORT,
+  type ChainSyncPort,
+} from '../chain-sync/ports/chain-sync.port';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
@@ -27,6 +31,7 @@ export class PoliciesService {
     @Inject(POLICY_REPOSITORY) private readonly policies: PolicyRepository,
     private readonly agentsService: AgentsService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(CHAIN_SYNC_PORT) private readonly chainSync: ChainSyncPort,
   ) {}
 
   async createVersion(command: CreatePolicyCommand): Promise<PolicyRecord> {
@@ -73,7 +78,7 @@ export class PoliciesService {
       );
     }
 
-    return this.policies.createVersion({
+    const created = await this.policies.createVersion({
       agentId: agent.id,
       workspaceId: agent.workspaceId,
       rules,
@@ -82,6 +87,13 @@ export class PoliciesService {
       activeFrom: rules.activeFrom ? new Date(rules.activeFrom) : null,
       expiresAt: rules.expiresAt ? new Date(rules.expiresAt) : null,
     });
+
+    await this.chainSync.enqueuePublishPolicy({
+      workspaceId: created.workspaceId,
+      agentId: created.agentId,
+      policyId: created.id,
+    });
+    return created;
   }
 
   async listForAgent(

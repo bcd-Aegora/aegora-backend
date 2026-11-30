@@ -42,6 +42,7 @@ describe('Preflight under concurrency (database)', () => {
       new PrismaPolicyRepository(prisma),
       agents,
       access,
+      new RecordingChainSyncAdapter(),
     );
     preflight = new PreflightService(
       agents,

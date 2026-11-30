@@ -26,8 +26,8 @@ const TEST_LIMIT = 1_000_000_000n;
 /**
  * LOCAL TEST CHAIN ONLY. Registers and funds what one payment request needs
  * before it can settle on chain: agent, provider, policy anchor, vault balance
- * and daily limit. Agent create/pause/resume/revoke now enqueue Registry sync
- * (ADR-0011); this script still covers provider, policy and vault funding.
+ * and daily limit. Agent/policy/provider lifecycle now enqueue Registry sync
+ * (ADR-0011); this script still covers vault funding and one-shot catch-up.
  *
  *   npm run chain:setup -- <paymentRequestId>
  *

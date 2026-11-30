@@ -7,13 +7,14 @@ import {
 import type {
   ChainSyncJobRecord,
   ChainSyncPort,
+  EnqueuePublishPolicyInput,
   EnqueueRegisterAgentInput,
+  EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
+  EnqueueSetProviderStatusInput,
 } from '../ports/chain-sync.port';
 
-/**
- * Stores the outbox row and applies it in-process (unit tests / no Redis worker).
- */
+/** Stores the outbox row and applies it in-process (unit tests / no Redis worker). */
 @Injectable()
 export class InlineChainSyncAdapter implements ChainSyncPort {
   constructor(
@@ -26,6 +27,7 @@ export class InlineChainSyncAdapter implements ChainSyncPort {
   ): Promise<ChainSyncJobRecord> {
     const job = await this.jobs.create({
       workspaceId: input.workspaceId,
+      entityType: 'AGENT',
       entityId: input.agentId,
       operation: 'REGISTER_AGENT',
       payload: {},
@@ -39,9 +41,54 @@ export class InlineChainSyncAdapter implements ChainSyncPort {
   ): Promise<ChainSyncJobRecord> {
     const job = await this.jobs.create({
       workspaceId: input.workspaceId,
+      entityType: 'AGENT',
       entityId: input.agentId,
       operation: 'SET_AGENT_STATUS',
       payload: { status: input.status },
+      supersedeSameOperation: true,
+    });
+    await this.applier.apply(job.id);
+    return this.toRecord(job.id, job);
+  }
+
+  async enqueuePublishPolicy(
+    input: EnqueuePublishPolicyInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'POLICY',
+      entityId: input.agentId,
+      operation: 'PUBLISH_POLICY',
+      payload: { policyId: input.policyId },
+      supersedeSameOperation: true,
+    });
+    await this.applier.apply(job.id);
+    return this.toRecord(job.id, job);
+  }
+
+  async enqueueRegisterProvider(
+    input: EnqueueRegisterProviderInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'PROVIDER',
+      entityId: input.providerKey,
+      operation: 'REGISTER_PROVIDER',
+      payload: { serviceId: input.serviceId },
+    });
+    await this.applier.apply(job.id);
+    return this.toRecord(job.id, job);
+  }
+
+  async enqueueSetProviderStatus(
+    input: EnqueueSetProviderStatusInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'PROVIDER',
+      entityId: input.providerKey,
+      operation: 'SET_PROVIDER_STATUS',
+      payload: { serviceId: input.serviceId },
       supersedeSameOperation: true,
     });
     await this.applier.apply(job.id);
@@ -53,14 +100,8 @@ export class InlineChainSyncAdapter implements ChainSyncPort {
     fallback: {
       workspaceId: string;
       entityId: string;
-      operation: 'REGISTER_AGENT' | 'SET_AGENT_STATUS';
-      status:
-        | 'PENDING'
-        | 'PROCESSING'
-        | 'SUCCEEDED'
-        | 'FAILED'
-        | 'SUPERSEDED'
-        | 'SKIPPED';
+      operation: ChainSyncJobRecord['operation'];
+      status: ChainSyncJobRecord['status'];
     },
   ): Promise<ChainSyncJobRecord> {
     const latest = await this.jobs.findById(id);

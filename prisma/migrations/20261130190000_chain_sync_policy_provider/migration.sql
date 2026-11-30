@@ -1,0 +1,8 @@
+-- AlterEnum
+ALTER TYPE "ChainSyncEntityType" ADD VALUE 'POLICY';
+ALTER TYPE "ChainSyncEntityType" ADD VALUE 'PROVIDER';
+
+-- AlterEnum
+ALTER TYPE "ChainSyncOperation" ADD VALUE 'PUBLISH_POLICY';
+ALTER TYPE "ChainSyncOperation" ADD VALUE 'REGISTER_PROVIDER';
+ALTER TYPE "ChainSyncOperation" ADD VALUE 'SET_PROVIDER_STATUS';

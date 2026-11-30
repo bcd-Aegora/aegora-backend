@@ -95,11 +95,16 @@ enum ServiceStatus {
 /// Outbox for Registry lifecycle writes (ADR-0011). Postgres is authoritative; the worker applies these.
 enum ChainSyncEntityType {
   AGENT
+  POLICY
+  PROVIDER
 }
 
 enum ChainSyncOperation {
   REGISTER_AGENT
   SET_AGENT_STATUS
+  PUBLISH_POLICY
+  REGISTER_PROVIDER
+  SET_PROVIDER_STATUS
 }
 
 enum ChainSyncJobStatus {

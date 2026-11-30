@@ -6,6 +6,8 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { ErrorCodes } from '../src/app/errors/error-codes';
 import { configureApp } from '../src/app/http/configure-app';
+import { RecordingChainSyncAdapter } from '../src/modules/chain-sync/infrastructure/recording-chain-sync.adapter';
+import { CHAIN_SYNC_PORT } from '../src/modules/chain-sync/ports/chain-sync.port';
 import { InMemoryWorkspaceAccess } from '../src/modules/identity/in-memory-workspace-access';
 import { OidcAuthGuard } from '../src/modules/identity/oidc-auth.guard';
 import { WORKSPACE_ACCESS } from '../src/modules/identity/ports/workspace-access.port';
@@ -27,7 +29,9 @@ const authState = { subject: 'user-1' };
   providers: [
     ProvidersService,
     InMemoryProviderRepository,
+    RecordingChainSyncAdapter,
     { provide: PROVIDER_REPOSITORY, useExisting: InMemoryProviderRepository },
+    { provide: CHAIN_SYNC_PORT, useExisting: RecordingChainSyncAdapter },
     InMemoryServiceMetricsAdapter,
     {
       provide: SERVICE_METRICS_PORT,

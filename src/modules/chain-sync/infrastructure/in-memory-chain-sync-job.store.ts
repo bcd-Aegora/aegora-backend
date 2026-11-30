@@ -25,6 +25,7 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
     if (input.supersedeSameOperation) {
       for (const job of this.jobs.values()) {
         if (
+          job.entityType === input.entityType &&
           job.entityId === input.entityId &&
           job.operation === input.operation &&
           (job.status === 'PENDING' ||
@@ -40,7 +41,7 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
     const stored: ChainSyncStoredJob = {
       id: randomUUID(),
       workspaceId: input.workspaceId,
-      entityType: 'AGENT',
+      entityType: input.entityType,
       entityId: input.entityId,
       operation: input.operation,
       payload: { ...input.payload },

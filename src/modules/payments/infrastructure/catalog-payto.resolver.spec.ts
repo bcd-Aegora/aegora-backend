@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { RecordingChainSyncAdapter } from '../../chain-sync/infrastructure/recording-chain-sync.adapter';
 import { InMemoryWorkspaceAccess } from '../../identity/in-memory-workspace-access';
 import { InMemoryProviderRepository } from '../../providers/infrastructure/in-memory-provider.repository';
 import { InMemoryServiceMetricsAdapter } from '../../providers/infrastructure/in-memory-service-metrics.adapter';
@@ -18,6 +19,7 @@ describe('CatalogPayToResolver', () => {
       repo,
       access,
       new InMemoryServiceMetricsAdapter(),
+      new RecordingChainSyncAdapter(),
     );
     const config = {
       get: (key: string) =>
