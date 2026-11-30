@@ -319,8 +319,12 @@ describe('evaluatePolicy', () => {
       }),
     );
     expect(recipient.decision).toBe(Decisions.BLOCK);
-    expect(recipient.reasonCodes).toContain(ReasonCodes.MATERIAL_RECIPIENT_CHANGE);
-    expect(recipient.reasonCodes).not.toContain(ReasonCodes.MATERIAL_AMOUNT_CHANGE);
+    expect(recipient.reasonCodes).toContain(
+      ReasonCodes.MATERIAL_RECIPIENT_CHANGE,
+    );
+    expect(recipient.reasonCodes).not.toContain(
+      ReasonCodes.MATERIAL_AMOUNT_CHANGE,
+    );
   });
 
   it('blocks repeated failures and active incidents', () => {

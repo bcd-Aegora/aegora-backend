@@ -241,9 +241,9 @@ describe('PreflightService', () => {
       requestsInLastHour: 0,
       recentFailedSettlements: 0,
       incidentActive: false,
-    materialAmountChange: false,
-    materialRecipientChange: false,
-  };
+      materialAmountChange: false,
+      materialRecipientChange: false,
+    };
     const result = await service.run({
       workspaceId,
       userSubject,
@@ -268,9 +268,9 @@ describe('PreflightService', () => {
       requestsInLastHour: 20,
       recentFailedSettlements: 0,
       incidentActive: false,
-    materialAmountChange: false,
-    materialRecipientChange: false,
-  };
+      materialAmountChange: false,
+      materialRecipientChange: false,
+    };
     const result = await service.run({
       workspaceId,
       userSubject,

@@ -34,7 +34,9 @@ export class CreateAgentDto {
     description: 'Public wallet address only — never a private key',
   })
   @IsOptional()
-  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
+  @ValidateIf(
+    (_, value) => value !== undefined && value !== null && value !== '',
+  )
   @IsString()
   @Matches(WALLET_ADDRESS_PATTERN, {
     message: 'walletAddress must be a 0x-prefixed 40-hex-character address',

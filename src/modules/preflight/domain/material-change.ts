@@ -23,7 +23,10 @@ export function materialChangeFlags(input: {
   requestFingerprint: string;
   prior: RelatedPriorRequest | null;
 }): MaterialChangeFlags {
-  if (!input.prior || input.prior.requestFingerprint === input.requestFingerprint) {
+  if (
+    !input.prior ||
+    input.prior.requestFingerprint === input.requestFingerprint
+  ) {
     return { materialAmountChange: false, materialRecipientChange: false };
   }
 
@@ -32,8 +35,11 @@ export function materialChangeFlags(input: {
   let materialAmountChange = false;
   if (priorAmount > 0n) {
     const delta =
-      nextAmount > priorAmount ? nextAmount - priorAmount : priorAmount - nextAmount;
-    materialAmountChange = (delta * 10_000n) / priorAmount >= MATERIAL_AMOUNT_CHANGE_BPS;
+      nextAmount > priorAmount
+        ? nextAmount - priorAmount
+        : priorAmount - nextAmount;
+    materialAmountChange =
+      (delta * 10_000n) / priorAmount >= MATERIAL_AMOUNT_CHANGE_BPS;
   } else if (nextAmount > 0n) {
     materialAmountChange = true;
   }

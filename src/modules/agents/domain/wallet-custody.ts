@@ -4,6 +4,7 @@ export const WalletCustodyKinds = {
   CUSTODIAL: 'CUSTODIAL',
 } as const;
 
-export type WalletCustody = (typeof WalletCustodyKinds)[keyof typeof WalletCustodyKinds];
+export type WalletCustody =
+  (typeof WalletCustodyKinds)[keyof typeof WalletCustodyKinds];
 
 export const WALLET_CUSTODY_VALUES = Object.values(WalletCustodyKinds);
