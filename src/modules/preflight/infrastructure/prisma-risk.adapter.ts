@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import { ApprovalStatuses } from '../../approvals/domain/approval-status';
 import { TransactionStatuses } from '../../payments/domain/transaction-status';
+import { Decisions } from '../../policies/domain/decision';
 import type { RiskSnapshot } from '../../policies/domain/evaluate-policy';
 import {
   buildRiskSnapshot,
@@ -101,6 +103,12 @@ export class PrismaRiskAdapter implements RiskPort {
           providerId: lookup.providerId,
           createdAt: { gte: sinceDay },
           NOT: { requestFingerprint: lookup.requestFingerprint },
+          // Only accepted payments set the baseline, so a blocked or
+          // unapproved request cannot make its own change look normal.
+          OR: [
+            { decision: { is: { decision: Decisions.ALLOW } } },
+            { approval: { is: { status: ApprovalStatuses.APPROVED } } },
+          ],
         },
         orderBy: { createdAt: 'desc' },
         select: {

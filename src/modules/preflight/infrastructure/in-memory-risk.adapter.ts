@@ -18,7 +18,7 @@ export class InMemoryRiskAdapter implements RiskPort {
 
   async getRiskSnapshot(lookup: RiskLookup): Promise<RiskSnapshot> {
     const now = new Date();
-    const prior = this.decisions.findRelatedPrior({
+    const prior = await this.decisions.findRelatedPrior({
       workspaceId: lookup.workspaceId,
       agentId: lookup.agentId,
       providerId: lookup.providerId,

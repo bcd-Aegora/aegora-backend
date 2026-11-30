@@ -14,6 +14,9 @@ import { InMemoryPreflightDecisionRepository } from './infrastructure/in-memory-
 import type { RiskLookup, RiskPort } from './ports/risk.port';
 import type { TrustPort } from './ports/trust.port';
 import { PreflightService } from './preflight.service';
+import { InMemoryRiskAdapter } from './infrastructure/in-memory-risk.adapter';
+import { ApprovalStatuses } from '../approvals/domain/approval-status';
+import type { ProvidersService } from '../providers/providers.service';
 
 class ControllableTrust implements TrustPort {
   verified = true;
@@ -446,5 +449,87 @@ describe('PreflightService', () => {
     const pending = await approvals.listByWorkspace(workspaceId, 'PENDING');
     expect(pending).toHaveLength(1);
     expect(pending[0]?.id).toBe(first.approvalId);
+  });
+
+  describe('material change baseline', () => {
+    const payToA = `0x${'a'.repeat(40)}`;
+    const payToB = `0x${'b'.repeat(40)}`;
+    let approvalRows: InMemoryApprovalRepository;
+    let catalog: { payTo: string };
+    let run: (amountBaseUnits: string) => ReturnType<PreflightService['run']>;
+
+    beforeEach(() => {
+      approvalRows = new InMemoryApprovalRepository();
+      const store = new InMemoryPreflightDecisionRepository(approvalRows);
+      const workspaceAccess = new InMemoryWorkspaceAccess();
+      workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
+      const agentsService = new AgentsService(agents, workspaceAccess);
+      catalog = { payTo: payToA };
+      const local = new PreflightService(
+        agentsService,
+        new PoliciesService(policies, agentsService, workspaceAccess),
+        store,
+        trust,
+        new InMemoryRiskAdapter(store),
+        workspaceAccess,
+        undefined,
+        {
+          resolveActivePayTo: () => Promise.resolve(catalog.payTo),
+        } as unknown as ProvidersService,
+      );
+      let sequence = 0;
+      run = (amountBaseUnits) =>
+        local.run({
+          workspaceId,
+          userSubject,
+          agentId,
+          idempotencyKey: `idem-material-${++sequence}`,
+          amountBaseUnits,
+          asset: 'USDC',
+          network: 'eip155:84532',
+          providerId: 'prov_1',
+          category: 'data',
+        });
+    });
+
+    it('keeps blocking a new recipient after the first block', async () => {
+      await run('50000');
+      catalog.payTo = payToB;
+      const blocked = await run('50001');
+      const retry = await run('50002');
+
+      expect(blocked.reasonCodes).toContain(
+        ReasonCodes.MATERIAL_RECIPIENT_CHANGE,
+      );
+      expect(retry.decision).toBe(Decisions.BLOCK);
+      expect(retry.reasonCodes).toContain(
+        ReasonCodes.MATERIAL_RECIPIENT_CHANGE,
+      );
+    });
+
+    it('does not treat an unapproved amount as the new normal', async () => {
+      await run('1000');
+      const first = await run('50000');
+      const second = await run('50001');
+
+      expect(first.reasonCodes).toContain(ReasonCodes.MATERIAL_AMOUNT_CHANGE);
+      expect(second.decision).toBe(Decisions.REVIEW);
+      expect(second.reasonCodes).toContain(ReasonCodes.MATERIAL_AMOUNT_CHANGE);
+    });
+
+    it('accepts an approved amount as the new baseline', async () => {
+      await run('1000');
+      const reviewed = await run('50000');
+      await approvalRows.decide({
+        id: reviewed.approvalId!,
+        status: ApprovalStatuses.APPROVED,
+        decidedBySubject: userSubject,
+        decidedAt: new Date(),
+        decisionNote: null,
+      });
+      const next = await run('50001');
+
+      expect(next.decision).toBe(Decisions.ALLOW);
+    });
   });
 });
