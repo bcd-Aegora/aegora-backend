@@ -5,6 +5,7 @@ import type {
   SettleResponse,
   VerifyResponse,
 } from '@x402/core/types';
+import type { PaymentExecuteOutcome } from '../ports/payment.port';
 
 export type X402BoundSettleInput = {
   paymentRequestId: string;
@@ -60,13 +61,16 @@ export function buildBoundPaymentRequired(
 /**
  * Sign a bound payment and settle through a facilitator.
  * Caller must already have enforced PaymentManager / off-chain authorization.
+ *
+ * `FAILED` means nothing was sent. Once settlement is requested, a lost reply or
+ * a sent transaction is `UNKNOWN`: the money may have moved.
  */
 export async function settleBoundPaymentViaFacilitator(args: {
   input: X402BoundSettleInput;
   payloadFactory: X402PayloadFactory;
   facilitator: X402FacilitatorGateway;
 }): Promise<{
-  outcome: 'SETTLED' | 'FAILED';
+  outcome: PaymentExecuteOutcome;
   settlementReference: string | null;
   failureDetail: string | null;
 }> {
@@ -111,15 +115,15 @@ export async function settleBoundPaymentViaFacilitator(args: {
     settle = await args.facilitator.settle(payload, requirements);
   } catch (err) {
     return {
-      outcome: 'FAILED',
+      outcome: 'UNKNOWN',
       settlementReference: null,
-      failureDetail: `x402 facilitator settle failed: ${safeError(err)}`,
+      failureDetail: `x402 settlement outcome unknown, check the chain: ${safeError(err)}`,
     };
   }
 
   if (!settle.success) {
     return {
-      outcome: 'FAILED',
+      outcome: settle.transaction ? 'UNKNOWN' : 'FAILED',
       settlementReference: settle.transaction || null,
       failureDetail:
         settle.errorMessage ??
