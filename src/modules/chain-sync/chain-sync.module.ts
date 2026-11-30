@@ -7,9 +7,13 @@ import { CHAIN_SYNC_QUEUE } from './chain-sync.constants';
 import { BullmqChainSyncAdapter } from './infrastructure/bullmq-chain-sync.adapter';
 import { PrismaAgentStatusReader } from './infrastructure/prisma-agent-status.reader';
 import { PrismaChainSyncJobStore } from './infrastructure/prisma-chain-sync-job.store';
+import { PrismaPolicySnapshotReader } from './infrastructure/prisma-policy-snapshot.reader';
+import { PrismaProviderSnapshotReader } from './infrastructure/prisma-provider-snapshot.reader';
 import { AGENT_STATUS_READER } from './ports/agent-status.reader';
 import { CHAIN_SYNC_JOB_STORE } from './ports/chain-sync-job.store';
 import { CHAIN_SYNC_PORT } from './ports/chain-sync.port';
+import { POLICY_SNAPSHOT_READER } from './ports/policy-snapshot.reader';
+import { PROVIDER_SNAPSHOT_READER } from './ports/provider-snapshot.reader';
 import { ChainSyncProcessor } from './workers/chain-sync.processor';
 
 @Module({
@@ -22,6 +26,8 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     ApplyChainSyncService,
     PrismaChainSyncJobStore,
     PrismaAgentStatusReader,
+    PrismaPolicySnapshotReader,
+    PrismaProviderSnapshotReader,
     BullmqChainSyncAdapter,
     ChainSyncProcessor,
     {
@@ -31,6 +37,14 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     {
       provide: AGENT_STATUS_READER,
       useExisting: PrismaAgentStatusReader,
+    },
+    {
+      provide: POLICY_SNAPSHOT_READER,
+      useExisting: PrismaPolicySnapshotReader,
+    },
+    {
+      provide: PROVIDER_SNAPSHOT_READER,
+      useExisting: PrismaProviderSnapshotReader,
     },
     {
       provide: CHAIN_SYNC_PORT,

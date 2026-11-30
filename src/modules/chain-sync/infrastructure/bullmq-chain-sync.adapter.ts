@@ -1,6 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Queue } from 'bullmq';
+import { CHAIN_SYNC_QUEUE } from '../chain-sync.constants';
 import {
   CHAIN_SYNC_JOB_STORE,
   type ChainSyncJobStore,
@@ -8,10 +9,12 @@ import {
 import type {
   ChainSyncJobRecord,
   ChainSyncPort,
+  EnqueuePublishPolicyInput,
   EnqueueRegisterAgentInput,
+  EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
+  EnqueueSetProviderStatusInput,
 } from '../ports/chain-sync.port';
-import { CHAIN_SYNC_QUEUE } from '../chain-sync.constants';
 
 @Injectable()
 export class BullmqChainSyncAdapter implements ChainSyncPort {
@@ -27,10 +30,10 @@ export class BullmqChainSyncAdapter implements ChainSyncPort {
   ): Promise<ChainSyncJobRecord> {
     const job = await this.jobs.create({
       workspaceId: input.workspaceId,
+      entityType: 'AGENT',
       entityId: input.agentId,
       operation: 'REGISTER_AGENT',
       payload: {},
-      supersedeSameOperation: false,
     });
     await this.dispatch(job.id);
     return toRecord(job);
@@ -41,9 +44,54 @@ export class BullmqChainSyncAdapter implements ChainSyncPort {
   ): Promise<ChainSyncJobRecord> {
     const job = await this.jobs.create({
       workspaceId: input.workspaceId,
+      entityType: 'AGENT',
       entityId: input.agentId,
       operation: 'SET_AGENT_STATUS',
       payload: { status: input.status },
+      supersedeSameOperation: true,
+    });
+    await this.dispatch(job.id);
+    return toRecord(job);
+  }
+
+  async enqueuePublishPolicy(
+    input: EnqueuePublishPolicyInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'POLICY',
+      entityId: input.agentId,
+      operation: 'PUBLISH_POLICY',
+      payload: { policyId: input.policyId },
+      supersedeSameOperation: true,
+    });
+    await this.dispatch(job.id);
+    return toRecord(job);
+  }
+
+  async enqueueRegisterProvider(
+    input: EnqueueRegisterProviderInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'PROVIDER',
+      entityId: input.providerKey,
+      operation: 'REGISTER_PROVIDER',
+      payload: { serviceId: input.serviceId },
+    });
+    await this.dispatch(job.id);
+    return toRecord(job);
+  }
+
+  async enqueueSetProviderStatus(
+    input: EnqueueSetProviderStatusInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'PROVIDER',
+      entityId: input.providerKey,
+      operation: 'SET_PROVIDER_STATUS',
+      payload: { serviceId: input.serviceId },
       supersedeSameOperation: true,
     });
     await this.dispatch(job.id);
@@ -77,14 +125,8 @@ function toRecord(job: {
   id: string;
   workspaceId: string;
   entityId: string;
-  operation: 'REGISTER_AGENT' | 'SET_AGENT_STATUS';
-  status:
-    | 'PENDING'
-    | 'PROCESSING'
-    | 'SUCCEEDED'
-    | 'FAILED'
-    | 'SUPERSEDED'
-    | 'SKIPPED';
+  operation: ChainSyncJobRecord['operation'];
+  status: ChainSyncJobRecord['status'];
 }): ChainSyncJobRecord {
   return {
     id: job.id,

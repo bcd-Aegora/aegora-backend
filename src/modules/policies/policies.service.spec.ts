@@ -33,6 +33,7 @@ describe('PoliciesService', () => {
   let agents: InMemoryAgentRepository;
   let policies: InMemoryPolicyRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
+  let chainSync: RecordingChainSyncAdapter;
   let service: PoliciesService;
   let agentId: string;
 
@@ -40,13 +41,15 @@ describe('PoliciesService', () => {
     agents = new InMemoryAgentRepository();
     policies = new InMemoryPolicyRepository();
     workspaceAccess = new InMemoryWorkspaceAccess();
+    chainSync = new RecordingChainSyncAdapter();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
-    const agentsService = new AgentsService(
-      agents,
+    const agentsService = new AgentsService(agents, workspaceAccess, chainSync);
+    service = new PoliciesService(
+      policies,
+      agentsService,
       workspaceAccess,
-      new RecordingChainSyncAdapter(),
+      chainSync,
     );
-    service = new PoliciesService(policies, agentsService, workspaceAccess);
 
     const agent = await agentsService.create({
       workspaceId,
@@ -78,6 +81,10 @@ describe('PoliciesService', () => {
     expect(v2.version).toBe(2);
     expect(v2.status).toBe(PolicyStatuses.ACTIVE);
     expect(v2.supersedesPolicyId).toBe(v1.id);
+    expect(chainSync.publishPolicyCalls).toEqual([
+      { workspaceId, agentId, policyId: v1.id },
+      { workspaceId, agentId, policyId: v2.id },
+    ]);
 
     const history = await service.listForAgent(
       workspaceId,

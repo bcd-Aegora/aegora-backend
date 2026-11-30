@@ -45,6 +45,7 @@ describe('Releasing budget that can no longer be spent (database)', () => {
       new PrismaPolicyRepository(prisma),
       agents,
       access,
+      new RecordingChainSyncAdapter(),
     );
     approvals = new PrismaApprovalRepository(prisma);
     budget = new PrismaBudgetAdapter(prisma);

@@ -41,6 +41,7 @@ describe('vendored Aegora ABIs', () => {
       'getAgent',
       'registerProvider',
       'setProviderStatus',
+      'setProviderPayTo',
       'getProvider',
       'anchorPolicy',
       'getPolicy',

@@ -1,5 +1,6 @@
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { RecordingChainSyncAdapter } from '../chain-sync/infrastructure/recording-chain-sync.adapter';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { ProviderStatuses, ServiceStatuses } from './domain/provider-status';
 import { InMemoryProviderRepository } from './infrastructure/in-memory-provider.repository';
@@ -12,6 +13,7 @@ describe('ProvidersService', () => {
   let repo: InMemoryProviderRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
   let metrics: InMemoryServiceMetricsAdapter;
+  let chainSync: RecordingChainSyncAdapter;
   let service: ProvidersService;
 
   beforeEach(() => {
@@ -19,7 +21,8 @@ describe('ProvidersService', () => {
     workspaceAccess = new InMemoryWorkspaceAccess();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     metrics = new InMemoryServiceMetricsAdapter();
-    service = new ProvidersService(repo, workspaceAccess, metrics);
+    chainSync = new RecordingChainSyncAdapter();
+    service = new ProvidersService(repo, workspaceAccess, metrics, chainSync);
   });
 
   it('creates a provider and paid service with payTo', async () => {
@@ -43,6 +46,13 @@ describe('ProvidersService', () => {
     });
     expect(paid.payTo).toBe('0x00000000000000000000000000000000000000a1');
     expect(paid.status).toBe(ServiceStatuses.ACTIVE);
+    expect(chainSync.registerProviderCalls).toEqual([
+      {
+        workspaceId,
+        providerKey: 'prov_demo',
+        serviceId: paid.id,
+      },
+    ]);
   });
 
   it('resolves active payTo by externalKey', async () => {

@@ -59,6 +59,10 @@ export type ChainPort = {
     providerId: string,
     status: ManagedEntityStatus,
   ): Promise<ChainWriteResult>;
+  setProviderPayTo(
+    providerId: string,
+    payTo: string,
+  ): Promise<ChainWriteResult>;
   anchorPolicy(
     agentId: string,
     policyHash: string,

@@ -16,7 +16,7 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
       if (input.supersedeSameOperation) {
         await tx.chainSyncJob.updateMany({
           where: {
-            entityType: 'AGENT',
+            entityType: input.entityType,
             entityId: input.entityId,
             operation: input.operation,
             status: { in: ['PENDING', 'FAILED', 'PROCESSING'] },
@@ -32,7 +32,7 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
       const row = await tx.chainSyncJob.create({
         data: {
           workspaceId: input.workspaceId,
-          entityType: 'AGENT',
+          entityType: input.entityType,
           entityId: input.entityId,
           operation: input.operation,
           payload: (input.payload ?? {}) as Prisma.InputJsonValue,
@@ -105,9 +105,9 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
 function toStored(row: {
   id: string;
   workspaceId: string;
-  entityType: 'AGENT';
+  entityType: ChainSyncStoredJob['entityType'];
   entityId: string;
-  operation: 'REGISTER_AGENT' | 'SET_AGENT_STATUS';
+  operation: ChainSyncStoredJob['operation'];
   payload: Prisma.JsonValue;
   status:
     | 'PENDING'

@@ -1,11 +1,15 @@
+import type { ChainSyncOperation } from './chain-sync.port';
+
 export const CHAIN_SYNC_JOB_STORE = Symbol('CHAIN_SYNC_JOB_STORE');
+
+export type ChainSyncEntityType = 'AGENT' | 'POLICY' | 'PROVIDER';
 
 export type ChainSyncStoredJob = {
   id: string;
   workspaceId: string;
-  entityType: 'AGENT';
+  entityType: ChainSyncEntityType;
   entityId: string;
-  operation: 'REGISTER_AGENT' | 'SET_AGENT_STATUS';
+  operation: ChainSyncOperation;
   payload: Record<string, unknown>;
   status:
     | 'PENDING'
@@ -21,10 +25,11 @@ export type ChainSyncStoredJob = {
 
 export type CreateChainSyncJobInput = {
   workspaceId: string;
+  entityType: ChainSyncEntityType;
   entityId: string;
-  operation: 'REGISTER_AGENT' | 'SET_AGENT_STATUS';
+  operation: ChainSyncOperation;
   payload?: Record<string, unknown>;
-  /** When set, older PENDING/FAILED jobs with this operation for the entity become SUPERSEDED. */
+  /** When set, older PENDING/FAILED/PROCESSING jobs with this operation for the entity become SUPERSEDED. */
   supersedeSameOperation?: boolean;
 };
 

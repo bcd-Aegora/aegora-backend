@@ -533,6 +533,37 @@ export class EthersChainAdapter implements ChainPort, OnModuleInit {
     );
   }
 
+  async setProviderPayTo(
+    backendId: string,
+    payTo: string,
+  ): Promise<ChainWriteResult> {
+    const id = toProviderBytes32(backendId);
+    const provider = await this.registry.getProvider(id);
+    if (Number(provider.status) === 0) {
+      throw new ChainRevertError(
+        'Registry: unknown provider',
+        'AegoraRegistry',
+        'setProviderPayTo',
+      );
+    }
+    if (String(provider.payTo).toLowerCase() === payTo.toLowerCase()) {
+      return this.findEventResult(
+        this.registry,
+        'ProviderPayToUpdated',
+        'AegoraRegistry',
+        [id],
+        (args) => String(args.payTo).toLowerCase() === payTo.toLowerCase(),
+      );
+    }
+    return this.send(
+      this.registry,
+      'operator',
+      'AegoraRegistry',
+      'setProviderPayTo',
+      [id, payTo],
+    );
+  }
+
   async anchorPolicy(
     backendId: string,
     policyHash: string,

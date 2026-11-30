@@ -99,6 +99,7 @@ describe('PreflightService', () => {
       policies,
       agentsService,
       workspaceAccess,
+      new RecordingChainSyncAdapter(),
     );
     service = new PreflightService(
       agentsService,
@@ -307,6 +308,7 @@ describe('PreflightService', () => {
       policies,
       agentsService,
       workspaceAccess,
+      new RecordingChainSyncAdapter(),
     );
     const localService = new PreflightService(
       agentsService,
@@ -357,6 +359,7 @@ describe('PreflightService', () => {
       policies,
       agentsService,
       workspaceAccess,
+      new RecordingChainSyncAdapter(),
     );
     const localService = new PreflightService(
       agentsService,
@@ -427,6 +430,7 @@ describe('PreflightService', () => {
       policies,
       agentsService,
       workspaceAccess,
+      new RecordingChainSyncAdapter(),
     );
     const slowTrust = new ControllableTrust();
     const slowRisk = new ControllableRisk();
@@ -491,7 +495,12 @@ describe('PreflightService', () => {
       catalog = { payTo: `0x${'a'.repeat(40)}` };
       const local = new PreflightService(
         agentsService,
-        new PoliciesService(policies, agentsService, workspaceAccess),
+        new PoliciesService(
+          policies,
+          agentsService,
+          workspaceAccess,
+          new RecordingChainSyncAdapter(),
+        ),
         store,
         trust,
         new InMemoryRiskAdapter(store),
@@ -567,6 +576,7 @@ describe('PreflightService', () => {
         policies,
         agentsService,
         workspaceAccess,
+        new RecordingChainSyncAdapter(),
       ).createVersion({
         workspaceId,
         userSubject,
@@ -616,7 +626,12 @@ describe('PreflightService', () => {
       catalog = { payTo: payToA };
       const local = new PreflightService(
         agentsService,
-        new PoliciesService(policies, agentsService, workspaceAccess),
+        new PoliciesService(
+          policies,
+          agentsService,
+          workspaceAccess,
+          new RecordingChainSyncAdapter(),
+        ),
         store,
         trust,
         new InMemoryRiskAdapter(store),

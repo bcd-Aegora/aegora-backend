@@ -29,6 +29,9 @@ export class DisabledChainAdapter implements ChainPort {
   setProviderStatus(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }
+  setProviderPayTo(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
   anchorPolicy(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }

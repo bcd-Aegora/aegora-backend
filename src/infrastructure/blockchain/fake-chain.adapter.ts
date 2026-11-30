@@ -121,12 +121,17 @@ export class FakeChainAdapter implements ChainPort {
     _metadataHash?: string,
   ): Promise<ChainWriteResult> {
     const id = toProviderBytes32(providerId);
-    if (this.providers.has(id))
+    const current = this.providers.get(id);
+    if (current) {
+      if (current.payTo.toLowerCase() === payTo.toLowerCase()) {
+        return { txHash: null, blockNumber: this.sequence, alreadyDone: true };
+      }
       throw new ChainRevertError(
         'Registry: provider exists',
         'AegoraRegistry',
         'registerProvider',
       );
+    }
     this.providers.set(id, { status: 'ACTIVE', payTo });
     return this.tx();
   }
@@ -145,6 +150,21 @@ export class FakeChainAdapter implements ChainPort {
     current.status = status;
     return this.tx();
   }
+  async setProviderPayTo(
+    providerId: string,
+    payTo: string,
+  ): Promise<ChainWriteResult> {
+    const id = toProviderBytes32(providerId);
+    const current = this.providers.get(id);
+    if (!current)
+      throw new ChainRevertError(
+        'Registry: unknown provider',
+        'AegoraRegistry',
+        'setProviderPayTo',
+      );
+    current.payTo = payTo;
+    return this.tx();
+  }
   async anchorPolicy(
     agentId: string,
     policyHash: string,
@@ -153,6 +173,14 @@ export class FakeChainAdapter implements ChainPort {
     const id = toAgentBytes32(agentId);
     const current = this.policies.get(id);
     const normalized = normalizePolicyHash(policyHash);
+    if (
+      current &&
+      current.hash === normalized &&
+      current.version === version &&
+      !current.revoked
+    ) {
+      return { txHash: null, blockNumber: this.sequence, alreadyDone: true };
+    }
     if (current && version <= current.version)
       throw new ChainRevertError(
         'Registry: version not increasing',

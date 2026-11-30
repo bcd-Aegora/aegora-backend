@@ -1,6 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import {
+  CHAIN_SYNC_PORT,
+  type ChainSyncPort,
+} from '../chain-sync/ports/chain-sync.port';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
@@ -25,6 +29,7 @@ export class ProvidersService {
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Inject(SERVICE_METRICS_PORT)
     private readonly metrics: ServiceMetricsPort,
+    @Inject(CHAIN_SYNC_PORT) private readonly chainSync: ChainSyncPort,
   ) {}
 
   async createProvider(command: {
@@ -104,7 +109,7 @@ export class ProvidersService {
       );
     }
 
-    return this.providers.createService({
+    const created = await this.providers.createService({
       workspaceId: command.workspaceId,
       providerId: command.providerId,
       externalKey: command.externalKey,
@@ -114,6 +119,13 @@ export class ProvidersService {
       category: command.category,
       actorSubject: command.userSubject,
     });
+
+    await this.chainSync.enqueueRegisterProvider({
+      workspaceId: created.workspaceId,
+      providerKey: created.externalKey,
+      serviceId: created.id,
+    });
+    return created;
   }
 
   async listServices(
@@ -239,6 +251,12 @@ export class ProvidersService {
         404,
       );
     }
+
+    await this.chainSync.enqueueSetProviderStatus({
+      workspaceId: updated.workspaceId,
+      providerKey: updated.externalKey,
+      serviceId: updated.id,
+    });
     return updated;
   }
 
