@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
@@ -7,6 +7,10 @@ import {
   WorkspacePermissions,
   type WorkspacePermission,
 } from '../identity/workspace-permissions';
+import {
+  CHAIN_SYNC_PORT,
+  type ChainSyncPort,
+} from '../chain-sync/ports/chain-sync.port';
 import type { AgentRecord, UpdateAgentInput } from './domain/agent';
 import {
   AgentStatuses,
@@ -38,9 +42,12 @@ export type WorkspaceScopedCommand = {
 
 @Injectable()
 export class AgentsService {
+  private readonly logger = new Logger(AgentsService.name);
+
   constructor(
     @Inject(AGENT_REPOSITORY) private readonly agents: AgentRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(CHAIN_SYNC_PORT) private readonly chainSync: ChainSyncPort,
   ) {}
 
   async create(command: CreateAgentCommand): Promise<AgentRecord> {
@@ -50,7 +57,7 @@ export class AgentsService {
       WorkspacePermissions.AGENTS_WRITE,
     );
 
-    return this.agents.create({
+    const created = await this.agents.create({
       workspaceId: command.workspaceId,
       name: command.name,
       walletLabel: command.walletLabel,
@@ -59,6 +66,9 @@ export class AgentsService {
       walletCustody: command.walletCustody,
       network: command.network,
     });
+
+    await this.enqueueRegister(created);
+    return created;
   }
 
   async list(workspaceId: string, userSubject: string): Promise<AgentRecord[]> {
@@ -149,7 +159,40 @@ export class AgentsService {
     if (!updated) {
       throw new AppError(ErrorCodes.AGENT_NOT_FOUND, 'Agent not found', 404);
     }
+
+    await this.enqueueStatus(updated);
     return updated;
+  }
+
+  private async enqueueRegister(agent: AgentRecord): Promise<void> {
+    try {
+      await this.chainSync.enqueueRegisterAgent({
+        workspaceId: agent.workspaceId,
+        agentId: agent.id,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Agent ${agent.id} created but Registry sync enqueue failed: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  private async enqueueStatus(agent: AgentRecord): Promise<void> {
+    try {
+      await this.chainSync.enqueueSetAgentStatus({
+        workspaceId: agent.workspaceId,
+        agentId: agent.id,
+        status: agent.status,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Agent ${agent.id} status ${agent.status} saved but Registry sync enqueue failed: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
   }
 
   private async requireWorkspaceAgent(

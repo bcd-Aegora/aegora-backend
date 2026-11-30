@@ -92,6 +92,25 @@ enum ServiceStatus {
   REVOKED
 }
 
+/// Outbox for Registry lifecycle writes (ADR-0011). Postgres is authoritative; the worker applies these.
+enum ChainSyncEntityType {
+  AGENT
+}
+
+enum ChainSyncOperation {
+  REGISTER_AGENT
+  SET_AGENT_STATUS
+}
+
+enum ChainSyncJobStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  SUPERSEDED
+  SKIPPED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -419,6 +438,29 @@ model BudgetHold {
   @@unique([workspaceId, agentId, idempotencyKey])
   @@index([workspaceId, agentId, dayUtc, status])
   @@map("budget_holds")
+}
+
+/// Pending or finished write that keeps AegoraRegistry in step with Postgres (ADR-0011).
+model ChainSyncJob {
+  id           String               @id @default(cuid())
+  workspaceId  String               @map("workspace_id")
+  entityType   ChainSyncEntityType  @map("entity_type")
+  entityId     String               @map("entity_id")
+  operation    ChainSyncOperation
+  /// Operation-specific fields (e.g. status for SET_AGENT_STATUS).
+  payload      Json                 @default("{}")
+  status       ChainSyncJobStatus   @default(PENDING)
+  attemptCount Int                  @default(0) @map("attempt_count")
+  lastError    String?              @map("last_error")
+  txHash       String?              @map("tx_hash")
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+  processedAt  DateTime?            @map("processed_at")
+
+  @@index([status, createdAt])
+  @@index([entityType, entityId, status])
+  @@index([workspaceId, createdAt])
+  @@map("chain_sync_jobs")
 }
 
 /// Operational incident that fail-closes preflight for an agent or whole workspace.

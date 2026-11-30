@@ -3,6 +3,7 @@ import type { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { AgentsService } from '../../src/modules/agents/agents.service';
 import { PrismaAgentRepository } from '../../src/modules/agents/infrastructure/prisma-agent.repository';
+import { RecordingChainSyncAdapter } from '../../src/modules/chain-sync/infrastructure/recording-chain-sync.adapter';
 import { InMemoryWorkspaceAccess } from '../../src/modules/identity/in-memory-workspace-access';
 import { PrismaPolicyRepository } from '../../src/modules/policies/infrastructure/prisma-policy.repository';
 import { PoliciesService } from '../../src/modules/policies/policies.service';
@@ -32,7 +33,11 @@ describe('Preflight under concurrency (database)', () => {
     } as unknown as ConfigService);
     const access = new InMemoryWorkspaceAccess();
     access.seed({ workspaceId, userSubject, role: 'OWNER' });
-    agents = new AgentsService(new PrismaAgentRepository(prisma), access);
+    agents = new AgentsService(
+      new PrismaAgentRepository(prisma),
+      access,
+      new RecordingChainSyncAdapter(),
+    );
     policies = new PoliciesService(
       new PrismaPolicyRepository(prisma),
       agents,

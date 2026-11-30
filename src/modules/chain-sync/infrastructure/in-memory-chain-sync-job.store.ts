@@ -1,0 +1,97 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type {
+  ChainSyncJobStore,
+  ChainSyncStoredJob,
+  CreateChainSyncJobInput,
+} from '../ports/chain-sync-job.store';
+
+@Injectable()
+export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
+  private readonly jobs = new Map<string, ChainSyncStoredJob>();
+
+  clear(): void {
+    this.jobs.clear();
+  }
+
+  list(): ChainSyncStoredJob[] {
+    return [...this.jobs.values()].map((job) => ({
+      ...job,
+      payload: { ...job.payload },
+    }));
+  }
+
+  async create(input: CreateChainSyncJobInput): Promise<ChainSyncStoredJob> {
+    if (input.supersedeSameOperation) {
+      for (const job of this.jobs.values()) {
+        if (
+          job.entityId === input.entityId &&
+          job.operation === input.operation &&
+          (job.status === 'PENDING' ||
+            job.status === 'FAILED' ||
+            job.status === 'PROCESSING')
+        ) {
+          job.status = 'SUPERSEDED';
+          job.lastError = 'Superseded by a newer lifecycle write';
+        }
+      }
+    }
+
+    const stored: ChainSyncStoredJob = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      entityType: 'AGENT',
+      entityId: input.entityId,
+      operation: input.operation,
+      payload: { ...input.payload },
+      status: 'PENDING',
+      attemptCount: 0,
+      lastError: null,
+      txHash: null,
+    };
+    this.jobs.set(stored.id, stored);
+    return { ...stored, payload: { ...stored.payload } };
+  }
+
+  async findById(id: string): Promise<ChainSyncStoredJob | null> {
+    const job = this.jobs.get(id);
+    return job ? { ...job, payload: { ...job.payload } } : null;
+  }
+
+  async claimForProcessing(id: string): Promise<ChainSyncStoredJob | null> {
+    const job = this.jobs.get(id);
+    if (
+      !job ||
+      (job.status !== 'PENDING' &&
+        job.status !== 'FAILED' &&
+        job.status !== 'PROCESSING')
+    ) {
+      return null;
+    }
+    job.status = 'PROCESSING';
+    job.attemptCount += 1;
+    return { ...job, payload: { ...job.payload } };
+  }
+
+  async markSucceeded(id: string, txHash: string | null): Promise<void> {
+    const job = this.jobs.get(id);
+    if (!job) return;
+    job.status = 'SUCCEEDED';
+    job.txHash = txHash;
+    job.lastError = null;
+  }
+
+  async markFailed(id: string, error: string): Promise<void> {
+    const job = this.jobs.get(id);
+    if (!job) return;
+    job.status = 'FAILED';
+    job.lastError = error.slice(0, 2000);
+  }
+
+  async markSkipped(id: string, detail: string): Promise<void> {
+    const job = this.jobs.get(id);
+    if (!job) return;
+    job.status = 'SKIPPED';
+    job.lastError = detail.slice(0, 2000);
+  }
+}
