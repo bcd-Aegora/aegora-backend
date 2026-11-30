@@ -5,6 +5,7 @@ import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
+import { noDecisions, type DecisionCounts } from '../domain/decision-counts';
 import type { PreflightResult } from '../domain/preflight-result';
 import type {
   PersistPreflightInput,
@@ -149,6 +150,23 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
       }
       throw error;
     }
+  }
+
+  async countByDecision(
+    workspaceId: string,
+    from: Date,
+    to: Date,
+  ): Promise<DecisionCounts> {
+    const groups = await this.prisma.policyDecision.groupBy({
+      by: ['decision'],
+      where: { workspaceId, evaluatedAt: { gte: from, lt: to } },
+      _count: { _all: true },
+    });
+    const counts = noDecisions();
+    for (const group of groups) {
+      counts[group.decision as Decision] = group._count._all;
+    }
+    return counts;
   }
 
   private async resolveUniqueConflict(

@@ -1,7 +1,8 @@
-import { Body, Controller, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiSecurity,
   ApiTags,
@@ -12,6 +13,11 @@ import {
   type WorkspaceContext,
 } from '../identity/workspace-context';
 import { CreatePreflightDto } from './dto/create-preflight.dto';
+import {
+  DecisionCountsQueryDto,
+  DecisionCountsResponseDto,
+  toDecisionCountsResponse,
+} from './dto/decision-counts.dto';
 import {
   PreflightResponseDto,
   toPreflightResponse,
@@ -24,6 +30,23 @@ import { PreflightService } from './preflight.service';
 @Controller('preflight')
 export class PreflightController {
   constructor(private readonly preflightService: PreflightService) {}
+
+  @Get('decision-counts')
+  @ApiOperation({
+    summary: 'Count preflight decisions in the workspace for one UTC day',
+  })
+  @ApiOkResponse({ type: DecisionCountsResponseDto })
+  async decisionCounts(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Query() query: DecisionCountsQueryDto,
+  ): Promise<DecisionCountsResponseDto> {
+    const result = await this.preflightService.countDecisions({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      day: query.day,
+    });
+    return toDecisionCountsResponse(result);
+  }
 
   @Post()
   @ApiOperation({

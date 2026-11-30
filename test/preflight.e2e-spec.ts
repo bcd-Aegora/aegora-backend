@@ -271,4 +271,87 @@ describe('Preflight API (e2e)', () => {
     expect(second.body.requestId).toBe(first.body.requestId);
     expect(second.body.decisionId).toBe(first.body.decisionId);
   });
+
+  describe('decision counts', () => {
+    const today = () => new Date().toISOString().slice(0, 10);
+
+    async function preflight(amountBaseUnits: string, name: string) {
+      const response = await request(app.getHttpServer())
+        .post('/v1/preflight')
+        .set('authorization', 'Bearer test-token')
+        .set('x-workspace-id', workspaceId)
+        .send({
+          agentId,
+          idempotencyKey: `e2e-counts-${name}`,
+          amountBaseUnits,
+          asset: 'USDC',
+          network: 'eip155:84532',
+          providerId: `prov_${name}`,
+          category: 'data',
+        })
+        .expect(201);
+      return response.body.decision as string;
+    }
+
+    function counts(query = '', workspace = workspaceId) {
+      return request(app.getHttpServer())
+        .get(`/v1/preflight/decision-counts${query}`)
+        .set('authorization', 'Bearer test-token')
+        .set('x-workspace-id', workspace);
+    }
+
+    it('counts every decision today, including blocked requests', async () => {
+      expect(await preflight('50000', 'allow')).toBe('ALLOW');
+      expect(await preflight('150000', 'review')).toBe('REVIEW');
+      expect(await preflight('300000', 'block-1')).toBe('BLOCK');
+      expect(await preflight('300000', 'block-2')).toBe('BLOCK');
+      // A retry with the same key is the same decision, not a new one.
+      await preflight('300000', 'block-2');
+
+      const response = await counts().expect(200);
+
+      expect(response.body).toEqual({
+        day: today(),
+        allow: 1,
+        review: 1,
+        block: 2,
+        total: 4,
+      });
+    });
+
+    it('returns zeros for a day or a workspace without decisions', async () => {
+      await preflight('50000', 'allow');
+      workspaceAccess.seed({
+        workspaceId: 'ws_other',
+        userSubject: 'user-1',
+        role: 'OWNER',
+      });
+
+      const otherDay = await counts('?day=2020-01-01').expect(200);
+      const otherWorkspace = await counts('', 'ws_other').expect(200);
+
+      expect(otherDay.body).toMatchObject({ day: '2020-01-01', total: 0 });
+      expect(otherWorkspace.body).toMatchObject({ total: 0 });
+    });
+
+    it('lets a reviewer read the counts and refuses a non-member', async () => {
+      workspaceAccess.seed({
+        workspaceId,
+        userSubject: 'user-reviewer',
+        role: 'REVIEWER',
+      });
+
+      authState.subject = 'user-reviewer';
+      await counts().expect(200);
+      authState.subject = 'user-outsider';
+      await counts().expect(403);
+    });
+
+    it.each(['yesterday', '2026-02-30', '2026-11-30T00:00:00Z', ''])(
+      'rejects the day "%s"',
+      async (day) => {
+        await counts(`?day=${day}`).expect(400);
+      },
+    );
+  });
 });
