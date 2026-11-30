@@ -15,6 +15,9 @@ import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access'
 import { Decisions } from '../policies/domain/decision';
 import { PaymentAuthorizationStatuses } from './domain/payment-authorization-status';
 import { TransactionStatuses } from './domain/transaction-status';
+import type { GovernanceState } from './ports/governance-state.port';
+import type { SettlementContext } from './ports/settlement-context.port';
+import { AgentStatuses } from '../agents/domain/agent-status';
 import { InMemoryPaymentAuthorizationRepository } from './infrastructure/in-memory-payment-authorization.repository';
 import { InMemorySettlementContext } from './infrastructure/in-memory-settlement-context';
 import { InMemoryTransactionRepository } from './infrastructure/in-memory-transaction.repository';
@@ -46,8 +49,22 @@ describe('PaymentsService', () => {
   let receiptsService: ReceiptsService;
   let serviceMetrics: InMemoryServiceMetricsAdapter;
   let service: PaymentsService;
+  let governance: GovernanceState;
+  /** Recipient the resolver returns at settlement; null uses the static one. */
+  let currentPayTo: string | null;
 
   beforeEach(() => {
+    governance = {
+      agentStatus: AgentStatuses.ACTIVE,
+      activePolicy: {
+        version: 1,
+        policyHash: 'hash',
+        activeFrom: null,
+        expiresAt: null,
+      },
+      incidentActive: false,
+    };
+    currentPayTo = null;
     transactions = new InMemoryTransactionRepository();
     contexts = new InMemorySettlementContext();
     authorizations = new InMemoryPaymentAuthorizationRepository();
@@ -73,12 +90,15 @@ describe('PaymentsService', () => {
       paymentManager,
       {
         resolve: (_workspaceId: string, providerId: string) =>
-          new StaticPayToResolver(config).resolve(workspaceId, providerId),
+          currentPayTo
+            ? Promise.resolve(currentPayTo)
+            : new StaticPayToResolver(config).resolve(workspaceId, providerId),
       },
       new StaticAssetAddressResolver(config),
       new StubPaymentAdapter(authorizations),
       approvals,
       workspaceAccess,
+      { read: () => Promise.resolve(governance) },
       undefined,
       receiptsService,
       serviceMetrics,
@@ -95,6 +115,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
@@ -157,6 +179,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
@@ -193,6 +217,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.BLOCK,
       reasonCodes: [],
@@ -241,6 +267,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.REVIEW,
       reasonCodes: [],
@@ -294,6 +322,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.REVIEW,
       reasonCodes: [],
@@ -327,6 +357,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
@@ -358,6 +390,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_stub_fail',
       category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
@@ -380,6 +414,174 @@ describe('PaymentsService', () => {
     ).toBe(PaymentAuthorizationStatuses.CONSUMED);
   });
 
+  describe('rechecks before paying', () => {
+    const MINUTE = 60_000;
+    const paymentRequestId = 'prq_recheck';
+    const seenPayTo = '0x00000000000000000000000000000000000000a1';
+    const otherPayTo = '0x00000000000000000000000000000000000000b2';
+    const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
+
+    function seed(overrides: Partial<SettlementContext> = {}) {
+      contexts.seed({
+        paymentRequestId,
+        workspaceId,
+        agentId: 'agt_1',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: null,
+        payToSnapshot: null,
+        evaluatedAt: now,
+        requestFingerprint: 'fp_test',
+        decision: Decisions.ALLOW,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash: 'hash',
+        approvalId: null,
+        correlationId: null,
+        ...overrides,
+      });
+    }
+
+    async function seedApproved(decidedAt: Date) {
+      const approval = await approvals.create({
+        workspaceId,
+        agentId: 'agt_1',
+        paymentRequestId,
+        policyDecisionId: 'dec_recheck',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: null,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash: 'hash',
+        expiresAt: at(60 * MINUTE),
+      });
+      await approvals.decide({
+        id: approval.id,
+        status: ApprovalStatuses.APPROVED,
+        decidedBySubject: userSubject,
+        decidedAt,
+        decisionNote: null,
+      });
+      seed({ decision: Decisions.REVIEW, approvalId: approval.id });
+    }
+
+    const settle = (when: Date = now) =>
+      service.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId,
+        now: when,
+      });
+
+    async function expectDenied(
+      attempt: Promise<unknown>,
+      message: RegExp,
+      code: string = ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+    ) {
+      await expect(attempt).rejects.toMatchObject({
+        code,
+        message: expect.stringMatching(message) as string,
+      });
+      // Nothing was authorized or recorded, so nothing could be paid.
+      expect(
+        await authorizations.findByPaymentRequestId(paymentRequestId),
+      ).toBeNull();
+      expect(
+        await transactions.findByPaymentRequestId(paymentRequestId),
+      ).toBeNull();
+    }
+
+    it.each([AgentStatuses.PAUSED, AgentStatuses.REVOKED])(
+      'denies when the agent is %s after preflight',
+      async (status) => {
+        seed();
+        governance.agentStatus = status;
+        await expectDenied(settle(), /agent/i);
+      },
+    );
+
+    it('denies while an incident is active', async () => {
+      seed();
+      governance.incidentActive = true;
+      await expectDenied(settle(), /incident/i);
+    });
+
+    it('denies when a newer policy version is active', async () => {
+      seed();
+      governance.activePolicy = {
+        version: 2,
+        policyHash: 'hash-2',
+        activeFrom: null,
+        expiresAt: null,
+      };
+      await expectDenied(settle(), /policy changed/i);
+    });
+
+    it('denies when the agent has no active policy', async () => {
+      seed();
+      governance.activePolicy = null;
+      await expectDenied(settle(), /policy/i);
+    });
+
+    it('denies once the policy has expired', async () => {
+      seed();
+      governance.activePolicy!.expiresAt = at(MINUTE);
+      await expectDenied(settle(at(2 * MINUTE)), /active window/i);
+    });
+
+    it('settles an ALLOW just inside 15 minutes', async () => {
+      seed();
+      const row = await settle(at(15 * MINUTE - 1));
+      expect(row.status).toBe(TransactionStatuses.SETTLED);
+    });
+
+    it('denies an ALLOW that is 15 minutes old', async () => {
+      seed();
+      await expectDenied(settle(at(15 * MINUTE)), /preflight again/i);
+    });
+
+    it('measures the approved window from the approval, not preflight', async () => {
+      await seedApproved(at(50 * MINUTE));
+      const row = await settle(at(109 * MINUTE));
+      expect(row.status).toBe(TransactionStatuses.SETTLED);
+    });
+
+    it('denies an approval used an hour after it was given', async () => {
+      await seedApproved(now);
+      await expectDenied(
+        settle(at(60 * MINUTE)),
+        /preflight again/i,
+        ErrorCodes.APPROVAL_EXPIRED,
+      );
+    });
+
+    it('settles when the recipient matches preflight, ignoring letter case', async () => {
+      seed({ payToSnapshot: `0x${seenPayTo.slice(2).toUpperCase()}` });
+      currentPayTo = seenPayTo;
+      const row = await settle();
+      expect(row.status).toBe(TransactionStatuses.SETTLED);
+    });
+
+    it('denies when the recipient changed after preflight', async () => {
+      seed({ payToSnapshot: seenPayTo });
+      currentPayTo = otherPayTo;
+      await expectDenied(settle(), /recipient/i);
+    });
+
+    it('still returns a settled payment after the agent is revoked', async () => {
+      seed();
+      const first = await settle();
+      governance.agentStatus = AgentStatuses.REVOKED;
+      const retry = await settle(at(24 * 60 * MINUTE));
+      expect(retry.id).toBe(first.id);
+    });
+  });
+
   describe('on-chain settlement', () => {
     const payTo = '0x00000000000000000000000000000000000000a1';
     const policyHash = 'ab'.repeat(32);
@@ -393,6 +595,7 @@ describe('PaymentsService', () => {
       await chain.registerProvider('prov_1', payTo);
       await chain.anchorPolicy('agt_1', policyHash, 1n);
       budget = { commit: jest.fn(), release: jest.fn() };
+      governance.activePolicy!.policyHash = policyHash;
       onChain = new PaymentsService(
         transactions,
         contexts,
@@ -403,6 +606,7 @@ describe('PaymentsService', () => {
         new VaultPaymentAdapter(chain, authorizations),
         approvals,
         workspaceAccess,
+        { read: () => Promise.resolve(governance) },
         budget as unknown as BudgetPort,
         receiptsService,
         serviceMetrics,
@@ -416,6 +620,8 @@ describe('PaymentsService', () => {
         network: 'eip155:84532',
         providerId: 'prov_1',
         category: null,
+        payToSnapshot: null,
+        evaluatedAt: new Date(),
         requestFingerprint: 'fp_test',
         decision: Decisions.ALLOW,
         reasonCodes: [],
@@ -489,6 +695,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
@@ -506,6 +714,8 @@ describe('PaymentsService', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],

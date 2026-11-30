@@ -20,6 +20,10 @@ import { InMemoryTransactionRepository } from '../src/modules/payments/infrastru
 import { InMemorySettlementContext } from '../src/modules/payments/infrastructure/in-memory-settlement-context';
 import { InProcessPaymentManagerAdapter } from '../src/modules/payments/infrastructure/in-process-payment-manager.adapter';
 import { CatalogPayToResolver } from '../src/modules/payments/infrastructure/catalog-payto.resolver';
+import { ServiceGovernanceStateAdapter } from '../src/modules/payments/infrastructure/service-governance-state.adapter';
+import { GOVERNANCE_STATE_PORT } from '../src/modules/payments/ports/governance-state.port';
+import { InMemoryIncidentAdapter } from '../src/modules/risk/infrastructure/in-memory-incident.adapter';
+import { INCIDENT_PORT } from '../src/modules/risk/ports/incident.port';
 import { StaticAssetAddressResolver } from '../src/modules/payments/infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from '../src/modules/payments/infrastructure/stub-payment.adapter';
 import { PaymentsController } from '../src/modules/payments/payments.controller';
@@ -103,6 +107,13 @@ const sampleRules = {
     CatalogPayToResolver,
     StaticAssetAddressResolver,
     InMemoryWorkspaceAccess,
+    InMemoryIncidentAdapter,
+    ServiceGovernanceStateAdapter,
+    { provide: INCIDENT_PORT, useExisting: InMemoryIncidentAdapter },
+    {
+      provide: GOVERNANCE_STATE_PORT,
+      useExisting: ServiceGovernanceStateAdapter,
+    },
     StubTrustAdapter,
     StubRiskAdapter,
     StubPaymentAdapter,
@@ -235,6 +246,8 @@ describe('Payments API (e2e)', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: new Date(),
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],
@@ -310,6 +323,8 @@ describe('Payments API (e2e)', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: new Date(),
       requestFingerprint: 'fp_test',
       decision: Decisions.BLOCK,
       reasonCodes: [],
@@ -324,6 +339,60 @@ describe('Payments API (e2e)', () => {
       .set('authorization', 'Bearer test-token')
       .set('x-workspace-id', workspaceId)
       .send({ paymentRequestId: 'prq_block_e2e' })
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body.error.code).toBe(ErrorCodes.PAYMENT_SETTLEMENT_DENIED);
+      });
+  });
+
+  it('refuses to pay an ALLOW once the agent is paused', async () => {
+    const preflight = await request(app.getHttpServer())
+      .post('/v1/preflight')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({
+        agentId,
+        idempotencyKey: 'e2e-pay-paused-001',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+      })
+      .expect(201);
+    expect(preflight.body.decision).toBe('ALLOW');
+
+    settlementContexts.seed({
+      paymentRequestId: preflight.body.requestId,
+      workspaceId,
+      agentId,
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: new Date(preflight.body.evaluatedAt),
+      requestFingerprint: 'fp_test',
+      decision: Decisions.ALLOW,
+      reasonCodes: [],
+      policyVersion: preflight.body.policyVersion,
+      policyHash: preflight.body.policyHash,
+      approvalId: null,
+      correlationId: preflight.body.correlationId,
+    });
+
+    await request(app.getHttpServer())
+      .post(`/v1/agents/${agentId}/pause`)
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .expect((res) => expect(res.status).toBeLessThan(300));
+
+    await request(app.getHttpServer())
+      .post('/v1/payments/settle')
+      .set('authorization', 'Bearer test-token')
+      .set('x-workspace-id', workspaceId)
+      .send({ paymentRequestId: preflight.body.requestId })
       .expect(409)
       .expect(({ body }) => {
         expect(body.error.code).toBe(ErrorCodes.PAYMENT_SETTLEMENT_DENIED);
@@ -347,6 +416,8 @@ describe('Payments API (e2e)', () => {
       network: 'eip155:84532',
       providerId: 'prov_1',
       category: null,
+      payToSnapshot: null,
+      evaluatedAt: new Date(),
       requestFingerprint: 'fp_test',
       decision: Decisions.ALLOW,
       reasonCodes: [],

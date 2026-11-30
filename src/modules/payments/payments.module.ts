@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BlockchainModule } from '../../infrastructure/blockchain/blockchain.module';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
+import { AgentsModule } from '../agents/agents.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
+import { PoliciesModule } from '../policies/policies.module';
 import { ProvidersModule } from '../providers/providers.module';
 import { ReceiptsModule } from '../receipts/receipts.module';
 import { RiskModule } from '../risk/risk.module';
@@ -13,12 +15,14 @@ import { PrismaPaymentAuthorizationRepository } from './infrastructure/prisma-pa
 import { PrismaSettlementContextAdapter } from './infrastructure/prisma-settlement-context.adapter';
 import { PrismaTransactionRepository } from './infrastructure/prisma-transaction.repository';
 import { RpcPaymentManagerAdapter } from './infrastructure/rpc-payment-manager.adapter';
+import { ServiceGovernanceStateAdapter } from './infrastructure/service-governance-state.adapter';
 import { StaticAssetAddressResolver } from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
 import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { GOVERNANCE_STATE_PORT } from './ports/governance-state.port';
 import { PAYMENT_AUTHORIZATION_PORT } from './ports/payment-authorization.port';
 import { PAYMENT_MANAGER_PORT } from './ports/payment-manager.port';
 import { PAYMENT_PORT } from './ports/payment.port';
@@ -38,6 +42,8 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     ProvidersModule,
     RiskModule,
     ReceiptsModule,
+    AgentsModule,
+    PoliciesModule,
   ],
   controllers: [PaymentsController],
   providers: [
@@ -52,6 +58,11 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     StubPaymentAdapter,
     X402SandboxPaymentAdapter,
     VaultPaymentAdapter,
+    ServiceGovernanceStateAdapter,
+    {
+      provide: GOVERNANCE_STATE_PORT,
+      useExisting: ServiceGovernanceStateAdapter,
+    },
     {
       provide: TRANSACTION_REPOSITORY,
       useExisting: PrismaTransactionRepository,
