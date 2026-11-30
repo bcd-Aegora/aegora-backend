@@ -108,6 +108,14 @@ export class PreflightService {
         command.providerId,
       )) ?? null;
 
+    // Before the budget is read: requests that can no longer be paid free it.
+    await this.budget?.releaseUnspendable({
+      workspaceId: command.workspaceId,
+      agentId: agent.id,
+      activePolicyVersion: policy.version,
+      now: command.now ?? new Date(),
+    });
+
     const [trust, risk] = await Promise.all([
       this.trust.getProviderTrust({
         workspaceId: command.workspaceId,

@@ -149,6 +149,25 @@ export class PaymentsService {
       );
     }
 
+    // Pay only against a live reservation, and keep it until the outcome.
+    if (
+      this.budget &&
+      !(await this.budget.claimForSettlement(context.paymentRequestId, now))
+    ) {
+      // A concurrent settle may have paid and committed it already.
+      const winner = await this.transactions.findByPaymentRequestId(
+        context.paymentRequestId,
+      );
+      if (winner) {
+        return this.withDecisionEvidence(winner, context);
+      }
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Budget reservation is no longer held: run preflight again',
+        409,
+      );
+    }
+
     const expiresAt = new Date(now.getTime() + AUTHORIZATION_TTL_MS);
     const authorization = await this.authorizations.authorize({
       paymentRequestId: context.paymentRequestId,

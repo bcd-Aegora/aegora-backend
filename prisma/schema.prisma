@@ -411,6 +411,8 @@ model BudgetHold {
   orderId          String?          @map("order_id")
   dayUtc           DateTime         @map("day_utc") @db.Date
   status           BudgetHoldStatus @default(OPEN)
+  /** When settlement last claimed the hold; protects it while a payment starts. */
+  settlementClaimedAt DateTime?     @map("settlement_claimed_at")
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 

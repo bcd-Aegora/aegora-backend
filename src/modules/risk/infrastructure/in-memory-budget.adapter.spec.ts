@@ -211,6 +211,39 @@ describe('InMemoryBudgetAdapter', () => {
     });
   });
 
+  it('frees an unclaimed reservation only after the ALLOW settlement window', async () => {
+    const reserved = await budget.tryReserve({
+      workspaceId,
+      agentId,
+      idempotencyKey: 'idem-old',
+      ...purchase('idem-old'),
+      amountBaseUnits: '100',
+      dailyBudgetBaseUnits: '1000',
+      now,
+    });
+    const id = reserved.ok ? reserved.paymentRequestId : '';
+    const release = (minutes: number) =>
+      budget.releaseUnspendable({
+        workspaceId,
+        agentId,
+        activePolicyVersion: 1,
+        now: new Date(now.getTime() + minutes * 60_000),
+      });
+    const held = () =>
+      budget.sumOpenHoldsBaseUnits(workspaceId, agentId, utcDayStart(now));
+
+    await release(14);
+    await expect(held()).resolves.toBe('100');
+
+    await budget.claimForSettlement(id, new Date(now.getTime() + 14 * 60_000));
+    await release(20);
+    await expect(held()).resolves.toBe('100');
+
+    await release(30);
+    await expect(held()).resolves.toBe('0');
+    await expect(budget.claimForSettlement(id, now)).resolves.toBe(false);
+  });
+
   it('counts reservations against the velocity limit', async () => {
     const reserve = (name: string) =>
       budget.tryReserve({

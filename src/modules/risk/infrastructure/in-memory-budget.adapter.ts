@@ -17,10 +17,12 @@ import {
   sumBaseUnitStrings,
   wouldExceedBudget,
 } from '../domain/budget-math';
-import type {
-  BudgetPort,
-  ReserveBudgetResult,
-  TryReserveBudgetInput,
+import {
+  SETTLEMENT_CLAIM_TTL_MS,
+  type BudgetPort,
+  type ReleaseUnspendableInput,
+  type ReserveBudgetResult,
+  type TryReserveBudgetInput,
 } from '../ports/budget.port';
 
 type HoldStatus = 'OPEN' | 'COMMITTED' | 'RELEASED';
@@ -35,6 +37,7 @@ type Hold = {
   status: HoldStatus;
   repeat: TryReserveBudgetInput['repeat'];
   createdAt: Date;
+  settlementClaimedAt: Date | null;
 };
 
 @Injectable()
@@ -156,6 +159,7 @@ export class InMemoryBudgetAdapter implements BudgetPort {
       status: 'OPEN',
       repeat: input.repeat,
       createdAt: now,
+      settlementClaimedAt: null,
     };
     this.byPaymentRequestId.set(paymentRequestId, hold);
     this.byIdempotency.set(idemKey, paymentRequestId);
@@ -175,6 +179,40 @@ export class InMemoryBudgetAdapter implements BudgetPort {
     } finally {
       release();
     }
+  }
+
+  /**
+   * Holds stand in for stored requests here, so only age is known: an open hold
+   * lasts as long as an ALLOW can be settled.
+   */
+  async releaseUnspendable(input: ReleaseUnspendableInput): Promise<void> {
+    const now = input.now.getTime();
+    for (const [paymentRequestId, hold] of this.byPaymentRequestId) {
+      const claimed =
+        hold.settlementClaimedAt !== null &&
+        now - hold.settlementClaimedAt.getTime() < SETTLEMENT_CLAIM_TTL_MS;
+      if (
+        hold.workspaceId === input.workspaceId &&
+        hold.agentId === input.agentId &&
+        hold.status === 'OPEN' &&
+        !claimed &&
+        now - hold.createdAt.getTime() >= ALLOW_SETTLEMENT_TTL_MS
+      ) {
+        await this.release(paymentRequestId);
+      }
+    }
+  }
+
+  async claimForSettlement(
+    paymentRequestId: string,
+    now: Date,
+  ): Promise<boolean> {
+    const hold = this.byPaymentRequestId.get(paymentRequestId);
+    if (!hold || hold.status !== 'OPEN') {
+      return false;
+    }
+    hold.settlementClaimedAt = now;
+    return true;
   }
 
   async commit(paymentRequestId: string): Promise<void> {
