@@ -55,6 +55,12 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.pkg.outputs.ready == 'true'
+      - name: Agent SDK package tests
+        if: steps.pkg.outputs.ready == 'true'
+        working-directory: packages/aegora-agent-sdk
+        run: |
+          npm ci
+          npm test
       - run: npm run format:check --if-present
         if: steps.pkg.outputs.ready == 'true'
       - run: npm run lint

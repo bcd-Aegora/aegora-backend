@@ -17,5 +17,6 @@ export type {
   PreflightBody,
   PreflightInput,
 } from './preflight';
+export { safeForPrompt } from './prompt-safe';
 export { ReasonCodes } from './reason-codes';
 export type { Decision, ReasonCode } from './reason-codes';

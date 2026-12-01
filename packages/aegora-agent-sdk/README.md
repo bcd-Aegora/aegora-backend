@@ -8,6 +8,7 @@ Thin TypeScript client for Aegora agent integrators (PRD F15).
 - Settles **only** after `ALLOW` via `runGuardedPaymentIntent`
 - Typed API errors and reason-code constants
 - Idempotency helpers (`newIdempotencyKey`, `shouldRotateKey`)
+- `safeForPrompt(...)` to redact bearer tokens / private-key shaped fields before LLM context
 
 ## What it does **not** do
 
