@@ -129,13 +129,17 @@ model Workspace {
 model WorkspaceMembership {
   id          String        @id @default(cuid())
   workspaceId String        @map("workspace_id")
+  /// IdP subject, or `pending:email:<normalized>` until first login binds the real sub.
   userSubject String        @map("user_subject")
+  /// Normalized lowercase email when known. Partial unique per workspace (see migration).
+  email       String?       @map("email")
   role        WorkspaceRole
   createdAt   DateTime      @default(now()) @map("created_at")
   workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userSubject])
   @@index([userSubject])
+  @@index([email])
   @@map("workspace_memberships")
 }
 

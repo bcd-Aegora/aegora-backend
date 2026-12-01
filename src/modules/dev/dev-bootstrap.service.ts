@@ -69,6 +69,46 @@ export class DevBootstrapService {
     };
   }
 
+  /**
+   * Local OIDC smoke: ensure ws_demo exists and grant the authenticated subject OWNER.
+   * Idempotent. Not for production (controller enforces NODE_ENV).
+   */
+  async claimDemoWorkspaceForSubject(userSubject: string): Promise<{
+    workspaceId: string;
+    userSubject: string;
+    role: WorkspaceRoleName;
+  }> {
+    const subject = userSubject.trim();
+    if (!subject) {
+      throw new Error('userSubject is required');
+    }
+
+    await this.ensureDemoWorkspace();
+
+    await this.prisma.workspaceMembership.upsert({
+      where: {
+        workspaceId_userSubject: {
+          workspaceId: DEMO_WORKSPACE_ID,
+          userSubject: subject,
+        },
+      },
+      create: {
+        workspaceId: DEMO_WORKSPACE_ID,
+        userSubject: subject,
+        role: WorkspaceRoles.OWNER,
+      },
+      update: {
+        role: WorkspaceRoles.OWNER,
+      },
+    });
+
+    return {
+      workspaceId: DEMO_WORKSPACE_ID,
+      userSubject: subject,
+      role: WorkspaceRoles.OWNER,
+    };
+  }
+
   /** Idempotent demo provider + paid service used as preflight providerId. */
   private async ensureDemoCatalog(): Promise<void> {
     const existing = await this.prisma.paidService.findUnique({

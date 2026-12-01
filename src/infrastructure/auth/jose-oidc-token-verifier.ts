@@ -27,10 +27,12 @@ export class JoseOidcTokenVerifier implements TokenVerifier {
       }
 
       const workspaceClaim = payload.workspace_id;
+      const emailClaim = payload.email;
       return {
         subject: payload.sub,
         workspaceId:
           typeof workspaceClaim === 'string' ? workspaceClaim : undefined,
+        email: typeof emailClaim === 'string' ? emailClaim : undefined,
       };
     } catch (error) {
       this.logger.warn(

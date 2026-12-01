@@ -11,6 +11,7 @@ import { DevModule } from './modules/dev/dev.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
+import { MembershipsModule } from './modules/memberships/memberships.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PoliciesModule } from './modules/policies/policies.module';
 import { PreflightModule } from './modules/preflight/preflight.module';
@@ -30,6 +31,7 @@ import { RiskModule } from './modules/risk/risk.module';
     ChainSyncModule,
     IdentityModule,
     HealthModule,
+    MembershipsModule,
     AgentsModule,
     PoliciesModule,
     PreflightModule,

@@ -1,6 +1,7 @@
-import { Controller, Post } from '@nestjs/common';
+import { Controller, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { AuthenticatedRequest } from '../identity/oidc-auth.guard';
 import { Public } from '../identity/public.decorator';
 import { assertBootstrapAllowed } from './assert-bootstrap-allowed';
 import { DevBootstrapService } from './dev-bootstrap.service';
@@ -44,5 +45,33 @@ export class DevBootstrapController {
   }> {
     assertBootstrapAllowed(this.config.get<string>('NODE_ENV'));
     return this.bootstrap.ensureDemoWorkspace();
+  }
+
+  @Post('claim-demo-workspace')
+  @ApiOperation({
+    summary:
+      'Grant the authenticated subject OWNER on ws_demo (local OIDC smoke; non-production only)',
+  })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: {
+        workspaceId: { type: 'string' },
+        userSubject: { type: 'string' },
+        role: { type: 'string' },
+      },
+    },
+  })
+  async claimDemoWorkspace(@Req() request: AuthenticatedRequest): Promise<{
+    workspaceId: string;
+    userSubject: string;
+    role: string;
+  }> {
+    assertBootstrapAllowed(this.config.get<string>('NODE_ENV'));
+    const subject = request.user?.subject?.trim();
+    if (!subject) {
+      throw new UnauthorizedException('Authenticated subject is required');
+    }
+    return this.bootstrap.claimDemoWorkspaceForSubject(subject);
   }
 }

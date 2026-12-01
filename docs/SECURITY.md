@@ -31,4 +31,5 @@
 ## Related
 
 - Demo smoke: [`DEMO.md`](DEMO.md)
+- Human console identity: portable OIDC + JWKS ([`aegora-docs` ADR-0012](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0012-authentication-model.md)); local dual UI via `AEGORA_FORCE_DEMO` is frontend-only and never enables `Bearer dev` in production
 - Org policy: [`.github` SECURITY](https://github.com/bcd-Aegora/.github/blob/main/SECURITY.md) when published

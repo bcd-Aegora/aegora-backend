@@ -14,6 +14,8 @@ export const WorkspacePermissions = {
   PAYMENTS_EXECUTE: 'payments:execute',
   PROVIDERS_READ: 'providers:read',
   PROVIDERS_WRITE: 'providers:write',
+  MEMBERS_READ: 'members:read',
+  MEMBERS_WRITE: 'members:write',
 } as const;
 
 export type WorkspacePermission =
@@ -42,6 +44,8 @@ const ALL_READ_WRITE_LIFECYCLE: readonly WorkspacePermission[] = [
   WorkspacePermissions.PAYMENTS_EXECUTE,
   WorkspacePermissions.PROVIDERS_READ,
   WorkspacePermissions.PROVIDERS_WRITE,
+  WorkspacePermissions.MEMBERS_READ,
+  WorkspacePermissions.MEMBERS_WRITE,
 ];
 
 export const ROLE_PERMISSIONS: Record<
@@ -60,6 +64,7 @@ export const ROLE_PERMISSIONS: Record<
     WorkspacePermissions.PAYMENTS_EXECUTE,
     WorkspacePermissions.PROVIDERS_READ,
     WorkspacePermissions.PROVIDERS_WRITE,
+    WorkspacePermissions.MEMBERS_READ,
   ],
   DEVELOPER: [
     WorkspacePermissions.AGENTS_READ,
@@ -69,6 +74,7 @@ export const ROLE_PERMISSIONS: Record<
     WorkspacePermissions.PAYMENTS_EXECUTE,
     WorkspacePermissions.PROVIDERS_READ,
     WorkspacePermissions.PROVIDERS_WRITE,
+    WorkspacePermissions.MEMBERS_READ,
   ],
   REVIEWER: [
     WorkspacePermissions.AGENTS_READ,
@@ -76,6 +82,7 @@ export const ROLE_PERMISSIONS: Record<
     WorkspacePermissions.APPROVALS_READ,
     WorkspacePermissions.PAYMENTS_READ,
     WorkspacePermissions.PROVIDERS_READ,
+    WorkspacePermissions.MEMBERS_READ,
   ],
 };
 
