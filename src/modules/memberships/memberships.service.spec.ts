@@ -153,14 +153,12 @@ function createHarness() {
         memberships.delete(where.id);
       },
     },
-    $transaction: async <T>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
+    $transaction: async <T>(fn: (tx: typeof prisma) => Promise<T>) =>
+      fn(prisma),
   };
 
   const access = new InMemoryWorkspaceAccess();
-  const service = new MembershipsService(
-    prisma as never,
-    access,
-  );
+  const service = new MembershipsService(prisma as never, access);
 
   return { service, access, memberships, workspaces };
 }
