@@ -55,6 +55,34 @@ class EnvironmentVariables {
   @IsOptional()
   @IsIn(['true', 'false'])
   OTEL_ENABLED?: string;
+
+  @IsIn(['disabled', 'ses', 'mailgun'])
+  INVITE_EMAIL_ADAPTER: 'disabled' | 'ses' | 'mailgun' = 'disabled';
+
+  @IsOptional()
+  @IsString()
+  INVITE_EMAIL_FROM?: string;
+
+  @IsOptional()
+  @IsString()
+  AWS_REGION?: string;
+
+  @IsOptional()
+  @IsIn(['us', 'eu'])
+  MAILGUN_REGION: 'us' | 'eu' = 'us';
+
+  @IsOptional()
+  @IsString()
+  MAILGUN_DOMAIN?: string;
+
+  // Secret: never log or echo this value. Validation errors name keys only.
+  @IsOptional()
+  @IsString()
+  MAILGUN_API_KEY?: string;
+
+  @IsOptional()
+  @IsString()
+  CONSOLE_BASE_URL?: string;
 }
 
 const productionRequired = [
@@ -114,6 +142,47 @@ export function validateEnv(config: Record<string, unknown>) {
         'Invalid environment: OPERATOR_PRIVATE_KEY and SETTLEMENT_SIGNER_PRIVATE_KEY must differ',
       );
     }
+  }
+
+  if (validated.INVITE_EMAIL_ADAPTER === 'ses') {
+    const missing = [
+      ['INVITE_EMAIL_FROM', validated.INVITE_EMAIL_FROM],
+      ['AWS_REGION', validated.AWS_REGION],
+      ['CONSOLE_BASE_URL', validated.CONSOLE_BASE_URL],
+    ]
+      .filter(([, value]) => !value?.trim())
+      .map(([name]) => name);
+    if (missing.length > 0) {
+      throw new Error(
+        `Invalid environment: INVITE_EMAIL_ADAPTER=ses requires ${missing.join(', ')}`,
+      );
+    }
+  }
+
+  if (validated.INVITE_EMAIL_ADAPTER === 'mailgun') {
+    const missing = [
+      ['INVITE_EMAIL_FROM', validated.INVITE_EMAIL_FROM],
+      ['MAILGUN_API_KEY', validated.MAILGUN_API_KEY],
+      ['MAILGUN_DOMAIN', validated.MAILGUN_DOMAIN],
+      ['CONSOLE_BASE_URL', validated.CONSOLE_BASE_URL],
+    ]
+      .filter(([, value]) => !value?.trim())
+      .map(([name]) => name);
+    if (missing.length > 0) {
+      throw new Error(
+        `Invalid environment: INVITE_EMAIL_ADAPTER=mailgun requires ${missing.join(', ')}`,
+      );
+    }
+  }
+
+  if (
+    (validated.INVITE_EMAIL_ADAPTER === 'ses' ||
+      validated.INVITE_EMAIL_ADAPTER === 'mailgun') &&
+    !/^https?:\/\//.test(validated.CONSOLE_BASE_URL!.trim())
+  ) {
+    throw new Error(
+      'Invalid environment: CONSOLE_BASE_URL must start with http:// or https://',
+    );
   }
 
   const setting = (name: string) =>

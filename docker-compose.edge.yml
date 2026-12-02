@@ -1,0 +1,24 @@
+# Local wiring: lets the containerized console reach the DEV stack's API.
+#
+#   docker network create aegora-edge                      # once
+#   docker compose -f docker-compose.yml -f docker-compose.edge.yml --profile app up -d --build
+#
+# Adds `api` to the shared `aegora-edge` network (alias `aegora-api`), keeping its published
+# port 4000 for curl/Swagger. The console image always runs NODE_ENV=production, so it forwards a
+# real OIDC access token (no `dev` Bearer): set JWT_ISSUER/JWT_AUDIENCE in your shell or an
+# --env-file to the same Auth0 values as the console's OIDC_ISSUER/OIDC_AUDIENCE.
+# Without them the API keeps accepting only `Bearer dev`; use `npm run dev` for the console then.
+services:
+  api:
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-aegora-api}"
+    networks:
+      default: {}
+      edge:
+        aliases: [aegora-api]
+
+networks:
+  edge:
+    name: aegora-edge
+    external: true

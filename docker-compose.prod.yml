@@ -1,0 +1,107 @@
+# Production-like Aegora API stack (Postgres + Redis + migrate + API).
+#
+#   docker network create aegora-edge                      # once, shared with the frontend
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Differences from docker-compose.yml (dev):
+#   - NODE_ENV=production: real JWT verification (no Bearer dev), dev bootstrap + Swagger off.
+#   - No host ports for Postgres, Redis or the API. Only containers on `aegora-edge` reach the API,
+#     via http://aegora-api:4000.
+#   - Credentials come from .env.production (required, no defaults); data persists in named volumes.
+#   - Postgres and Redis live on a private `internal` network the frontend cannot join.
+#
+# DATABASE_URL embeds POSTGRES_PASSWORD: use URL-safe characters (or percent-encode them).
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: aegora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-aegora}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing — run with: --env-file .env.production}"
+      POSTGRES_DB: "${POSTGRES_DB:-aegora}"
+    volumes:
+      - aegora-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  redis:
+    image: redis:8-alpine
+    container_name: aegora-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?missing — run with: --env-file .env.production}"]
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD}"
+    volumes:
+      - aegora-redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$${REDIS_PASSWORD} redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  # One-shot release step: applies Prisma migrations, then exits 0.
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-aegora}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-aegora}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [internal]
+
+  api:
+    build:
+      context: .
+      target: runtime
+    image: aegora-api:local
+    container_name: aegora-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-aegora}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-aegora}"
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
+      # Must match the console's OIDC_ISSUER (trailing slash) and OIDC_AUDIENCE. Required in production.
+      JWT_ISSUER: "${JWT_ISSUER:?missing — must match the console OIDC_ISSUER}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:?missing — must match the console OIDC_AUDIENCE}"
+      # Safe defaults: stubbed payments and in-process evidence. Switching to rpc/x402/ethers
+      # needs signer keys from a secret store and a security review (see AGENTS.md invariants).
+      PAYMENT_ADAPTER: "${PAYMENT_ADAPTER:-stub}"
+      PAYMENT_MANAGER_MODE: "${PAYMENT_MANAGER_MODE:-inprocess}"
+      EVIDENCE_ANCHOR_MODE: "${EVIDENCE_ANCHOR_MODE:-inprocess}"
+      CHAIN_ADAPTER: "${CHAIN_ADAPTER:-disabled}"
+      INVITE_EMAIL_ADAPTER: "${INVITE_EMAIL_ADAPTER:-disabled}"
+      OTEL_ENABLED: "${OTEL_ENABLED:-false}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      internal: {}
+      edge:
+        aliases: [aegora-api]   # the frontend's AEGORA_API_BASE_URL=http://aegora-api:4000
+    # ports: intentionally omitted — reachable only on aegora-edge.
+
+volumes:
+  aegora-pgdata:
+  aegora-redisdata:
+
+networks:
+  internal:
+    name: aegora-internal
+  edge:
+    name: cindy-edge
+    external: true

@@ -67,6 +67,255 @@
         ]
       }
     },
+    "/v1/workspaces": {
+      "post": {
+        "operationId": "MembershipsController_createWorkspace",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a workspace; caller becomes OWNER",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "get": {
+        "operationId": "MembershipsController_listMyWorkspaces",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List workspaces for the authenticated subject",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspaceId}/members": {
+      "get": {
+        "operationId": "MembershipsController_listMembers",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MembershipResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "List members of a workspace",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "post": {
+        "operationId": "MembershipsController_addMember",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMemberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Add a member by email and/or subject",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspaceId}/members/{membershipId}": {
+      "patch": {
+        "operationId": "MembershipsController_updateMember",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "membershipId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Change a member role",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "delete": {
+        "operationId": "MembershipsController_removeMember",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "membershipId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Remove a member",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/agents": {
       "post": {
         "operationId": "AgentsController_create",
@@ -1509,6 +1758,39 @@
           "dev"
         ]
       }
+    },
+    "/v1/dev/claim-demo-workspace": {
+      "post": {
+        "operationId": "DevBootstrapController_claimDemoWorkspace",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workspaceId": {
+                      "type": "string"
+                    },
+                    "userSubject": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Grant the authenticated subject OWNER on ws_demo (local OIDC smoke; non-production only)",
+        "tags": [
+          "dev"
+        ]
+      }
     }
   },
   "info": {
@@ -1534,6 +1816,147 @@
       }
     },
     "schemas": {
+      "CreateWorkspaceDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Northwind finance"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "WorkspaceSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role"
+        ]
+      },
+      "MembershipResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "userSubject": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "active"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "inviteEmail": {
+            "enum": [
+              "sent",
+              "skipped",
+              "failed"
+            ],
+            "type": "string",
+            "description": "Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually."
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "role",
+          "status",
+          "createdAt"
+        ]
+      },
+      "AddMemberDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320,
+            "example": "ada@example.com"
+          },
+          "userSubject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "example": "auth0|abc123"
+          },
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string",
+            "example": "DEVELOPER"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "UpdateMemberDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string",
+            "example": "ADMIN"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
       "CreateAgentDto": {
         "type": "object",
         "properties": {
