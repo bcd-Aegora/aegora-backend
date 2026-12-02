@@ -1,0 +1,24 @@
+# Local wiring: lets the containerized console reach the DEV stack's API over a private network.
+#
+#   docker network create aegora-private                   # once
+#   docker compose -f docker-compose.yml -f docker-compose.private.yml --profile app up -d --build
+#
+# Adds `api` to the private `aegora-private` network (alias `aegora-api`), keeping its published
+# port 4000 for local curl/Swagger. The console image always runs NODE_ENV=production, so it forwards
+# a real OIDC access token (no `dev` Bearer): set JWT_ISSUER/JWT_AUDIENCE in your shell or an
+# --env-file to the same Auth0 values as the console's OIDC_ISSUER/OIDC_AUDIENCE.
+# Without them the API keeps accepting only `Bearer dev`; use `npm run dev` for the console then.
+services:
+  api:
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-aegora-api}"
+    networks:
+      default: {}
+      private:
+        aliases: [aegora-api]
+
+networks:
+  private:
+    name: aegora-private
+    external: true
