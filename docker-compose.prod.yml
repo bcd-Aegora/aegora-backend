@@ -1,12 +1,12 @@
 # Production-like Aegora API stack (Postgres + Redis + migrate + API).
 #
-#   docker network create aegora-edge                      # once, shared with the frontend
+#   docker network create aegora-private                   # once, shared with the frontend
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 #
 # Differences from docker-compose.yml (dev):
 #   - NODE_ENV=production: real JWT verification (no Bearer dev), dev bootstrap + Swagger off.
-#   - No host ports for Postgres, Redis or the API. Only containers on `aegora-edge` reach the API,
-#     via http://aegora-api:4000.
+#   - No host ports for Postgres, Redis or the API. Only the console, on the private `aegora-private`
+#     network, reaches the API via http://aegora-api:4000. The API is never on the public proxy network.
 #   - Credentials come from .env.production (required, no defaults); data persists in named volumes.
 #   - Postgres and Redis live on a private `internal` network the frontend cannot join.
 #
@@ -91,9 +91,10 @@ services:
         condition: service_completed_successfully
     networks:
       internal: {}
-      edge:
-        aliases: [aegora-api]   # the frontend's AEGORA_API_BASE_URL=http://aegora-api:4000
-    # ports: intentionally omitted — reachable only on aegora-edge.
+      private:
+        aliases: [aegora-api]   # the console's AEGORA_API_BASE_URL=http://aegora-api:4000
+    # ports: intentionally omitted — reachable only from containers on aegora-private (the console).
+    # The API is deliberately NOT attached to the public proxy network (cindy-edge).
 
 volumes:
   aegora-pgdata:
@@ -101,7 +102,7 @@ volumes:
 
 networks:
   internal:
-    name: aegora-internal
-  edge:
-    name: cindy-edge
+    name: aegora-internal   # Postgres/Redis only (+ api); the console cannot join it
+  private:
+    name: aegora-private    # api <-> console only; shared with aegora-frontend
     external: true
