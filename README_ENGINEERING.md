@@ -1,6 +1,6 @@
 # Aegora Backend — Engineering Conventions
 
-> Merge with the current README after inspecting the existing code. This file does not claim the backend has already been implemented.
+Companion to `README.md`. The control plane is implemented; that file has the run, auth, and chain modes.
 
 **Canonical PRD and ADRs:** [aegora-docs](https://github.com/bcd-Aegora/aegora-docs)
 
@@ -8,7 +8,7 @@
 
 Hybrid on/off-chain system; **Modular Monolith** organized as domain modules with **Hexagonal/Ports-and-Adapters** boundaries.
 
-Suggested module domains: `identity`, `workspaces`, `agents`, `policies`, `preflight`, `risk`, `trust`, `approvals`, `providers`, `services`, `payments`, `transactions`, `receipts`, `audit`.
+Module domains in `src/modules`: `identity`, `workspaces`, `memberships`, `agents`, `policies`, `preflight`, `risk`, `trust`, `approvals`, `providers`, `services`, `payments`, `transactions`, `receipts`, `chain-sync`, `audit`.
 
 Suggested module shape where needed: `domain/`, `application/`, `ports/`, `infrastructure/`, `presentation/`. Start small; create extra folders only when they clarify responsibilities.
 
@@ -24,7 +24,7 @@ Suggested module shape where needed: `domain/`, `application/`, `ports/`, `infra
 
 ## Verification
 
-Use `scripts/verify.sh` after mapping it to actual `package.json` scripts. Full CI workflows can be activated after package manager, test runner and lockfile are confirmed.
+`npm run verify` runs format, lint, typecheck, `test:ci`, e2e, and build. CI in `.github/workflows/ci.yml` runs the same family of checks.
 
 ## Repo boundary
 

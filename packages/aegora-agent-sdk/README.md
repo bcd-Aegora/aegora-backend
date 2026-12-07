@@ -36,6 +36,8 @@ import {
 
 const client = new AegoraClient({
   baseUrl: 'http://localhost:4000',
+  // Local API bearer for an agent integrator. Not the human console session.
+  // The console uses a signed demo cookie or OIDC and never shares this token.
   token: 'dev',
   workspaceId: DEMO_DEFAULTS.workspaceId,
 });

@@ -2,7 +2,7 @@
 
 Source: `aegora-contracts/artifacts-export/*.abi.json`.
 
-Refreshed 2026-11-27. These ABI-only files match deployment manifest
+Refreshed from `aegora-contracts` `artifacts-export/` (schema still version 1). These ABI-only files match deployment manifest
 `schemaVersion: 1` and the current `AegoraRegistry`, `AegoraPaymentManager`,
 `AegoraSpendVault`, and `MockERC20` contract interfaces.
 

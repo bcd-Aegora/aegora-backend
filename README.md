@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://github.com/bcd-Aegora/aegora-frontend/raw/main/public/aeri/aegora-brand-mark.png" alt="Aegora" width="128" />
+</p>
+
 # Aegora Backend
 
 Aegora control-plane backend: agents, policies, preflight, approvals, trust/risk integration, payment orchestration, transactions, receipts, workers and PostgreSQL persistence.
@@ -19,6 +23,8 @@ npm run start:dev
 ```
 
 Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it does not fight a Windows PostgreSQL install on 5432/5433. Redis stays on 6379.
+
+The production-shaped stack (`docker-compose.prod.yml`) does not publish the API. The console reaches it on the private `aegora-private` network (`http://aegora-api:4000`). The API is not attached to the public proxy network. Local wiring for the dev stack is `docker-compose.private.yml`. See [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 - API: `http://localhost:4000/v1`
 - Liveness: `http://localhost:4000/health/live`
@@ -110,7 +116,7 @@ With `PAYMENT_MANAGER_MODE=rpc` a payment is authorized on the PaymentManager an
 
 To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays: a used authorization becomes `SETTLED`; a revoked one, or one past its expiry by block time, becomes `FAILED`; anything else is left as it is. Nothing calls it automatically, and the stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
 
-The app does not yet register agents, providers or policies on chain, or fund the vault. On a local chain:
+Creating or changing an agent, provider, or policy enqueues a Registry sync ([ADR-0011](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0011-sync-lifecycle-to-registry.md)). With `CHAIN_ADAPTER=disabled` (the default) those jobs do not write to a chain. Funding the vault is still a separate step. On a local chain:
 
 1. In `aegora-contracts`: `npm run node:local`, then `npm run deploy:local`.
 2. Set the `ethers` variables above, `PAYMENT_MANAGER_MODE=rpc`, and map the request's asset to the test token, for example `AEGORA_ASSET_ADDRESS_MAP={"eip155:84532:USDC":"<MockERC20 address from the manifest>"}`. Local chain 31337 stands in for any request network; any other chain must match it.
@@ -139,6 +145,7 @@ src/
 ├── modules/
 │   ├── identity/
 │   ├── workspaces/
+│   ├── memberships/
 │   ├── agents/
 │   ├── policies/
 │   ├── preflight/
@@ -150,6 +157,7 @@ src/
 │   ├── payments/
 │   ├── transactions/
 │   ├── receipts/
+│   ├── chain-sync/
 │   └── audit/
 ├── infrastructure/
 │   ├── database/
