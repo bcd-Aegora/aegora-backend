@@ -1,5 +1,11 @@
 import { plainToInstance } from 'class-transformer';
-import { IsIn, IsOptional, IsString, validateSync } from 'class-validator';
+import {
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  validateSync,
+} from 'class-validator';
 
 class EnvironmentVariables {
   @IsIn(['development', 'test', 'production'])
@@ -83,6 +89,13 @@ class EnvironmentVariables {
   @IsOptional()
   @IsString()
   CONSOLE_BASE_URL?: string;
+
+  /** Workspaces one person may own (1-9999). Unset means 10. */
+  @IsOptional()
+  @Matches(/^[1-9][0-9]{0,3}$/, {
+    message: 'WORKSPACE_LIMIT_PER_OWNER must be a whole number from 1 to 9999',
+  })
+  WORKSPACE_LIMIT_PER_OWNER?: string;
 }
 
 const productionRequired = [

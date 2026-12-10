@@ -18,7 +18,7 @@ type Row = {
   createdAt: Date;
 };
 
-function createHarness() {
+function createHarness(workspaceLimit?: number) {
   const workspaces = new Map<string, { id: string; name: string }>();
   const memberships = new Map<string, Row>();
   let seq = 0;
@@ -152,13 +152,28 @@ function createHarness() {
       delete: async ({ where }: { where: { id: string } }) => {
         memberships.delete(where.id);
       },
+      count: async ({
+        where,
+      }: {
+        where: { userSubject: string; role: string };
+      }) =>
+        [...memberships.values()].filter(
+          (row) =>
+            row.userSubject === where.userSubject && row.role === where.role,
+        ).length,
     },
+    // Advisory lock: serialises creates per person in Postgres; a no-op here.
+    $executeRaw: async () => 0,
     $transaction: async <T>(fn: (tx: typeof prisma) => Promise<T>) =>
       fn(prisma),
   };
 
   const access = new InMemoryWorkspaceAccess();
-  const service = new MembershipsService(prisma as never, access);
+  const service = new MembershipsService(
+    prisma as never,
+    access,
+    workspaceLimit,
+  );
 
   return { service, access, memberships, workspaces };
 }
@@ -246,5 +261,82 @@ describe('MembershipsService', () => {
 
   it('uses pending subject helper for email-only adds', () => {
     expect(pendingSubjectForEmail('a@b.com')).toBe('pending:email:a@b.com');
+  });
+});
+
+describe('MembershipsService workspace limit', () => {
+  const owner = { userSubject: 'auth0|owner', email: 'owner@example.com' };
+
+  async function createMany(
+    service: MembershipsService,
+    count: number,
+  ): Promise<void> {
+    for (let i = 0; i < count; i += 1) {
+      await service.createWorkspace({ ...owner, name: `WS ${i}` });
+    }
+  }
+
+  it('defaults to 10 owned workspaces', async () => {
+    const { service } = createHarness();
+    await createMany(service, 10);
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Eleventh' }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_LIMIT_REACHED,
+      httpStatus: 409,
+    });
+  });
+
+  it('creates nothing once the limit is reached', async () => {
+    const { service, workspaces } = createHarness(2);
+    await createMany(service, 2);
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Third' }),
+    ).rejects.toBeInstanceOf(AppError);
+    expect(workspaces.size).toBe(2);
+  });
+
+  it('explains the limit and the next step', async () => {
+    const { service } = createHarness(1);
+    await createMany(service, 1);
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Second' }),
+    ).rejects.toThrow(
+      'You own 1 workspace, the most allowed. Contact support to raise the limit.',
+    );
+  });
+
+  it('does not count workspaces the person only joined by invite', async () => {
+    const { service, memberships } = createHarness(1);
+    memberships.set('mem_joined', {
+      id: 'mem_joined',
+      workspaceId: 'ws_other',
+      userSubject: owner.userSubject,
+      email: owner.email,
+      role: WorkspaceRoles.DEVELOPER,
+      createdAt: new Date(),
+    });
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Mine' }),
+    ).resolves.toMatchObject({ role: WorkspaceRoles.OWNER });
+  });
+
+  it('counts per person', async () => {
+    const { service } = createHarness(1);
+    await createMany(service, 1);
+    await expect(
+      service.createWorkspace({
+        userSubject: 'auth0|someone-else',
+        name: 'Theirs',
+      }),
+    ).resolves.toMatchObject({ name: 'Theirs' });
+  });
+
+  it('reports owned and limit', async () => {
+    const { service } = createHarness(5);
+    await createMany(service, 2);
+    await expect(
+      service.workspaceQuota({ userSubject: owner.userSubject }),
+    ).resolves.toEqual({ owned: 2, limit: 5 });
   });
 });

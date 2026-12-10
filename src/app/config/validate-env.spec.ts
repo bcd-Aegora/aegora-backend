@@ -5,6 +5,22 @@ describe('validateEnv', () => {
     expect(validateEnv({}).NODE_ENV).toBe('development');
   });
 
+  it('accepts a whole-number workspace limit from 1 to 9999', () => {
+    expect(
+      validateEnv({ WORKSPACE_LIMIT_PER_OWNER: '25' })
+        .WORKSPACE_LIMIT_PER_OWNER,
+    ).toBe('25');
+  });
+
+  it.each(['0', 'abc', '-3', '2.5', '10000'])(
+    'rejects workspace limit %s',
+    (value) => {
+      expect(() => validateEnv({ WORKSPACE_LIMIT_PER_OWNER: value })).toThrow(
+        /WORKSPACE_LIMIT_PER_OWNER/,
+      );
+    },
+  );
+
   it('requires the financial runtime settings in production', () => {
     expect(() => validateEnv({ NODE_ENV: 'production' })).toThrow(
       /DATABASE_URL/,

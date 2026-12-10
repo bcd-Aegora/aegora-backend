@@ -98,7 +98,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a workspace; caller becomes OWNER",
+        "summary": "Create a workspace; caller becomes OWNER. 409 WORKSPACE_LIMIT_REACHED at the per-owner limit",
         "tags": [
           "workspaces"
         ]
@@ -1791,6 +1791,33 @@
           "dev"
         ]
       }
+    },
+    "/v1/workspaces/quota": {
+      "get": {
+        "operationId": "MembershipsController_workspaceQuota",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceQuotaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Workspaces the caller owns and the most they may own",
+        "tags": [
+          "workspaces"
+        ]
+      }
     }
   },
   "info": {
@@ -3250,6 +3277,23 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "WorkspaceQuotaDto": {
+        "type": "object",
+        "properties": {
+          "owned": {
+            "type": "number",
+            "description": "Workspaces the caller owns"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Most workspaces one person may own"
+          }
+        },
+        "required": [
+          "owned",
+          "limit"
         ]
       }
     }
