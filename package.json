@@ -33,6 +33,7 @@
     "prisma:migrate:deploy": "prisma migrate deploy",
     "openapi:export": "npm run build && node dist/scripts/export-openapi.js",
     "demo:smoke": "node scripts/demo-smoke.mjs",
+    "demo:prompt-injection": "node scripts/demo-prompt-injection.mjs",
     "chain:setup": "node dist/scripts/chain-setup-local.js",
     "demo:smoke:chain": "node scripts/demo-smoke-chain.mjs",
     "demo:env:hardhat": "node scripts/apply-hardhat-env.mjs",
