@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
@@ -16,6 +16,11 @@ import {
   normalizeEmail,
   pendingSubjectForEmail,
 } from './pending-subject';
+import {
+  DEFAULT_WORKSPACE_LIMIT_PER_OWNER,
+  WORKSPACE_LIMIT_PER_OWNER,
+  workspaceLimitMessage,
+} from './workspace-limit';
 
 export type MembershipStatus = 'pending' | 'active';
 
@@ -35,11 +40,19 @@ export type WorkspaceSummary = {
   role: WorkspaceRoleName;
 };
 
+export type WorkspaceQuota = {
+  owned: number;
+  limit: number;
+};
+
 @Injectable()
 export class MembershipsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Optional()
+    @Inject(WORKSPACE_LIMIT_PER_OWNER)
+    private readonly workspaceLimit: number = DEFAULT_WORKSPACE_LIMIT_PER_OWNER,
   ) {}
 
   async createWorkspace(input: {
@@ -62,6 +75,20 @@ export class MembershipsService {
         : null;
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // One person's creates run one at a time, so two quick clicks cannot both pass the count.
+      const lockKey = `workspace-create:${input.userSubject}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const owned = await tx.workspaceMembership.count({
+        where: { userSubject: input.userSubject, role: WorkspaceRoles.OWNER },
+      });
+      if (owned >= this.workspaceLimit) {
+        throw new AppError(
+          ErrorCodes.WORKSPACE_LIMIT_REACHED,
+          workspaceLimitMessage(owned),
+          409,
+        );
+      }
+
       const workspace = await tx.workspace.create({
         data: { name },
       });
@@ -81,6 +108,16 @@ export class MembershipsService {
       name: created.name,
       role: WorkspaceRoles.OWNER,
     };
+  }
+
+  /** Workspaces the caller owns (invited memberships do not count) and the limit. */
+  async workspaceQuota(input: {
+    userSubject: string;
+  }): Promise<WorkspaceQuota> {
+    const owned = await this.prisma.workspaceMembership.count({
+      where: { userSubject: input.userSubject, role: WorkspaceRoles.OWNER },
+    });
+    return { owned, limit: this.workspaceLimit };
   }
 
   async listMyWorkspaces(input: {

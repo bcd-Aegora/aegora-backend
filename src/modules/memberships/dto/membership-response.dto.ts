@@ -3,7 +3,11 @@ import {
   WorkspaceRoles,
   type WorkspaceRoleName,
 } from '../../identity/workspace-permissions';
-import type { MembershipView, WorkspaceSummary } from '../memberships.service';
+import type {
+  MembershipView,
+  WorkspaceQuota,
+  WorkspaceSummary,
+} from '../memberships.service';
 
 export class WorkspaceSummaryDto {
   @ApiProperty()
@@ -14,6 +18,18 @@ export class WorkspaceSummaryDto {
 
   @ApiProperty({ enum: Object.values(WorkspaceRoles) })
   role!: WorkspaceRoleName;
+}
+
+export class WorkspaceQuotaDto {
+  @ApiProperty({ description: 'Workspaces the caller owns' })
+  owned!: number;
+
+  @ApiProperty({ description: 'Most workspaces one person may own' })
+  limit!: number;
+}
+
+export function toWorkspaceQuotaDto(quota: WorkspaceQuota): WorkspaceQuotaDto {
+  return { owned: quota.owned, limit: quota.limit };
 }
 
 export class MembershipResponseDto {
