@@ -109,4 +109,21 @@ describe('validateEnv', () => {
       /Invalid environment/,
     );
   });
+
+  it.each(['rpc', 'rpc-v2'])(
+    'rejects x402 with PAYMENT_MANAGER_MODE=%s, since the SpendVault is the payment',
+    (mode) => {
+      expect(() =>
+        validateEnv({ PAYMENT_MANAGER_MODE: mode, PAYMENT_ADAPTER: 'x402' }),
+      ).toThrow(
+        `Invalid environment: PAYMENT_MANAGER_MODE=${mode} pays through the SpendVault and cannot be combined with PAYMENT_ADAPTER=x402`,
+      );
+    },
+  );
+
+  it('accepts rpc-v2 with the default stub adapter, which the SpendVault path ignores', () => {
+    expect(() =>
+      validateEnv({ PAYMENT_MANAGER_MODE: 'rpc-v2', PAYMENT_ADAPTER: 'stub' }),
+    ).not.toThrow();
+  });
 });

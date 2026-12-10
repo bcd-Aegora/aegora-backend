@@ -213,6 +213,10 @@ export class PaymentsService {
       // The stored expiry keeps a retry identical to the first attempt.
       expiresAt: authorization.expiresAt,
       now,
+      workspaceId: context.workspaceId,
+      requestFingerprint: context.requestFingerprint,
+      // Fail closed: anything other than ALLOW needs approver signatures on chain.
+      requiresApproval: context.decision !== Decisions.ALLOW,
     });
 
     const created = await this.transactions.create({

@@ -110,6 +110,8 @@ Hardhat default account keys are public local-test keys only. Never use them out
 
 With `PAYMENT_MANAGER_MODE=rpc` a payment is authorized on the PaymentManager and then paid by `SpendVault.executePayment`, which transfers the settlement token and records the transaction hash. It needs `CHAIN_ADAPTER=ethers`. `PAYMENT_ADAPTER=x402` is rejected in this mode.
 
+With `PAYMENT_MANAGER_MODE=rpc-v2` the same flow runs on Protocol V2: `AegoraPaymentManager` authorizes and the multi-asset `AegoraSpendVault` pays. The authorizer and the settlement signer are separate keys, and the path reads `BLOCKCHAIN_RPC_URL`, `CHAIN_ID` and a schema v2 deployment manifest, not `CHAIN_ADAPTER`. `REVIEW` payments fail closed until approver signature collection exists, and `PAYMENT_ADAPTER=x402` is rejected.
+
 - `SETTLED`: the vault transferred the amount.
 - `FAILED`: the chain shows nothing was paid (for example, not enough vault balance). The budget is released.
 - `UNCERTAIN`: the outcome could not be read. The budget stays held and nothing retries it.

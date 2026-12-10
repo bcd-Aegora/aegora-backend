@@ -15,11 +15,14 @@ import { InProcessPaymentManagerAdapter } from './infrastructure/in-process-paym
 import { PrismaPaymentAuthorizationRepository } from './infrastructure/prisma-payment-authorization.repository';
 import { PrismaSettlementContextAdapter } from './infrastructure/prisma-settlement-context.adapter';
 import { PrismaTransactionRepository } from './infrastructure/prisma-transaction.repository';
+import { PaymentV2Gateway } from './infrastructure/payment-v2.gateway';
 import { RpcPaymentManagerAdapter } from './infrastructure/rpc-payment-manager.adapter';
+import { RpcV2PaymentManagerAdapter } from './infrastructure/rpc-v2-payment-manager.adapter';
 import { ServiceGovernanceStateAdapter } from './infrastructure/service-governance-state.adapter';
 import { StaticAssetAddressResolver } from './infrastructure/static-payto.resolver';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
 import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
+import { VaultV2PaymentAdapter } from './infrastructure/vault-v2-payment.adapter';
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
@@ -55,6 +58,9 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     PrismaPaymentAuthorizationRepository,
     InProcessPaymentManagerAdapter,
     RpcPaymentManagerAdapter,
+    PaymentV2Gateway,
+    RpcV2PaymentManagerAdapter,
+    VaultV2PaymentAdapter,
     CatalogPayToResolver,
     StaticAssetAddressResolver,
     StubPaymentAdapter,
@@ -91,16 +97,19 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
         config: ConfigService,
         inprocess: InProcessPaymentManagerAdapter,
         rpc: RpcPaymentManagerAdapter,
+        rpcV2: RpcV2PaymentManagerAdapter,
       ) => {
         const mode = (config.get<string>('PAYMENT_MANAGER_MODE') ?? 'inprocess')
           .trim()
           .toLowerCase();
+        if (mode === 'rpc-v2') return rpcV2;
         return mode === 'rpc' ? rpc : inprocess;
       },
       inject: [
         ConfigService,
         InProcessPaymentManagerAdapter,
         RpcPaymentManagerAdapter,
+        RpcV2PaymentManagerAdapter,
       ],
     },
     {
@@ -110,6 +119,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
         stub: StubPaymentAdapter,
         x402: X402SandboxPaymentAdapter,
         vault: VaultPaymentAdapter,
+        vaultV2: VaultV2PaymentAdapter,
       ) => {
         // On chain, the SpendVault transfer is the payment: no other adapter
         // may pay, or the provider would be paid twice.
@@ -119,6 +129,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
           .trim()
           .toLowerCase();
         if (managerMode === 'rpc') return vault;
+        if (managerMode === 'rpc-v2') return vaultV2;
         const adapter = (config.get<string>('PAYMENT_ADAPTER') ?? 'stub')
           .trim()
           .toLowerCase();
@@ -129,6 +140,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
         StubPaymentAdapter,
         X402SandboxPaymentAdapter,
         VaultPaymentAdapter,
+        VaultV2PaymentAdapter,
       ],
     },
   ],
