@@ -36,6 +36,7 @@
     "demo:prompt-injection": "node scripts/demo-prompt-injection.mjs",
     "chain:setup": "node dist/scripts/chain-setup-local.js",
     "demo:smoke:chain": "node scripts/demo-smoke-chain.mjs",
+    "demo:env:anvil": "node scripts/apply-anvil-env.mjs",
     "demo:env:hardhat": "node scripts/apply-hardhat-env.mjs",
     "demo:env:hardhat:pm": "node scripts/apply-hardhat-env.mjs --payment-manager",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:ci && npm run test:e2e && npm run build"

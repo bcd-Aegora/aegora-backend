@@ -41,7 +41,10 @@ function makeWriter(
 ) {
   return new ProtocolV2Writer({
     provider: provider as unknown as JsonRpcProvider,
-    signer: { address: SIGNER } as unknown as Wallet,
+    signer: {
+      address: SIGNER,
+      getAddress: async () => SIGNER,
+    } as unknown as Wallet,
     fromBlock: 0,
     receiptTimeoutMs,
   });
@@ -224,7 +227,10 @@ describe('ProtocolV2Writer', () => {
       () =>
         new ProtocolV2Writer({
           provider: {} as JsonRpcProvider,
-          signer: { address: SIGNER } as unknown as Wallet,
+          signer: {
+            address: SIGNER,
+            getAddress: async () => SIGNER,
+          } as unknown as Wallet,
           fromBlock: -1,
         }),
     ).toThrow(/fromBlock/);
