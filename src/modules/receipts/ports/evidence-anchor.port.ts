@@ -9,11 +9,19 @@ export type EvidenceAnchorResult = {
   detail: string | null;
 };
 
+export type EvidenceAnchorContext = {
+  /** Receipt business key; Protocol V2 keys evidence by payment request, not by hash alone. */
+  paymentRequestId: string;
+};
+
 export type EvidenceAnchorPort = {
   mode(): string;
   /**
    * Attempt to record `receiptHash` as evidence.
    * Must not throw for missing config when mode cannot run — return UNANCHORED instead.
    */
-  anchor(receiptHash: string): Promise<EvidenceAnchorResult>;
+  anchor(
+    receiptHash: string,
+    context?: EvidenceAnchorContext,
+  ): Promise<EvidenceAnchorResult>;
 };

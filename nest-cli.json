@@ -5,7 +5,7 @@
   "compilerOptions": {
     "deleteOutDir": true,
     "assets": [
-      { "include": "infrastructure/blockchain/abi/*.json", "watchAssets": true }
+      { "include": "infrastructure/blockchain/abi/**/*.json", "watchAssets": true }
     ],
     "plugins": [
       {

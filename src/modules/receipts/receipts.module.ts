@@ -6,6 +6,7 @@ import { InProcessEvidenceAnchorAdapter } from './infrastructure/in-process-evid
 import { OffEvidenceAnchorAdapter } from './infrastructure/off-evidence-anchor.adapter';
 import { PrismaReceiptRepository } from './infrastructure/prisma-receipt.repository';
 import { RpcEvidenceAnchorAdapter } from './infrastructure/rpc-evidence-anchor.adapter';
+import { RpcEvidenceAnchorV2Adapter } from './infrastructure/rpc-evidence-anchor-v2.adapter';
 import { EVIDENCE_ANCHOR_PORT } from './ports/evidence-anchor.port';
 import { RECEIPT_REPOSITORY } from './ports/receipt.repository';
 import { ReceiptsController } from './receipts.controller';
@@ -19,6 +20,7 @@ import { ReceiptsService } from './receipts.service';
     PrismaReceiptRepository,
     InProcessEvidenceAnchorAdapter,
     RpcEvidenceAnchorAdapter,
+    RpcEvidenceAnchorV2Adapter,
     OffEvidenceAnchorAdapter,
     { provide: RECEIPT_REPOSITORY, useExisting: PrismaReceiptRepository },
     {
@@ -27,6 +29,7 @@ import { ReceiptsService } from './receipts.service';
         config: ConfigService,
         inprocess: InProcessEvidenceAnchorAdapter,
         rpc: RpcEvidenceAnchorAdapter,
+        rpcV2: RpcEvidenceAnchorV2Adapter,
         off: OffEvidenceAnchorAdapter,
       ) => {
         const mode = (config.get<string>('EVIDENCE_ANCHOR_MODE') ?? 'inprocess')
@@ -34,6 +37,9 @@ import { ReceiptsService } from './receipts.service';
           .toLowerCase();
         if (mode === 'rpc') {
           return rpc;
+        }
+        if (mode === 'rpc-v2') {
+          return rpcV2;
         }
         if (mode === 'off') {
           return off;
@@ -44,6 +50,7 @@ import { ReceiptsService } from './receipts.service';
         ConfigService,
         InProcessEvidenceAnchorAdapter,
         RpcEvidenceAnchorAdapter,
+        RpcEvidenceAnchorV2Adapter,
         OffEvidenceAnchorAdapter,
       ],
     },
