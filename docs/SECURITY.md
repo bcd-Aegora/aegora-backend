@@ -2,13 +2,13 @@
 
 ## Production fail-closed
 
-| Control | Behavior |
-| --- | --- |
-| `NODE_ENV=production` | Requires `DATABASE_URL`, `REDIS_URL`, `JWT_ISSUER`, `JWT_AUDIENCE` |
-| Token verifier | Always OIDC when production **or** `JWT_ISSUER` is set — never `Bearer dev` |
-| Email claim | Trusted only when the access token carries `email_verified: true` (plain, un-namespaced claim names `email` / `email_verified`). Otherwise the email is dropped, so pending email invites cannot bind. The IdP (e.g. an Auth0 post-login Action) must add both claims to the **access token** |
-| `POST /v1/dev/bootstrap` | Returns 403 in production |
-| `/docs` (Swagger UI) | Not mounted in production |
+| Control                  | Behavior                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV=production`    | Requires `DATABASE_URL`, `REDIS_URL`, `JWT_ISSUER`, `JWT_AUDIENCE`                                                                                                                                                                                                                                                                                   |
+| Token verifier           | Always OIDC when production **or** `JWT_ISSUER` is set — never `Bearer dev`                                                                                                                                                                                                                                                                          |
+| Email claim              | Trusted only when the access token carries `email_verified: true` (plain, un-namespaced claim names `email` / `email_verified`). Otherwise the email is dropped, so pending email invites cannot bind. The IdP (e.g. an Auth0 post-login Action) must add both claims to the **access token** — see [`auth0-email-claims.md`](auth0-email-claims.md) |
+| `POST /v1/dev/bootstrap` | Returns 403 in production                                                                                                                                                                                                                                                                                                                            |
+| `/docs` (Swagger UI)     | Not mounted in production                                                                                                                                                                                                                                                                                                                            |
 
 ## What is already enforced
 
