@@ -132,6 +132,33 @@
         ]
       }
     },
+    "/v1/workspaces/quota": {
+      "get": {
+        "operationId": "MembershipsController_workspaceQuota",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceQuotaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Workspaces the caller owns and the most they may own",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/workspaces/{workspaceId}/members": {
       "get": {
         "operationId": "MembershipsController_listMembers",
@@ -1791,33 +1818,6 @@
           "dev"
         ]
       }
-    },
-    "/v1/workspaces/quota": {
-      "get": {
-        "operationId": "MembershipsController_workspaceQuota",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkspaceQuotaDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Workspaces the caller owns and the most they may own",
-        "tags": [
-          "workspaces"
-        ]
-      }
     }
   },
   "info": {
@@ -1880,6 +1880,23 @@
           "id",
           "name",
           "role"
+        ]
+      },
+      "WorkspaceQuotaDto": {
+        "type": "object",
+        "properties": {
+          "owned": {
+            "type": "number",
+            "description": "Workspaces the caller owns"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Most workspaces one person may own"
+          }
+        },
+        "required": [
+          "owned",
+          "limit"
         ]
       },
       "MembershipResponseDto": {
@@ -3264,23 +3281,6 @@
         },
         "required": [
           "error"
-        ]
-      },
-      "WorkspaceQuotaDto": {
-        "type": "object",
-        "properties": {
-          "owned": {
-            "type": "number",
-            "description": "Workspaces the caller owns"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Most workspaces one person may own"
-          }
-        },
-        "required": [
-          "owned",
-          "limit"
         ]
       }
     }
