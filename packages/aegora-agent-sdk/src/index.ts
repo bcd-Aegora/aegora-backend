@@ -20,3 +20,5 @@ export type {
 export { safeForPrompt } from './prompt-safe';
 export { ReasonCodes } from './reason-codes';
 export type { Decision, ReasonCode } from './reason-codes';
+export { createPaymentGuard, guardToolExecution } from './tool-guard';
+export type { PaymentGuardOutcome, PreflightOnlyClient } from './tool-guard';
