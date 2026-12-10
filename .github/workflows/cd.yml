@@ -1,0 +1,152 @@
+name: CD
+
+# Deploys the API stack to the VPS.
+#
+# CI builds both images (api + migrate) on every main push and uploads them as
+# the `images` artifact (images.tar.gz). This workflow downloads that
+# artifact, streams it into `docker load` over SSH, ships the compose file,
+# then brings the stack up with plain `docker compose`. No registry is
+# involved and nothing is built on the VPS.
+#
+# Triggers:
+#   workflow_run       a successful `backend-ci` run on main
+#   workflow_dispatch  redeploy / roll back to a SHA whose images are already
+#                      loaded on the VPS
+#
+# Repo secrets:
+#   VPS_HOST         VPS address
+#   VPS_USER         deploy user
+#   VPS_SSH_KEY      private key for that user
+#   VPS_KNOWN_HOSTS  output of `ssh-keyscan -H <host>`, so a host-key prompt
+#                    can never hang the job
+#   VPS_APP_DIR      absolute deploy directory on the VPS, e.g.
+#                    /home/deploy/aegora-backend
+#
+# VPS_APP_DIR must stay the directory the stack already runs in. The Postgres
+# data lives in the named volume `<compose-project>_aegora-pgdata`, and the
+# compose project defaults to the directory name, so a different directory
+# mounts a different, empty volume.
+#
+# $VPS_APP_DIR/.env.production is hand-managed on the VPS. This workflow never
+# reads or writes it. It only rewrites image tag lines in the compose env file
+# ($VPS_APP_DIR/.env).
+on:
+  workflow_run:
+    # Must match `name:` in ci.yml.
+    workflows: [backend-ci]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: SHA of images already loaded on the VPS
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Never deploy from a PR: only a main push or a manual run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+    env:
+      TAG: ${{ inputs.tag || github.event.workflow_run.head_sha }}
+      IMAGE: aegora-api
+      MIGRATE_IMAGE: aegora-backend-migrate
+      APP_DIR: ${{ secrets.VPS_APP_DIR }}
+      VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+      SSH: >-
+        ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes
+        ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+      SCP: scp -i ~/.ssh/id_deploy -o IdentitiesOnly=yes
+    steps:
+      # Only the compose file and the post-deploy script are needed on the
+      # VPS. The images come from the artifact, so the source tree is not
+      # fetched.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          sparse-checkout: |
+            docker-compose.prod.yml
+            scripts/vps-post-deploy.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Download built images
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: images
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # Explicit known_hosts keeps ssh non-interactive. The old workflow ran
+      # ssh-keyscan plus a TCP probe on every deploy, and that is what timed
+      # out.
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      - name: Load images on the VPS
+        if: github.event_name == 'workflow_run'
+        run: $SSH 'gunzip | docker load' < images.tar.gz
+
+      - name: Upload deploy files
+        run: |
+          $SSH "mkdir -p $APP_DIR"
+          $SCP docker-compose.prod.yml scripts/vps-post-deploy.sh \
+            $VPS:$APP_DIR/
+
+      # The runtime values are hand-managed in .env.production. `.env` is the
+      # same file through a symlink, so a plain `docker compose` in $APP_DIR
+      # interpolates those values. Only the lines below are replaced, so the
+      # hand-entered ones survive. COMPOSE_FILE pins the compose file and
+      # stops compose from loading a stray override. --no-build keeps the
+      # host from ever building: the images came from the artifact.
+      # `up` also runs the one-shot migrate service and waits for it.
+      # sed must follow the symlink: a plain `sed -i` would replace .env with
+      # a regular file and the interpolation values would disappear.
+      - name: Start stack
+        run: |
+          $SSH "cd $APP_DIR && \
+            if [ ! -f .env.production ]; then \
+              echo 'no .env.production in $APP_DIR' >&2; exit 1; \
+            fi && \
+            if [ ! -L .env ]; then \
+              if [ -e .env ]; then \
+                echo '.env must be a symlink to .env.production' >&2; \
+                exit 1; \
+              fi; \
+              ln -s .env.production .env; \
+            fi && \
+            sed -i --follow-symlinks \
+              '/^COMPOSE_FILE=/d;/^AEGORA_BACKEND_IMAGE=/d' .env && \
+            sed -i --follow-symlinks \
+              '/^AEGORA_BACKEND_MIGRATE_IMAGE=/d' .env && \
+            echo COMPOSE_FILE=docker-compose.prod.yml >> .env && \
+            echo AEGORA_BACKEND_IMAGE=$IMAGE:$TAG >> .env && \
+            echo AEGORA_BACKEND_MIGRATE_IMAGE=$MIGRATE_IMAGE:$TAG \
+              >> .env && \
+            docker compose up -d --remove-orphans --no-build"
+
+      # api starts only after the migrate container exits 0, so a healthy api
+      # also means the migrations ran.
+      - name: Verify container and prune images
+        run: |
+          $SSH "cd $APP_DIR && \
+            bash vps-post-deploy.sh aegora-api 60 \
+              $IMAGE:$TAG $MIGRATE_IMAGE:$TAG"
