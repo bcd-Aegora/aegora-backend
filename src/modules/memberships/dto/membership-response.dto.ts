@@ -3,7 +3,9 @@ import {
   WorkspaceRoles,
   type WorkspaceRoleName,
 } from '../../identity/workspace-permissions';
+import type { InviteEmailOutcome } from '../ports/invite-notifier.port';
 import type {
+  AddedMembershipView,
   MembershipView,
   WorkspaceQuota,
   WorkspaceSummary,
@@ -53,6 +55,13 @@ export class MembershipResponseDto {
 
   @ApiProperty()
   createdAt!: string;
+
+  @ApiPropertyOptional({
+    enum: ['sent', 'skipped', 'failed'],
+    description:
+      'Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually.',
+  })
+  inviteEmail?: InviteEmailOutcome;
 }
 
 export function toWorkspaceSummaryDto(
@@ -66,9 +75,12 @@ export function toWorkspaceSummaryDto(
 }
 
 export function toMembershipResponseDto(
-  row: MembershipView,
+  row: MembershipView | AddedMembershipView,
 ): MembershipResponseDto {
   return {
+    ...('inviteEmail' in row && row.inviteEmail
+      ? { inviteEmail: row.inviteEmail }
+      : {}),
     id: row.id,
     workspaceId: row.workspaceId,
     userSubject: row.userSubject,

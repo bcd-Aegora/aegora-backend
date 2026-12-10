@@ -19,6 +19,18 @@ export function sanitizeWorkspaceName(name: string): string {
 // which would let a workspace owner craft phishing-style subject lines.
 export const INVITE_SUBJECT = "You've been invited to a workspace on Aegora";
 
+/**
+ * Console sign-in link for invite emails. `next` lands the invitee in the
+ * console's Invite-first mode, so a mismatched sign-in shows "no invite found"
+ * instead of nudging them to create their own workspace. Must stay in step with
+ * the console's copy-message link (aegora-frontend `inviteSignInUrl`).
+ */
+export function inviteSignInUrl(consoleBaseUrl: string): string {
+  const url = new URL(`${consoleBaseUrl.trim().replace(/\/+$/, '')}/login`);
+  url.searchParams.set('next', '/overview?invited=1');
+  return url.toString();
+}
+
 export function buildInviteText(
   invite: InviteEmail,
   signInUrl: string,
