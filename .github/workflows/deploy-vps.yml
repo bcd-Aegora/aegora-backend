@@ -1,0 +1,131 @@
+name: deploy-backend-vps
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend-vps
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api_image: ${{ steps.meta.outputs.api_image }}
+      migrate_image: ${{ steps.meta.outputs.migrate_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image tags
+        id: meta
+        run: |
+          repo="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          short_sha="${GITHUB_SHA::7}"
+          echo "repo=${repo}" >> "$GITHUB_OUTPUT"
+          echo "api_image=ghcr.io/${repo}:sha-${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "migrate_image=ghcr.io/${repo}-migrate:sha-${short_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: migrate
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.migrate_image }}
+            ghcr.io/${{ steps.meta.outputs.repo }}-migrate:latest
+          cache-from: type=gha,scope=backend-migrate
+          cache-to: type=gha,scope=backend-migrate,mode=max
+
+      - name: Build and push runtime API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.api_image }}
+            ghcr.io/${{ steps.meta.outputs.repo }}:latest
+          cache-from: type=gha,scope=backend-runtime
+          cache-to: type=gha,scope=backend-runtime,mode=max
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          port="${VPS_PORT:-22}"
+          ssh-keyscan -p "$port" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync docker-compose.prod.yml and deploy on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          API_IMAGE: ${{ needs.build-and-push.outputs.api_image }}
+          MIGRATE_IMAGE: ${{ needs.build-and-push.outputs.migrate_image }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          port="${VPS_PORT:-22}"
+          scp -i ~/.ssh/deploy_key -P "$port" docker-compose.prod.yml "${VPS_USER}@${VPS_HOST}:${VPS_APP_DIR}/docker-compose.prod.yml"
+
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -p "$port" "${VPS_USER}@${VPS_HOST}" \
+            "docker login ghcr.io -u '${GHCR_USER}' --password-stdin"
+
+          ssh -i ~/.ssh/deploy_key -p "$port" "${VPS_USER}@${VPS_HOST}" bash -s -- "$VPS_APP_DIR" "$API_IMAGE" "$MIGRATE_IMAGE" <<'EOF'
+          set -euo pipefail
+          app_dir="$1"
+          api_image="$2"
+          migrate_image="$3"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          cd "$app_dir"
+          test -f .env.production || { echo "Missing .env.production in $app_dir" >&2; exit 1; }
+
+          export AEGORA_BACKEND_IMAGE="$api_image"
+          export AEGORA_BACKEND_MIGRATE_IMAGE="$migrate_image"
+
+          docker compose -f docker-compose.prod.yml --env-file .env.production pull migrate api
+          docker compose -f docker-compose.prod.yml --env-file .env.production up -d --no-build
+
+          for i in $(seq 1 30); do
+            status="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' aegora-api 2>/dev/null || true)"
+            if [[ "$status" == "healthy" ]]; then
+              echo "aegora-api is healthy ($api_image)"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 50 aegora-api || true
+          echo "aegora-api did not become healthy (last status: $status)" >&2
+          exit 1
+          EOF
