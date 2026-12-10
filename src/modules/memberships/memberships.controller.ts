@@ -29,7 +29,9 @@ import { CreateWorkspaceDto } from './dto/create-workspace.dto';
 import {
   MembershipResponseDto,
   toMembershipResponseDto,
+  toWorkspaceQuotaDto,
   toWorkspaceSummaryDto,
+  WorkspaceQuotaDto,
   WorkspaceSummaryDto,
 } from './dto/membership-response.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
@@ -42,7 +44,10 @@ export class MembershipsController {
   constructor(private readonly memberships: MembershipsService) {}
 
   @Post('workspaces')
-  @ApiOperation({ summary: 'Create a workspace; caller becomes OWNER' })
+  @ApiOperation({
+    summary:
+      'Create a workspace; caller becomes OWNER. 409 WORKSPACE_LIMIT_REACHED at the per-owner limit',
+  })
   @ApiCreatedResponse({ type: WorkspaceSummaryDto })
   async createWorkspace(
     @CurrentUser() user: CurrentUserClaims,
@@ -54,6 +59,19 @@ export class MembershipsController {
       name: body.name,
     });
     return toWorkspaceSummaryDto(row);
+  }
+
+  @Get('workspaces/quota')
+  @ApiOperation({
+    summary: 'Workspaces the caller owns and the most they may own',
+  })
+  @ApiOkResponse({ type: WorkspaceQuotaDto })
+  async workspaceQuota(
+    @CurrentUser() user: CurrentUserClaims,
+  ): Promise<WorkspaceQuotaDto> {
+    return toWorkspaceQuotaDto(
+      await this.memberships.workspaceQuota({ userSubject: user.subject }),
+    );
   }
 
   @Get('workspaces')
@@ -87,7 +105,7 @@ export class MembershipsController {
 
   @Post('workspaces/:workspaceId/members')
   @ApiSecurity('workspace-id')
-  @ApiOperation({ summary: 'Add a member by email and/or subject' })
+  @ApiOperation({ summary: 'Invite a member by email' })
   @ApiCreatedResponse({ type: MembershipResponseDto })
   async addMember(
     @CurrentWorkspace() workspace: WorkspaceContext,
@@ -99,7 +117,6 @@ export class MembershipsController {
       workspaceId: workspace.workspaceId,
       actorSubject: workspace.userSubject,
       email: body.email,
-      userSubject: body.userSubject,
       role: body.role,
     });
     return toMembershipResponseDto(row);

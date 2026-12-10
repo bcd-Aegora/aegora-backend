@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
@@ -16,8 +16,34 @@ import {
   normalizeEmail,
   pendingSubjectForEmail,
 } from './pending-subject';
+import {
+  INVITE_NOTIFIER,
+  type InviteEmailOutcome,
+  type InviteNotifier,
+} from './ports/invite-notifier.port';
+import {
+  DEFAULT_WORKSPACE_LIMIT_PER_OWNER,
+  WORKSPACE_LIMIT_PER_OWNER,
+  workspaceLimitMessage,
+} from './workspace-limit';
 
 export type MembershipStatus = 'pending' | 'active';
+
+/**
+ * Abuse bound from ADR-0013: at most this many invite emails per workspace in
+ * a rolling window, counted from email-bearing membership rows. Adds past the
+ * cap still succeed; only the email is skipped.
+ */
+export const INVITE_EMAIL_CAP_PER_WINDOW = 20;
+export const INVITE_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Human role names used in the invite email body (matches the console copy). */
+const INVITE_ROLE_LABELS: Record<WorkspaceRoleName, string> = {
+  OWNER: 'owner',
+  ADMIN: 'finance admin',
+  DEVELOPER: 'developer',
+  REVIEWER: 'reviewer',
+};
 
 export type MembershipView = {
   id: string;
@@ -29,17 +55,33 @@ export type MembershipView = {
   createdAt: Date;
 };
 
+export type AddedMembershipView = MembershipView & {
+  /** Present only when an email was supplied on creation. */
+  inviteEmail?: InviteEmailOutcome;
+};
+
 export type WorkspaceSummary = {
   id: string;
   name: string;
   role: WorkspaceRoleName;
 };
 
+export type WorkspaceQuota = {
+  owned: number;
+  limit: number;
+};
+
 @Injectable()
 export class MembershipsService {
+  private readonly logger = new Logger(MembershipsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(INVITE_NOTIFIER) private readonly inviteNotifier: InviteNotifier,
+    @Optional()
+    @Inject(WORKSPACE_LIMIT_PER_OWNER)
+    private readonly workspaceLimit: number = DEFAULT_WORKSPACE_LIMIT_PER_OWNER,
   ) {}
 
   async createWorkspace(input: {
@@ -62,6 +104,20 @@ export class MembershipsService {
         : null;
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // One person's creates run one at a time, so two quick clicks cannot both pass the count.
+      const lockKey = `workspace-create:${input.userSubject}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const owned = await tx.workspaceMembership.count({
+        where: { userSubject: input.userSubject, role: WorkspaceRoles.OWNER },
+      });
+      if (owned >= this.workspaceLimit) {
+        throw new AppError(
+          ErrorCodes.WORKSPACE_LIMIT_REACHED,
+          workspaceLimitMessage(owned),
+          409,
+        );
+      }
+
       const workspace = await tx.workspace.create({
         data: { name },
       });
@@ -81,6 +137,16 @@ export class MembershipsService {
       name: created.name,
       role: WorkspaceRoles.OWNER,
     };
+  }
+
+  /** Workspaces the caller owns (invited memberships do not count) and the limit. */
+  async workspaceQuota(input: {
+    userSubject: string;
+  }): Promise<WorkspaceQuota> {
+    const owned = await this.prisma.workspaceMembership.count({
+      where: { userSubject: input.userSubject, role: WorkspaceRoles.OWNER },
+    });
+    return { owned, limit: this.workspaceLimit };
   }
 
   async listMyWorkspaces(input: {
@@ -125,10 +191,9 @@ export class MembershipsService {
   async addMember(input: {
     workspaceId: string;
     actorSubject: string;
-    email?: string;
-    userSubject?: string;
+    email: string;
     role: WorkspaceRoleName;
-  }): Promise<MembershipView> {
+  }): Promise<AddedMembershipView> {
     await this.workspaceAccess.assertCan(
       input.actorSubject,
       input.workspaceId,
@@ -144,44 +209,22 @@ export class MembershipsService {
     }
 
     const emailRaw = input.email?.trim();
-    const subjectRaw = input.userSubject?.trim();
-    if (!emailRaw && !subjectRaw) {
+    if (!emailRaw) {
       throw new AppError(
         ErrorCodes.MEMBERSHIP_INVALID,
-        'Provide email and/or userSubject',
+        'Email is required',
         400,
       );
     }
-
-    const email = emailRaw ? normalizeEmail(emailRaw) : null;
-    let userSubject = subjectRaw || null;
-
-    if (!userSubject && email) {
-      userSubject = pendingSubjectForEmail(email);
-    }
-    if (!userSubject) {
-      throw new AppError(
-        ErrorCodes.MEMBERSHIP_INVALID,
-        'Provide email and/or userSubject',
-        400,
-      );
-    }
-    if (isPendingSubject(userSubject) && !email) {
-      throw new AppError(
-        ErrorCodes.MEMBERSHIP_INVALID,
-        'Pending subjects require an email',
-        400,
-      );
-    }
+    const email = normalizeEmail(emailRaw);
+    // Never accept a caller-supplied subject: the real IdP subject is bound
+    // on first login by bindPendingByEmail.
+    const userSubject = pendingSubjectForEmail(email);
 
     const conflict = await this.prisma.workspaceMembership.findFirst({
       where: {
         workspaceId: input.workspaceId,
-        OR: [
-          { userSubject },
-          ...(email ? [{ email }] : []),
-          ...(email ? [{ userSubject: pendingSubjectForEmail(email) }] : []),
-        ],
+        OR: [{ userSubject }, { email }],
       },
     });
     if (conflict) {
@@ -192,6 +235,7 @@ export class MembershipsService {
       );
     }
 
+    let view: MembershipView;
     try {
       const row = await this.prisma.workspaceMembership.create({
         data: {
@@ -201,7 +245,7 @@ export class MembershipsService {
           role: input.role,
         },
       });
-      return toView(row);
+      view = toView(row);
     } catch {
       throw new AppError(
         ErrorCodes.MEMBERSHIP_CONFLICT,
@@ -209,6 +253,62 @@ export class MembershipsService {
         409,
       );
     }
+
+    return { ...view, inviteEmail: await this.sendInvite(view, email) };
+  }
+
+  /**
+   * Best-effort invite email, sent only after the membership is committed.
+   * Adapters report `failed` instead of throwing, so a provider outage never
+   * rolls back or hides a successful add; the owner can share the invite
+   * manually when the outcome is not `sent`.
+   */
+  private async sendInvite(
+    view: MembershipView,
+    email: string,
+  ): Promise<InviteEmailOutcome> {
+    const outcome = await this.deliverInvite(view, email);
+    // Workspace and outcome only: the recipient address is never logged.
+    this.logger.log(
+      JSON.stringify({
+        event: 'membership.invite_email',
+        workspaceId: view.workspaceId,
+        outcome,
+      }),
+    );
+    return outcome;
+  }
+
+  private async deliverInvite(
+    view: MembershipView,
+    email: string,
+  ): Promise<InviteEmailOutcome> {
+    // The new row is already committed, so it is included in this count.
+    const recentInvites = await this.prisma.workspaceMembership.count({
+      where: {
+        workspaceId: view.workspaceId,
+        email: { not: null },
+        createdAt: { gte: new Date(Date.now() - INVITE_EMAIL_WINDOW_MS) },
+      },
+    });
+    if (recentInvites > INVITE_EMAIL_CAP_PER_WINDOW) return 'skipped';
+
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: view.workspaceId },
+      select: { name: true },
+    });
+    if (!workspace) {
+      throw new AppError(
+        ErrorCodes.MEMBERSHIP_NOT_FOUND,
+        'Workspace not found',
+        404,
+      );
+    }
+    return this.inviteNotifier.send({
+      to: email,
+      workspaceName: workspace.name,
+      roleLabel: INVITE_ROLE_LABELS[view.role],
+    });
   }
 
   async updateMemberRole(input: {

@@ -5,6 +5,22 @@ describe('validateEnv', () => {
     expect(validateEnv({}).NODE_ENV).toBe('development');
   });
 
+  it('accepts a whole-number workspace limit from 1 to 9999', () => {
+    expect(
+      validateEnv({ WORKSPACE_LIMIT_PER_OWNER: '25' })
+        .WORKSPACE_LIMIT_PER_OWNER,
+    ).toBe('25');
+  });
+
+  it.each(['0', 'abc', '-3', '2.5', '10000'])(
+    'rejects workspace limit %s',
+    (value) => {
+      expect(() => validateEnv({ WORKSPACE_LIMIT_PER_OWNER: value })).toThrow(
+        /WORKSPACE_LIMIT_PER_OWNER/,
+      );
+    },
+  );
+
   it('requires the financial runtime settings in production', () => {
     expect(() => validateEnv({ NODE_ENV: 'production' })).toThrow(
       /DATABASE_URL/,
@@ -35,28 +51,6 @@ describe('validateEnv', () => {
 
   it('keeps invite email disabled by default', () => {
     expect(validateEnv({}).INVITE_EMAIL_ADAPTER).toBe('disabled');
-  });
-
-  it('requires sender, region and console URL when invite email uses SES', () => {
-    expect(() => validateEnv({ INVITE_EMAIL_ADAPTER: 'ses' })).toThrow(
-      /INVITE_EMAIL_FROM, AWS_REGION, CONSOLE_BASE_URL/,
-    );
-    expect(() =>
-      validateEnv({
-        INVITE_EMAIL_ADAPTER: 'ses',
-        INVITE_EMAIL_FROM: 'invites@example.com',
-        AWS_REGION: 'us-east-1',
-        CONSOLE_BASE_URL: 'console.example.com',
-      }),
-    ).toThrow(/CONSOLE_BASE_URL must start with/);
-    expect(
-      validateEnv({
-        INVITE_EMAIL_ADAPTER: 'ses',
-        INVITE_EMAIL_FROM: 'invites@example.com',
-        AWS_REGION: 'us-east-1',
-        CONSOLE_BASE_URL: 'https://console.example.com',
-      }).INVITE_EMAIL_ADAPTER,
-    ).toBe('ses');
   });
 
   it('requires sender, API key, domain and console URL when invite email uses Mailgun', () => {

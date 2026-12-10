@@ -3,7 +3,13 @@ import {
   WorkspaceRoles,
   type WorkspaceRoleName,
 } from '../../identity/workspace-permissions';
-import type { MembershipView, WorkspaceSummary } from '../memberships.service';
+import type { InviteEmailOutcome } from '../ports/invite-notifier.port';
+import type {
+  AddedMembershipView,
+  MembershipView,
+  WorkspaceQuota,
+  WorkspaceSummary,
+} from '../memberships.service';
 
 export class WorkspaceSummaryDto {
   @ApiProperty()
@@ -14,6 +20,18 @@ export class WorkspaceSummaryDto {
 
   @ApiProperty({ enum: Object.values(WorkspaceRoles) })
   role!: WorkspaceRoleName;
+}
+
+export class WorkspaceQuotaDto {
+  @ApiProperty({ description: 'Workspaces the caller owns' })
+  owned!: number;
+
+  @ApiProperty({ description: 'Most workspaces one person may own' })
+  limit!: number;
+}
+
+export function toWorkspaceQuotaDto(quota: WorkspaceQuota): WorkspaceQuotaDto {
+  return { owned: quota.owned, limit: quota.limit };
 }
 
 export class MembershipResponseDto {
@@ -37,6 +55,13 @@ export class MembershipResponseDto {
 
   @ApiProperty()
   createdAt!: string;
+
+  @ApiPropertyOptional({
+    enum: ['sent', 'skipped', 'failed'],
+    description:
+      'Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually.',
+  })
+  inviteEmail?: InviteEmailOutcome;
 }
 
 export function toWorkspaceSummaryDto(
@@ -50,9 +75,12 @@ export function toWorkspaceSummaryDto(
 }
 
 export function toMembershipResponseDto(
-  row: MembershipView,
+  row: MembershipView | AddedMembershipView,
 ): MembershipResponseDto {
   return {
+    ...('inviteEmail' in row && row.inviteEmail
+      ? { inviteEmail: row.inviteEmail }
+      : {}),
     id: row.id,
     workspaceId: row.workspaceId,
     userSubject: row.userSubject,

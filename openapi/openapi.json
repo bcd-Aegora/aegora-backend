@@ -98,7 +98,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a workspace; caller becomes OWNER",
+        "summary": "Create a workspace; caller becomes OWNER. 409 WORKSPACE_LIMIT_REACHED at the per-owner limit",
         "tags": [
           "workspaces"
         ]
@@ -127,6 +127,33 @@
           }
         ],
         "summary": "List workspaces for the authenticated subject",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/quota": {
+      "get": {
+        "operationId": "MembershipsController_workspaceQuota",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceQuotaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Workspaces the caller owns and the most they may own",
         "tags": [
           "workspaces"
         ]
@@ -215,7 +242,7 @@
             "workspace-id": []
           }
         ],
-        "summary": "Add a member by email and/or subject",
+        "summary": "Invite a member by email",
         "tags": [
           "workspaces"
         ]
@@ -1855,6 +1882,23 @@
           "role"
         ]
       },
+      "WorkspaceQuotaDto": {
+        "type": "object",
+        "properties": {
+          "owned": {
+            "type": "number",
+            "description": "Workspaces the caller owns"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Most workspaces one person may own"
+          }
+        },
+        "required": [
+          "owned",
+          "limit"
+        ]
+      },
       "MembershipResponseDto": {
         "type": "object",
         "properties": {
@@ -1916,13 +1960,8 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 320,
+            "format": "email",
             "example": "ada@example.com"
-          },
-          "userSubject": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256,
-            "example": "auth0|abc123"
           },
           "role": {
             "enum": [
@@ -1936,6 +1975,7 @@
           }
         },
         "required": [
+          "email",
           "role"
         ]
       },

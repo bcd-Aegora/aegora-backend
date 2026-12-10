@@ -50,6 +50,7 @@ services:
     build:
       context: .
       target: migrate
+    image: "${AEGORA_BACKEND_MIGRATE_IMAGE:-aegora-backend-migrate:local}"
     environment:
       DATABASE_URL: "postgresql://${POSTGRES_USER:-aegora}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-aegora}"
     depends_on:
@@ -62,7 +63,7 @@ services:
     build:
       context: .
       target: runtime
-    image: aegora-api:local
+    image: "${AEGORA_BACKEND_IMAGE:-aegora-api:local}"
     container_name: aegora-api
     restart: unless-stopped
     environment:
@@ -80,6 +81,13 @@ services:
       EVIDENCE_ANCHOR_MODE: "${EVIDENCE_ANCHOR_MODE:-inprocess}"
       CHAIN_ADAPTER: "${CHAIN_ADAPTER:-disabled}"
       INVITE_EMAIL_ADAPTER: "${INVITE_EMAIL_ADAPTER:-disabled}"
+      # Required when INVITE_EMAIL_ADAPTER=mailgun (validateEnv fails startup if missing).
+      # MAILGUN_API_KEY is a secret: keep it only in the git-ignored .env.production / secret store.
+      INVITE_EMAIL_FROM: "${INVITE_EMAIL_FROM:-}"
+      MAILGUN_REGION: "${MAILGUN_REGION:-us}"
+      MAILGUN_DOMAIN: "${MAILGUN_DOMAIN:-}"
+      MAILGUN_API_KEY: "${MAILGUN_API_KEY:-}"
+      CONSOLE_BASE_URL: "${CONSOLE_BASE_URL:-}"
       OTEL_ENABLED: "${OTEL_ENABLED:-false}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
     depends_on:

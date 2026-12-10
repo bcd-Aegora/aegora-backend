@@ -6,8 +6,16 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { WorkspaceRoles } from '../identity/workspace-permissions';
-import { MembershipsService } from './memberships.service';
+import {
+  INVITE_EMAIL_CAP_PER_WINDOW,
+  INVITE_EMAIL_WINDOW_MS,
+  MembershipsService,
+} from './memberships.service';
 import { pendingSubjectForEmail } from './pending-subject';
+import type {
+  InviteEmail,
+  InviteEmailOutcome,
+} from './ports/invite-notifier.port';
 
 type Row = {
   id: string;
@@ -18,7 +26,10 @@ type Row = {
   createdAt: Date;
 };
 
-function createHarness() {
+function createHarness(
+  inviteOutcome: InviteEmailOutcome = 'sent',
+  workspaceLimit?: number,
+) {
   const workspaces = new Map<string, { id: string; name: string }>();
   const memberships = new Map<string, Row>();
   let seq = 0;
@@ -32,6 +43,8 @@ function createHarness() {
         workspaces.set(id, row);
         return row;
       },
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        workspaces.get(where.id) ?? null,
     },
     workspaceMembership: {
       create: async ({
@@ -117,6 +130,26 @@ function createHarness() {
         }
         return rows[0] ?? null;
       },
+      // Two queries use count: recent invites in a workspace (invite email cap)
+      // and workspaces a person owns (workspace limit).
+      count: async ({
+        where,
+      }: {
+        where:
+          | {
+              workspaceId: string;
+              email: { not: null };
+              createdAt: { gte: Date };
+            }
+          | { userSubject: string; role: string };
+      }) =>
+        [...memberships.values()].filter((row) =>
+          'workspaceId' in where
+            ? row.workspaceId === where.workspaceId &&
+              row.email !== null &&
+              row.createdAt >= where.createdAt.gte
+            : row.userSubject === where.userSubject && row.role === where.role,
+        ).length,
       findUnique: async ({
         where,
       }: {
@@ -153,14 +186,28 @@ function createHarness() {
         memberships.delete(where.id);
       },
     },
+    // Advisory lock: serialises creates per person in Postgres; a no-op here.
+    $executeRaw: async () => 0,
     $transaction: async <T>(fn: (tx: typeof prisma) => Promise<T>) =>
       fn(prisma),
   };
 
   const access = new InMemoryWorkspaceAccess();
-  const service = new MembershipsService(prisma as never, access);
+  const invites: InviteEmail[] = [];
+  const notifier = {
+    send: (invite: InviteEmail) => {
+      invites.push(invite);
+      return Promise.resolve(inviteOutcome);
+    },
+  };
+  const service = new MembershipsService(
+    prisma as never,
+    access,
+    notifier,
+    workspaceLimit,
+  );
 
-  return { service, access, memberships, workspaces };
+  return { service, access, memberships, workspaces, invites };
 }
 
 describe('MembershipsService', () => {
@@ -218,6 +265,144 @@ describe('MembershipsService', () => {
     ]);
   });
 
+  async function seedOwnedWorkspace(harness: ReturnType<typeof createHarness>) {
+    const workspace = await harness.service.createWorkspace({
+      userSubject: 'auth0|owner',
+      name: 'Northwind',
+    });
+    harness.access.seed({
+      workspaceId: workspace.id,
+      userSubject: 'auth0|owner',
+      role: WorkspaceRoles.OWNER,
+    });
+    return workspace;
+  }
+
+  it('emails an invite to the normalized address after adding by email', async () => {
+    const harness = createHarness('sent');
+    const workspace = await seedOwnedWorkspace(harness);
+
+    const added = await harness.service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: ' Ada@Example.com ',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+
+    expect(added.inviteEmail).toBe('sent');
+    expect(harness.invites).toEqual([
+      {
+        to: 'ada@example.com',
+        workspaceName: 'Northwind',
+        roleLabel: 'developer',
+      },
+    ]);
+  });
+
+  it('keeps the membership and reports failed when the invite email fails', async () => {
+    const harness = createHarness('failed');
+    const workspace = await seedOwnedWorkspace(harness);
+
+    const added = await harness.service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'ada@example.com',
+      role: WorkspaceRoles.REVIEWER,
+    });
+
+    expect(added.inviteEmail).toBe('failed');
+    expect(
+      [...harness.memberships.values()].some(
+        (row) => row.email === 'ada@example.com',
+      ),
+    ).toBe(true);
+  });
+
+  it('sends no invite when the actor lacks members:write', async () => {
+    const harness = createHarness();
+    const workspace = await seedOwnedWorkspace(harness);
+    harness.access.seed({
+      workspaceId: workspace.id,
+      userSubject: 'auth0|dev',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+
+    await expect(
+      harness.service.addMember({
+        workspaceId: workspace.id,
+        actorSubject: 'auth0|dev',
+        email: 'ada@example.com',
+        role: WorkspaceRoles.DEVELOPER,
+      }),
+    ).rejects.toBeInstanceOf(AppError);
+    expect(harness.invites).toEqual([]);
+  });
+
+  it('uses the console role names in the invite email', async () => {
+    const harness = createHarness();
+    const workspace = await seedOwnedWorkspace(harness);
+
+    await harness.service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'fin@example.com',
+      role: WorkspaceRoles.ADMIN,
+    });
+
+    expect(harness.invites[0].roleLabel).toBe('finance admin');
+  });
+
+  it('skips the email but still adds the member past the per-workspace cap', async () => {
+    const harness = createHarness('sent');
+    const workspace = await seedOwnedWorkspace(harness);
+
+    for (let i = 0; i < INVITE_EMAIL_CAP_PER_WINDOW; i++) {
+      const added = await harness.service.addMember({
+        workspaceId: workspace.id,
+        actorSubject: 'auth0|owner',
+        email: `person${i}@example.com`,
+        role: WorkspaceRoles.DEVELOPER,
+      });
+      expect(added.inviteEmail).toBe('sent');
+    }
+
+    const overCap = await harness.service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'one-too-many@example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+
+    expect(overCap.inviteEmail).toBe('skipped');
+    expect(overCap.status).toBe('pending');
+    expect(harness.invites).toHaveLength(INVITE_EMAIL_CAP_PER_WINDOW);
+  });
+
+  it('does not count invites older than the rolling window toward the cap', async () => {
+    const harness = createHarness('sent');
+    const workspace = await seedOwnedWorkspace(harness);
+    const old = new Date(Date.now() - INVITE_EMAIL_WINDOW_MS - 60_000);
+    for (let i = 0; i < INVITE_EMAIL_CAP_PER_WINDOW + 5; i++) {
+      harness.memberships.set(`old_${i}`, {
+        id: `old_${i}`,
+        workspaceId: workspace.id,
+        userSubject: pendingSubjectForEmail(`old${i}@example.com`),
+        email: `old${i}@example.com`,
+        role: WorkspaceRoles.DEVELOPER,
+        createdAt: old,
+      });
+    }
+
+    const added = await harness.service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'fresh@example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+
+    expect(added.inviteEmail).toBe('sent');
+  });
+
   it('refuses removing the last active OWNER', async () => {
     const { service, access, memberships } = createHarness();
     const workspace = await service.createWorkspace({
@@ -246,5 +431,154 @@ describe('MembershipsService', () => {
 
   it('uses pending subject helper for email-only adds', () => {
     expect(pendingSubjectForEmail('a@b.com')).toBe('pending:email:a@b.com');
+  });
+
+  async function ownedWorkspace() {
+    const harness = createHarness();
+    const workspace = await harness.service.createWorkspace({
+      userSubject: 'auth0|owner',
+      name: 'Ops',
+    });
+    harness.access.seed({
+      workspaceId: workspace.id,
+      userSubject: 'auth0|owner',
+      role: WorkspaceRoles.OWNER,
+    });
+    return { ...harness, workspace };
+  }
+
+  it('rejects inviting the same email twice (case-insensitive)', async () => {
+    const { service, workspace } = await ownedWorkspace();
+    await service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'ada@example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+    await expect(
+      service.addMember({
+        workspaceId: workspace.id,
+        actorSubject: 'auth0|owner',
+        email: ' ADA@example.com ',
+        role: WorkspaceRoles.REVIEWER,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.MEMBERSHIP_CONFLICT,
+    } satisfies Partial<AppError>);
+  });
+
+  it('rejects inviting an email whose membership is already bound', async () => {
+    const { service, workspace } = await ownedWorkspace();
+    await service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'ada@example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+    // First login binds auth0|ada to the pending row.
+    await service.listMyWorkspaces({
+      userSubject: 'auth0|ada',
+      email: 'ada@example.com',
+    });
+    await expect(
+      service.addMember({
+        workspaceId: workspace.id,
+        actorSubject: 'auth0|owner',
+        email: 'ada@example.com',
+        role: WorkspaceRoles.REVIEWER,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.MEMBERSHIP_CONFLICT,
+    } satisfies Partial<AppError>);
+  });
+
+  it('always stores a pending subject derived from the email', async () => {
+    const { service, workspace, memberships } = await ownedWorkspace();
+    const view = await service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'Grace@Example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+    expect(view.status).toBe('pending');
+    const row = [...memberships.values()].find((r) => r.id === view.id)!;
+    expect(row.userSubject).toBe(pendingSubjectForEmail('grace@example.com'));
+  });
+});
+
+describe('MembershipsService workspace limit', () => {
+  const owner = { userSubject: 'auth0|owner', email: 'owner@example.com' };
+
+  async function createMany(
+    service: MembershipsService,
+    count: number,
+  ): Promise<void> {
+    for (let i = 0; i < count; i += 1) {
+      await service.createWorkspace({ ...owner, name: `WS ${i}` });
+    }
+  }
+
+  it('defaults to 10 owned workspaces', async () => {
+    const { service } = createHarness();
+    await createMany(service, 10);
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Eleventh' }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_LIMIT_REACHED,
+      httpStatus: 409,
+    });
+  });
+
+  it('creates nothing once the limit is reached', async () => {
+    const { service, workspaces } = createHarness('sent', 2);
+    await createMany(service, 2);
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Third' }),
+    ).rejects.toBeInstanceOf(AppError);
+    expect(workspaces.size).toBe(2);
+  });
+
+  it('explains the limit and the next step', async () => {
+    const { service } = createHarness('sent', 1);
+    await createMany(service, 1);
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Second' }),
+    ).rejects.toThrow(
+      'You own 1 workspace, the most allowed. Contact support to raise the limit.',
+    );
+  });
+
+  it('does not count workspaces the person only joined by invite', async () => {
+    const { service, memberships } = createHarness('sent', 1);
+    memberships.set('mem_joined', {
+      id: 'mem_joined',
+      workspaceId: 'ws_other',
+      userSubject: owner.userSubject,
+      email: owner.email,
+      role: WorkspaceRoles.DEVELOPER,
+      createdAt: new Date(),
+    });
+    await expect(
+      service.createWorkspace({ ...owner, name: 'Mine' }),
+    ).resolves.toMatchObject({ role: WorkspaceRoles.OWNER });
+  });
+
+  it('counts per person', async () => {
+    const { service } = createHarness('sent', 1);
+    await createMany(service, 1);
+    await expect(
+      service.createWorkspace({
+        userSubject: 'auth0|someone-else',
+        name: 'Theirs',
+      }),
+    ).resolves.toMatchObject({ name: 'Theirs' });
+  });
+
+  it('reports owned and limit', async () => {
+    const { service } = createHarness('sent', 5);
+    await createMany(service, 2);
+    await expect(
+      service.workspaceQuota({ userSubject: owner.userSubject }),
+    ).resolves.toEqual({ owned: 2, limit: 5 });
   });
 });
