@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { AccessTokenClaims } from '../../modules/identity/access-token-claims';
 import { TokenVerifier } from '../../modules/identity/token-verifier.port';
+import { accessTokenClaimsFromPayload } from './access-token-claims-from-payload';
 
 @Injectable()
 export class JoseOidcTokenVerifier implements TokenVerifier {
@@ -22,18 +23,7 @@ export class JoseOidcTokenVerifier implements TokenVerifier {
     try {
       const jwks = await this.getJwks(issuer);
       const { payload } = await jwtVerify(token, jwks, { issuer, audience });
-      if (!payload.sub) {
-        throw new Error('Token subject is missing');
-      }
-
-      const workspaceClaim = payload.workspace_id;
-      const emailClaim = payload.email;
-      return {
-        subject: payload.sub,
-        workspaceId:
-          typeof workspaceClaim === 'string' ? workspaceClaim : undefined,
-        email: typeof emailClaim === 'string' ? emailClaim : undefined,
-      };
+      return accessTokenClaimsFromPayload(payload);
     } catch (error) {
       this.logger.warn(
         `OIDC token rejected: ${error instanceof Error ? error.name : 'Error'}`,
