@@ -95,3 +95,49 @@ jobs:
           kill "$app" 2>/dev/null || true
           if [[ "$status" != 0 ]]; then tail -n 60 start.log; fi
           exit "$status"
+
+  # Builds both deployable images and hands them to CD as the `images`
+  # artifact. CD triggers on this workflow's success and deploys this exact
+  # commit, so the tag is the commit SHA. Pull requests skip this job.
+  image:
+    if: github.event_name == 'push'
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      IMAGE: aegora-api
+      MIGRATE_IMAGE: aegora-backend-migrate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Both targets share the `build` stage, so they share one cache scope.
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: migrate
+          load: true
+          tags: ${{ env.MIGRATE_IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Export image artifact
+        run: |
+          docker save "$IMAGE:$GITHUB_SHA" "$MIGRATE_IMAGE:$GITHUB_SHA" \
+            | gzip -1 > images.tar.gz
+          ls -lh images.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: images.tar.gz
+          retention-days: 3
+          # The tarball is already gzipped.
+          compression-level: 0
