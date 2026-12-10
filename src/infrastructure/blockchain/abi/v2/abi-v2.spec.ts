@@ -112,6 +112,7 @@ describe('vendored Protocol V2 ABIs', () => {
       'setDailyLimit',
       'setAssetDepositCap',
       'assetDepositCapOf',
+      'totalAccountedOf',
       'executePayment',
       'refundFromHook',
       'hasSettledViaHook',
@@ -134,6 +135,7 @@ describe('vendored Protocol V2 ABIs', () => {
       'dispute',
       'resolveDispute',
       'refundExpired',
+      'DISPUTE_TIMEOUT',
     ]);
     expectFunctions('Aegora7702Executor', [
       'setSessionKey',

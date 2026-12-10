@@ -30,7 +30,8 @@ export async function createEvidenceRegistryV2Adapter(
     connection.signer,
   );
   const role = (await contract.EVIDENCE_ANCHOR_ROLE()) as string;
-  if (!(await contract.hasRole(role, connection.signer.address))) {
+  const signerAddress = await connection.signer.getAddress();
+  if (!(await contract.hasRole(role, signerAddress))) {
     throw new ChainConfigError(
       'Evidence anchor signer does not hold EVIDENCE_ANCHOR_ROLE',
     );
