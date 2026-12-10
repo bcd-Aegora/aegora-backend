@@ -1,4 +1,4 @@
-import { JsonRpcProvider, Wallet } from 'ethers';
+import { JsonRpcProvider, Wallet, type Signer } from 'ethers';
 import path from 'node:path';
 import { ChainConfigError } from '../chain.errors';
 import {
@@ -11,13 +11,15 @@ export type ProtocolV2ConnectionConfig = {
   expectedChainId: number;
   manifestPath: string;
   /** Signer for the single role this connection is used for; never shared across roles. */
-  signerPrivateKey: string;
+  signerPrivateKey?: string;
+  /** Optional KMS/HSM-backed Signer (e.g. KmsEthersSigner). Preferred over raw private keys in production. */
+  signer?: Signer;
   fromBlock: number;
 };
 
 export type ProtocolV2Connection = {
   provider: JsonRpcProvider;
-  signer: Wallet;
+  signer: Signer;
   manifest: ProtocolV2Manifest;
   fromBlock: number;
 };
@@ -60,11 +62,19 @@ export async function connectProtocolV2(
   const provider = new JsonRpcProvider(config.rpcUrl, undefined, {
     cacheTimeout: -1,
   });
-  let signer: Wallet;
-  try {
-    signer = new Wallet(config.signerPrivateKey, provider);
-  } catch {
-    throw new ChainConfigError('Signer private key is invalid');
+  let signer: Signer;
+  if (config.signer) {
+    signer = config.signer.connect(provider);
+  } else if (config.signerPrivateKey) {
+    try {
+      signer = new Wallet(config.signerPrivateKey, provider);
+    } catch {
+      throw new ChainConfigError('Signer private key is invalid');
+    }
+  } else {
+    throw new ChainConfigError(
+      'Either a KMS/HSM signer or signerPrivateKey is required',
+    );
   }
 
   const network = await provider.getNetwork();

@@ -1,4 +1,4 @@
-import { Contract, JsonRpcProvider, Wallet, ethers } from 'ethers';
+import { Contract, JsonRpcProvider, ethers, type Signer } from 'ethers';
 import {
   ChainConfigError,
   ChainRevertError,
@@ -21,7 +21,7 @@ const UNKNOWN_SUBMISSION_CODES = new Set([
 
 export type ProtocolV2WriterOptions = {
   provider: JsonRpcProvider;
-  signer: Wallet;
+  signer: Signer;
   /** First block scanned when an idempotent replay looks up the original event. */
   fromBlock: number;
   receiptTimeoutMs?: number;
@@ -102,7 +102,8 @@ export class ProtocolV2Writer {
       throw readableRevert(error, contract, contractName, functionName);
     }
 
-    const nonce = await provider.getTransactionCount(signer.address, 'pending');
+    const signerAddress = await signer.getAddress();
+    const nonce = await provider.getTransactionCount(signerAddress, 'pending');
     let tx: ethers.ContractTransactionResponse;
     try {
       tx = await contract[functionName](...args, { nonce });

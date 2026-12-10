@@ -42,10 +42,9 @@ export async function createPaymentV2Adapters(
     ...config,
     signerPrivateKey: config.executorPrivateKey,
   });
-  if (
-    authorizer.signer.address.toLowerCase() ===
-    executor.signer.address.toLowerCase()
-  ) {
+  const authorizerAddress = await authorizer.signer.getAddress();
+  const executorAddress = await executor.signer.getAddress();
+  if (authorizerAddress.toLowerCase() === executorAddress.toLowerCase()) {
     throw new ChainConfigError(
       'PAYMENT_AUTHORIZER_PRIVATE_KEY and SETTLEMENT_SIGNER_PRIVATE_KEY must be different keys',
     );
@@ -82,8 +81,8 @@ export async function createPaymentV2Adapters(
     managerAddress,
     vaultAddress,
     registryAddress,
-    authorizerAddress: authorizer.signer.address,
-    executorAddress: executor.signer.address,
+    authorizerAddress,
+    executorAddress,
   });
 
   return {
