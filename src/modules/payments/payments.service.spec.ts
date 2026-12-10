@@ -334,6 +334,8 @@ describe('PaymentsService', () => {
       correlationId: null,
     });
 
+    const authorize = jest.spyOn(paymentManager, 'authorize');
+
     const settled = await service.settle({
       workspaceId,
       userSubject,
@@ -341,6 +343,14 @@ describe('PaymentsService', () => {
       now,
     });
     expect(settled.status).toBe(TransactionStatuses.SETTLED);
+    // Fail closed: the manager is told approval is required, so rpc-v2 demands approver signatures.
+    expect(authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentId: 'prq_review',
+        workspaceId,
+        requiresApproval: true,
+      }),
+    );
   });
 
   it('denies REVIEWER settlement', async () => {
@@ -784,6 +794,50 @@ describe('PaymentsService', () => {
       expect(await receipts.findByPaymentRequestId('prq_chain')).toBeNull();
       const auth = await authorizations.findByPaymentRequestId('prq_chain');
       expect(auth?.status).toBe(PaymentAuthorizationStatuses.AUTHORIZED);
+    });
+
+    it('tells the manager an ALLOW payment needs no approver signatures', async () => {
+      chain.fundVault('agt_1', 80_000n);
+      const authorize = jest.spyOn(
+        RpcPaymentManagerAdapter.prototype,
+        'authorize',
+      );
+
+      await settle();
+
+      expect(authorize).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requiresApproval: false,
+          workspaceId,
+          requestFingerprint: 'fp_test',
+        }),
+      );
+      authorize.mockRestore();
+    });
+
+    it('keeps the hold and writes no transaction when the manager refuses, so a retry can still pay', async () => {
+      chain.fundVault('agt_1', 80_000n);
+      const refusal = new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        'PaymentManager authorize rejected: ApprovalsRequired',
+        409,
+      );
+      const authorize = jest
+        .spyOn(RpcPaymentManagerAdapter.prototype, 'authorize')
+        .mockRejectedValueOnce(refusal);
+
+      await expect(settle()).rejects.toBe(refusal);
+      // The vault transfer runs after authorize, so nothing was paid yet: no transaction, and the hold is neither spent nor freed.
+      expect(await transactions.findByPaymentRequestId('prq_chain')).toBeNull();
+      expect(budget.commit).not.toHaveBeenCalled();
+      expect(budget.release).not.toHaveBeenCalled();
+
+      const row = await settle();
+
+      expect(row.status).toBe(TransactionStatuses.SETTLED);
+      expect(budget.claimForSettlement).toHaveBeenCalledTimes(2);
+      expect(budget.commit).toHaveBeenCalledWith('prq_chain');
+      authorize.mockRestore();
     });
 
     describe('reconciliation', () => {

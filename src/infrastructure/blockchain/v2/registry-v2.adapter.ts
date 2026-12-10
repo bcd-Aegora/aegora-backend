@@ -1,5 +1,5 @@
 import { Contract, ethers } from 'ethers';
-import { ChainRevertError } from '../chain.errors';
+import { ChainConfigError, ChainRevertError } from '../chain.errors';
 import type { ChainWriteResult, ManagedEntityStatus } from '../chain.port';
 import {
   normalizeBytes32Hash,
@@ -10,6 +10,9 @@ import {
 import type { ProtocolV2Writer } from './protocol-v2-writer';
 
 const CONTRACT = 'AegoraRegistry';
+
+/** Matches `AegoraPaymentManager.MAX_APPROVERS`. */
+const MAX_APPROVERS = 16;
 
 /** On-chain `IAegoraRegistry.EntityStatus` values (`None` is 0 and is never a target state). */
 const STATUS_CODE: Record<ManagedEntityStatus, number> = {
@@ -349,6 +352,133 @@ export class RegistryV2Adapter {
   async isPolicyActive(input: { agentId: string }): Promise<boolean> {
     return Boolean(
       await this.registry.isPolicyActive(toAgentBytes32(input.agentId)),
+    );
+  }
+
+  /**
+   * Workspace approver registration (`REGISTRAR_ROLE`). Approver signatures for REVIEW payments
+   * are only accepted from addresses that are active here.
+   */
+  async setWorkspaceApprover(input: {
+    workspaceId: string;
+    approver: string;
+    active: boolean;
+  }): Promise<ChainWriteResult> {
+    const workspaceId = toWorkspaceBytes32(input.workspaceId);
+    const approver = ethers.getAddress(input.approver);
+    const current = Boolean(
+      await this.registry.isWorkspaceApprover(workspaceId, approver),
+    );
+    if (current === input.active) {
+      // `approver` is indexed, so the topic is the zero-padded word.
+      return this.writer.findEvent(
+        this.registry,
+        'WorkspaceApproverSet',
+        [workspaceId, ethers.zeroPadValue(approver, 32)],
+        (args) => Boolean(args.active) === input.active,
+      );
+    }
+    return this.writer.send(this.registry, CONTRACT, 'setWorkspaceApprover', [
+      workspaceId,
+      approver,
+      input.active,
+    ]);
+  }
+
+  /** Approval threshold (`REGISTRAR_ROLE`). The contract rejects 0, so 1..16 is the usable range. */
+  async setWorkspaceApprovalThreshold(input: {
+    workspaceId: string;
+    threshold: number;
+  }): Promise<ChainWriteResult> {
+    const workspaceId = toWorkspaceBytes32(input.workspaceId);
+    if (
+      !Number.isInteger(input.threshold) ||
+      input.threshold < 1 ||
+      input.threshold > MAX_APPROVERS
+    ) {
+      throw new ChainConfigError(
+        `threshold must be an integer from 1 to ${MAX_APPROVERS}`,
+      );
+    }
+    const current = Number(
+      await this.registry.getWorkspaceApprovalThreshold(workspaceId),
+    );
+    if (current === input.threshold) {
+      return this.writer.findEvent(
+        this.registry,
+        'WorkspaceApprovalThresholdSet',
+        [workspaceId],
+        (args) => Number(args.threshold) === input.threshold,
+      );
+    }
+    return this.writer.send(
+      this.registry,
+      CONTRACT,
+      'setWorkspaceApprovalThreshold',
+      [workspaceId, input.threshold],
+    );
+  }
+
+  /**
+   * Asset allowlist (`DEFAULT_ADMIN_ROLE`). Every settlement re-checks this, so an unlisted asset
+   * fails closed even when an agent limit exists.
+   */
+  async setAssetAllowed(input: {
+    asset: string;
+    allowed: boolean;
+  }): Promise<ChainWriteResult> {
+    const asset = ethers.getAddress(input.asset);
+    const current = Boolean(await this.registry.isAssetAllowed(asset));
+    if (current === input.allowed) {
+      return this.writer.findEvent(
+        this.registry,
+        'AssetAllowlistUpdated',
+        [ethers.zeroPadValue(asset, 32)],
+        (args) => Boolean(args.allowed) === input.allowed,
+      );
+    }
+    return this.writer.send(this.registry, CONTRACT, 'setAssetAllowed', [
+      asset,
+      input.allowed,
+    ]);
+  }
+
+  /** Hook allowlist (`DEFAULT_ADMIN_ROLE`). Escrow hooks stay off until an explicit allow. */
+  async setHookAllowed(input: {
+    hook: string;
+    allowed: boolean;
+  }): Promise<ChainWriteResult> {
+    const hook = ethers.getAddress(input.hook);
+    const current = Boolean(await this.registry.isHookAllowed(hook));
+    if (current === input.allowed) {
+      return this.writer.findEvent(
+        this.registry,
+        'HookAllowlistUpdated',
+        [ethers.zeroPadValue(hook, 32)],
+        (args) => Boolean(args.allowed) === input.allowed,
+      );
+    }
+    return this.writer.send(this.registry, CONTRACT, 'setHookAllowed', [
+      hook,
+      input.allowed,
+    ]);
+  }
+
+  async isAssetAllowed(input: { asset: string }): Promise<boolean> {
+    return Boolean(
+      await this.registry.isAssetAllowed(ethers.getAddress(input.asset)),
+    );
+  }
+
+  async isWorkspaceApprover(input: {
+    workspaceId: string;
+    approver: string;
+  }): Promise<boolean> {
+    return Boolean(
+      await this.registry.isWorkspaceApprover(
+        toWorkspaceBytes32(input.workspaceId),
+        ethers.getAddress(input.approver),
+      ),
     );
   }
 }

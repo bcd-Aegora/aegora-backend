@@ -13,3 +13,5 @@ function loadV2Abi(name: string): InterfaceAbi {
 
 export const REGISTRY_V2_ABI = loadV2Abi('AegoraRegistry');
 export const EVIDENCE_REGISTRY_V2_ABI = loadV2Abi('AegoraEvidenceRegistry');
+export const PAYMENT_MANAGER_V2_ABI = loadV2Abi('AegoraPaymentManager');
+export const SPEND_VAULT_V2_ABI = loadV2Abi('AegoraSpendVault');

@@ -187,12 +187,13 @@ export function validateEnv(config: Record<string, unknown>) {
 
   const setting = (name: string) =>
     typeof config[name] === 'string' ? config[name].trim().toLowerCase() : '';
+  const onChainManagerMode = setting('PAYMENT_MANAGER_MODE');
   if (
-    setting('PAYMENT_MANAGER_MODE') === 'rpc' &&
+    (onChainManagerMode === 'rpc' || onChainManagerMode === 'rpc-v2') &&
     setting('PAYMENT_ADAPTER') === 'x402'
   ) {
     throw new Error(
-      'Invalid environment: PAYMENT_MANAGER_MODE=rpc pays through the SpendVault and cannot be combined with PAYMENT_ADAPTER=x402',
+      `Invalid environment: PAYMENT_MANAGER_MODE=${onChainManagerMode} pays through the SpendVault and cannot be combined with PAYMENT_ADAPTER=x402`,
     );
   }
 
