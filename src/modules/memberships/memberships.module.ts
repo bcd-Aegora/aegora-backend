@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
+import { EmailModule } from '../../infrastructure/email/email.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { MembershipsController } from './memberships.controller';
 import { MembershipsService } from './memberships.service';
@@ -10,7 +11,7 @@ import {
 } from './workspace-limit';
 
 @Module({
-  imports: [DatabaseModule, WorkspaceAccessModule],
+  imports: [DatabaseModule, WorkspaceAccessModule, EmailModule],
   controllers: [MembershipsController],
   providers: [
     MembershipsService,

@@ -1934,6 +1934,15 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "inviteEmail": {
+            "enum": [
+              "sent",
+              "skipped",
+              "failed"
+            ],
+            "type": "string",
+            "description": "Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually."
           }
         },
         "required": [
