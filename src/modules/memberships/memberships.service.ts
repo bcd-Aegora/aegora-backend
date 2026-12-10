@@ -162,8 +162,7 @@ export class MembershipsService {
   async addMember(input: {
     workspaceId: string;
     actorSubject: string;
-    email?: string;
-    userSubject?: string;
+    email: string;
     role: WorkspaceRoleName;
   }): Promise<MembershipView> {
     await this.workspaceAccess.assertCan(
@@ -181,44 +180,22 @@ export class MembershipsService {
     }
 
     const emailRaw = input.email?.trim();
-    const subjectRaw = input.userSubject?.trim();
-    if (!emailRaw && !subjectRaw) {
+    if (!emailRaw) {
       throw new AppError(
         ErrorCodes.MEMBERSHIP_INVALID,
-        'Provide email and/or userSubject',
+        'Email is required',
         400,
       );
     }
-
-    const email = emailRaw ? normalizeEmail(emailRaw) : null;
-    let userSubject = subjectRaw || null;
-
-    if (!userSubject && email) {
-      userSubject = pendingSubjectForEmail(email);
-    }
-    if (!userSubject) {
-      throw new AppError(
-        ErrorCodes.MEMBERSHIP_INVALID,
-        'Provide email and/or userSubject',
-        400,
-      );
-    }
-    if (isPendingSubject(userSubject) && !email) {
-      throw new AppError(
-        ErrorCodes.MEMBERSHIP_INVALID,
-        'Pending subjects require an email',
-        400,
-      );
-    }
+    const email = normalizeEmail(emailRaw);
+    // Never accept a caller-supplied subject: the real IdP subject is bound
+    // on first login by bindPendingByEmail.
+    const userSubject = pendingSubjectForEmail(email);
 
     const conflict = await this.prisma.workspaceMembership.findFirst({
       where: {
         workspaceId: input.workspaceId,
-        OR: [
-          { userSubject },
-          ...(email ? [{ email }] : []),
-          ...(email ? [{ userSubject: pendingSubjectForEmail(email) }] : []),
-        ],
+        OR: [{ userSubject }, { email }],
       },
     });
     if (conflict) {
