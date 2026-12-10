@@ -75,14 +75,53 @@ jobs:
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
         run: |
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_APP_DIR; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required secret: ${name} (check org/repo/environment secrets)"
+              exit 1
+            fi
+          done
+          if [[ "$VPS_APP_DIR" == "~"* ]]; then
+            echo "::error::VPS_APP_DIR must be an absolute path (e.g. /home/cindy/...), not starting with ~"
+            exit 1
+          fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           port="${VPS_PORT:-22}"
+          echo "Checking TCP connectivity on port ${port}..."
+          if ! nc -z -w 5 "$VPS_HOST" "$port"; then
+            echo "::error::TCP connection refused or timed out. Check VPS_HOST (use raw VPS IP, not a proxied domain), VPS_PORT, and VPS firewall."
+            exit 1
+          fi
           ssh-keyscan -p "$port" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Verify SSH connection and VPS readiness
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+        run: |
+          port="${VPS_PORT:-22}"
+          if ! ssh -i ~/.ssh/deploy_key -p "$port" -o BatchMode=yes -o ConnectTimeout=10 "${VPS_USER}@${VPS_HOST}" \
+            bash -s -- "$VPS_APP_DIR" <<'EOF'
+          set -euo pipefail
+          echo "SSH auth OK (user: $(whoami))"
+          docker --version
+          test -d "$1" || { echo "::error::VPS_APP_DIR directory does not exist on VPS" >&2; exit 1; }
+          test -f "$1/.env.production" || { echo "::error::Missing .env.production in VPS_APP_DIR" >&2; exit 1; }
+          echo "VPS_APP_DIR and .env.production OK"
+          EOF
+          then
+            echo "::error::SSH health check failed (check VPS_USER, VPS_SSH_KEY in ~/.ssh/authorized_keys, docker permissions, and VPS_APP_DIR)"
+            exit 1
+          fi
 
       - name: Sync docker-compose.prod.yml and deploy on VPS
         env:
