@@ -215,7 +215,7 @@
             "workspace-id": []
           }
         ],
-        "summary": "Add a member by email and/or subject",
+        "summary": "Invite a member by email",
         "tags": [
           "workspaces"
         ]
@@ -1917,15 +1917,6 @@
           },
           "createdAt": {
             "type": "string"
-          },
-          "inviteEmail": {
-            "enum": [
-              "sent",
-              "skipped",
-              "failed"
-            ],
-            "type": "string",
-            "description": "Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually."
           }
         },
         "required": [
@@ -1943,13 +1934,8 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 320,
+            "format": "email",
             "example": "ada@example.com"
-          },
-          "userSubject": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256,
-            "example": "auth0|abc123"
           },
           "role": {
             "enum": [
@@ -1963,6 +1949,7 @@
           }
         },
         "required": [
+          "email",
           "role"
         ]
       },
