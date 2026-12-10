@@ -109,12 +109,28 @@ function createHarness(
         where: {
           id?: string;
           workspaceId?: string;
+          userSubject?: string;
+          workspace?: { name: { equals: string; mode?: 'insensitive' } };
           OR?: Array<Record<string, string>>;
         };
       }) => {
         let rows = [...memberships.values()];
         if (where.workspaceId) {
           rows = rows.filter((row) => row.workspaceId === where.workspaceId);
+        }
+        if (where.userSubject) {
+          rows = rows.filter((row) => row.userSubject === where.userSubject);
+        }
+        if (where.workspace?.name) {
+          const target = where.workspace.name.equals;
+          const insensitive = where.workspace.name.mode === 'insensitive';
+          rows = rows.filter((row) => {
+            const ws = workspaces.get(row.workspaceId);
+            if (!ws) return false;
+            return insensitive
+              ? ws.name.toLowerCase() === target.toLowerCase()
+              : ws.name === target;
+          });
         }
         if (where.id) {
           rows = rows.filter((row) => row.id === where.id);
@@ -584,5 +600,40 @@ describe('MembershipsService workspace limit', () => {
     await expect(
       service.workspaceQuota({ userSubject: owner.userSubject }),
     ).resolves.toEqual({ owned: 2, limit: 5 });
+  });
+
+  it('rejects duplicate workspace names for the same user (case-insensitive)', async () => {
+    const { service, workspaces } = createHarness('sent', 5);
+    await service.createWorkspace({ ...owner, name: 'QuantFin' });
+
+    await expect(
+      service.createWorkspace({ ...owner, name: 'QuantFin' }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_NAME_TAKEN,
+      httpStatus: 409,
+    });
+
+    await expect(
+      service.createWorkspace({ ...owner, name: '  quantfin  ' }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_NAME_TAKEN,
+      httpStatus: 409,
+    });
+
+    expect(workspaces.size).toBe(1);
+  });
+
+  it('allows different users to use the same workspace name', async () => {
+    const { service, workspaces } = createHarness('sent', 5);
+    await service.createWorkspace({ ...owner, name: 'QuantFin' });
+
+    await expect(
+      service.createWorkspace({
+        userSubject: 'auth0|someone-else',
+        name: 'QuantFin',
+      }),
+    ).resolves.toMatchObject({ name: 'QuantFin' });
+
+    expect(workspaces.size).toBe(2);
   });
 });

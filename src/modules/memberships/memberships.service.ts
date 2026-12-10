@@ -129,6 +129,21 @@ export class MembershipsService {
         );
       }
 
+      const duplicate = await tx.workspaceMembership.findFirst({
+        where: {
+          userSubject: input.userSubject,
+          workspace: { name: { equals: name, mode: 'insensitive' } },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new AppError(
+          ErrorCodes.WORKSPACE_NAME_TAKEN,
+          `You already have a workspace named "${name}".`,
+          409,
+        );
+      }
+
       const workspace = await tx.workspace.create({
         data: { name },
       });
