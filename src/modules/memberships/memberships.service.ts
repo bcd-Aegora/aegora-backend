@@ -45,6 +45,17 @@ const INVITE_ROLE_LABELS: Record<WorkspaceRoleName, string> = {
   REVIEWER: 'reviewer',
 };
 
+/**
+ * What each role can do, for the invite email. Derived from ROLE_PERMISSIONS
+ * (workspace-permissions.ts); keep them in step when permissions change.
+ */
+const INVITE_ROLE_SUMMARIES: Record<WorkspaceRoleName, string> = {
+  OWNER: 'Full access, including members and workspace settings.',
+  ADMIN: 'Set spending policies, approve payments and manage providers.',
+  DEVELOPER: 'Run test payments and connect services.',
+  REVIEWER: 'View agents, policies, approvals and payments.',
+};
+
 export type MembershipView = {
   id: string;
   workspaceId: string;
@@ -308,6 +319,7 @@ export class MembershipsService {
       to: email,
       workspaceName: workspace.name,
       roleLabel: INVITE_ROLE_LABELS[view.role],
+      roleSummary: INVITE_ROLE_SUMMARIES[view.role],
     });
   }
 

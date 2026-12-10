@@ -295,6 +295,7 @@ describe('MembershipsService', () => {
         to: 'ada@example.com',
         workspaceName: 'Northwind',
         roleLabel: 'developer',
+        roleSummary: 'Run test payments and connect services.',
       },
     ]);
   });
@@ -350,6 +351,9 @@ describe('MembershipsService', () => {
     });
 
     expect(harness.invites[0].roleLabel).toBe('finance admin');
+    expect(harness.invites[0].roleSummary).toBe(
+      'Set spending policies, approve payments and manage providers.',
+    );
   });
 
   it('skips the email but still adds the member past the per-workspace cap', async () => {
