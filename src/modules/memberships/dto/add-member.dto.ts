@@ -1,7 +1,7 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import {
+  IsEmail,
   IsEnum,
-  IsOptional,
   IsString,
   MaxLength,
   MinLength,
@@ -11,20 +11,19 @@ import {
   type WorkspaceRoleName,
 } from '../../identity/workspace-permissions';
 
+/**
+ * Invite a member by email. The membership stays pending until the invitee
+ * logs in and the IdP-verified subject is bound to it. There is deliberately
+ * no free-text subject field: an unverified subject would grant access
+ * immediately to whoever owns it.
+ */
 export class AddMemberDto {
-  @ApiPropertyOptional({ example: 'ada@example.com' })
-  @IsOptional()
+  @ApiProperty({ example: 'ada@example.com' })
   @IsString()
+  @IsEmail()
   @MinLength(3)
   @MaxLength(320)
-  email?: string;
-
-  @ApiPropertyOptional({ example: 'auth0|abc123' })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(256)
-  userSubject?: string;
+  email!: string;
 
   @ApiProperty({ enum: Object.values(WorkspaceRoles), example: 'DEVELOPER' })
   @IsEnum(WorkspaceRoles)

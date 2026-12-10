@@ -132,6 +132,33 @@
         ]
       }
     },
+    "/v1/workspaces/quota": {
+      "get": {
+        "operationId": "MembershipsController_workspaceQuota",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceQuotaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Workspaces the caller owns and the most they may own",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/workspaces/{workspaceId}/members": {
       "get": {
         "operationId": "MembershipsController_listMembers",
@@ -215,7 +242,7 @@
             "workspace-id": []
           }
         ],
-        "summary": "Add a member by email and/or subject",
+        "summary": "Invite a member by email",
         "tags": [
           "workspaces"
         ]
@@ -1791,33 +1818,6 @@
           "dev"
         ]
       }
-    },
-    "/v1/workspaces/quota": {
-      "get": {
-        "operationId": "MembershipsController_workspaceQuota",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkspaceQuotaDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Workspaces the caller owns and the most they may own",
-        "tags": [
-          "workspaces"
-        ]
-      }
     }
   },
   "info": {
@@ -1882,6 +1882,23 @@
           "role"
         ]
       },
+      "WorkspaceQuotaDto": {
+        "type": "object",
+        "properties": {
+          "owned": {
+            "type": "number",
+            "description": "Workspaces the caller owns"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Most workspaces one person may own"
+          }
+        },
+        "required": [
+          "owned",
+          "limit"
+        ]
+      },
       "MembershipResponseDto": {
         "type": "object",
         "properties": {
@@ -1917,15 +1934,6 @@
           },
           "createdAt": {
             "type": "string"
-          },
-          "inviteEmail": {
-            "enum": [
-              "sent",
-              "skipped",
-              "failed"
-            ],
-            "type": "string",
-            "description": "Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually."
           }
         },
         "required": [
@@ -1943,13 +1951,8 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 320,
+            "format": "email",
             "example": "ada@example.com"
-          },
-          "userSubject": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256,
-            "example": "auth0|abc123"
           },
           "role": {
             "enum": [
@@ -1963,6 +1966,7 @@
           }
         },
         "required": [
+          "email",
           "role"
         ]
       },
@@ -3277,23 +3281,6 @@
         },
         "required": [
           "error"
-        ]
-      },
-      "WorkspaceQuotaDto": {
-        "type": "object",
-        "properties": {
-          "owned": {
-            "type": "number",
-            "description": "Workspaces the caller owns"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Most workspaces one person may own"
-          }
-        },
-        "required": [
-          "owned",
-          "limit"
         ]
       }
     }

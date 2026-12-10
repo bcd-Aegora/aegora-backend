@@ -262,6 +262,78 @@ describe('MembershipsService', () => {
   it('uses pending subject helper for email-only adds', () => {
     expect(pendingSubjectForEmail('a@b.com')).toBe('pending:email:a@b.com');
   });
+
+  async function ownedWorkspace() {
+    const harness = createHarness();
+    const workspace = await harness.service.createWorkspace({
+      userSubject: 'auth0|owner',
+      name: 'Ops',
+    });
+    harness.access.seed({
+      workspaceId: workspace.id,
+      userSubject: 'auth0|owner',
+      role: WorkspaceRoles.OWNER,
+    });
+    return { ...harness, workspace };
+  }
+
+  it('rejects inviting the same email twice (case-insensitive)', async () => {
+    const { service, workspace } = await ownedWorkspace();
+    await service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'ada@example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+    await expect(
+      service.addMember({
+        workspaceId: workspace.id,
+        actorSubject: 'auth0|owner',
+        email: ' ADA@example.com ',
+        role: WorkspaceRoles.REVIEWER,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.MEMBERSHIP_CONFLICT,
+    } satisfies Partial<AppError>);
+  });
+
+  it('rejects inviting an email whose membership is already bound', async () => {
+    const { service, workspace } = await ownedWorkspace();
+    await service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'ada@example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+    // First login binds auth0|ada to the pending row.
+    await service.listMyWorkspaces({
+      userSubject: 'auth0|ada',
+      email: 'ada@example.com',
+    });
+    await expect(
+      service.addMember({
+        workspaceId: workspace.id,
+        actorSubject: 'auth0|owner',
+        email: 'ada@example.com',
+        role: WorkspaceRoles.REVIEWER,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.MEMBERSHIP_CONFLICT,
+    } satisfies Partial<AppError>);
+  });
+
+  it('always stores a pending subject derived from the email', async () => {
+    const { service, workspace, memberships } = await ownedWorkspace();
+    const view = await service.addMember({
+      workspaceId: workspace.id,
+      actorSubject: 'auth0|owner',
+      email: 'Grace@Example.com',
+      role: WorkspaceRoles.DEVELOPER,
+    });
+    expect(view.status).toBe('pending');
+    const row = [...memberships.values()].find((r) => r.id === view.id)!;
+    expect(row.userSubject).toBe(pendingSubjectForEmail('grace@example.com'));
+  });
 });
 
 describe('MembershipsService workspace limit', () => {

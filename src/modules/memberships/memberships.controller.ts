@@ -105,7 +105,7 @@ export class MembershipsController {
 
   @Post('workspaces/:workspaceId/members')
   @ApiSecurity('workspace-id')
-  @ApiOperation({ summary: 'Add a member by email and/or subject' })
+  @ApiOperation({ summary: 'Invite a member by email' })
   @ApiCreatedResponse({ type: MembershipResponseDto })
   async addMember(
     @CurrentWorkspace() workspace: WorkspaceContext,
@@ -117,7 +117,6 @@ export class MembershipsController {
       workspaceId: workspace.workspaceId,
       actorSubject: workspace.userSubject,
       email: body.email,
-      userSubject: body.userSubject,
       role: body.role,
     });
     return toMembershipResponseDto(row);
