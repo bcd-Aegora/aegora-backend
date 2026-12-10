@@ -2,6 +2,7 @@ import { DisabledInviteNotifier } from './disabled-invite-notifier';
 import {
   INVITE_LOGO_FILENAME,
   buildInviteHtml,
+  buildInviteText,
   escapeHtml,
   inviteSignInUrl,
   sanitizeWorkspaceName,
@@ -45,7 +46,9 @@ describe('buildInviteHtml', () => {
   const invite = {
     to: 'ada@example.com',
     workspaceName: 'Northwind',
-    roleLabel: 'Developer',
+    roleLabel: 'finance admin',
+    roleSummary:
+      'Set spending policies, approve payments and manage providers.',
   };
   const signInUrl =
     'https://console.example.com/login?next=%2Foverview%3Finvited%3D1';
@@ -54,15 +57,29 @@ describe('buildInviteHtml', () => {
     const html = buildInviteHtml(invite, signInUrl);
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
     expect(html).toContain('Northwind');
-    expect(html).toContain('Developer');
     expect(html).toContain('Accept invite');
     expect(html).toContain(`href="${signInUrl}"`);
   });
 
-  it('shows the inline brand logo by content id', () => {
-    expect(buildInviteHtml(invite, signInUrl)).toContain(
-      `src="cid:${INVITE_LOGO_FILENAME}"`,
+  it('shows the aegora logo lockup inline, with the brand name as alt text', () => {
+    const html = buildInviteHtml(invite, signInUrl);
+    expect(html).toMatch(
+      new RegExp(`<img src="cid:${INVITE_LOGO_FILENAME}"[^>]*alt="aegora"`),
     );
+  });
+
+  it('shows the role with a capitalised chip and what the role can do', () => {
+    const html = buildInviteHtml(invite, signInUrl);
+    expect(html).toContain('>Finance admin<');
+    expect(html).toContain(
+      'Set spending policies, approve payments and manage providers.',
+    );
+  });
+
+  it('explains what happens next, including email verification', () => {
+    const html = buildInviteHtml(invite, signInUrl);
+    expect(html).toContain('What happens next');
+    expect(html).toMatch(/verify your email/i);
   });
 
   it('uses the Aegora brand colours', () => {
@@ -100,5 +117,22 @@ describe('buildInviteHtml', () => {
     const html = buildInviteHtml(invite, signInUrl);
     expect(html).toContain('ada@example.com');
     expect(html).toMatch(/ignore this email/i);
+  });
+});
+
+describe('buildInviteText', () => {
+  it('includes the role summary and the sign-in link', () => {
+    const text = buildInviteText(
+      {
+        to: 'ada@example.com',
+        workspaceName: 'Northwind',
+        roleLabel: 'developer',
+        roleSummary: 'Run test payments and connect services.',
+      },
+      'https://console.example.com/login',
+    );
+    expect(text).toContain('as developer');
+    expect(text).toContain('Run test payments and connect services.');
+    expect(text).toContain('https://console.example.com/login');
   });
 });

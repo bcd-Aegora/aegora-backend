@@ -8,6 +8,7 @@ const invite = {
   to: 'ada@example.com',
   workspaceName: 'Northwind',
   roleLabel: 'developer',
+  roleSummary: 'Run test payments and connect services.',
 };
 
 type Call = { url: string; init: RequestInit };

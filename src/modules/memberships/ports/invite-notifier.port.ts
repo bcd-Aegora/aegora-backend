@@ -14,6 +14,8 @@ export type InviteEmail = {
   to: string;
   workspaceName: string;
   roleLabel: string;
+  /** One sentence on what the role can do, shown under the role in the email. */
+  roleSummary: string;
 };
 
 export type InviteNotifier = {
