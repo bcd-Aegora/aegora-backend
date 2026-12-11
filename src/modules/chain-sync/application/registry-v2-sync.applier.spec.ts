@@ -27,6 +27,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
   let providers: InMemoryProviderSnapshotReader;
   let catalog: Array<{ symbol: string; address: string }>;
   let sync: InlineChainSyncAdapter;
+  let service: ApplyChainSyncService;
 
   function policy(overrides: Partial<PolicySnapshot> = {}): PolicySnapshot {
     return {
@@ -71,7 +72,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
       policies,
       providers,
     );
-    const applier = new ApplyChainSyncService(
+    service = new ApplyChainSyncService(
       store,
       v1Chain,
       agents,
@@ -86,7 +87,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
       } as ConfigService,
       v2,
     );
-    sync = new InlineChainSyncAdapter(store, applier);
+    sync = new InlineChainSyncAdapter(store, service);
   });
 
   it('registers an agent in its workspace instead of skipping', async () => {
@@ -238,6 +239,31 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
       'expired at 2020-01-01T00:00:00.000Z',
     );
     expect(registry.writes()).toEqual(['registerAgent']);
+  });
+
+  it('returns a job to PENDING with its error while retries remain', async () => {
+    policies.set(policy());
+    const created = await store.create({
+      workspaceId,
+      entityType: 'POLICY',
+      entityId: agentId,
+      operation: 'PUBLISH_POLICY',
+      payload: { policyId: 'pol_1' },
+    });
+
+    // The agent is not registered: a chain error the worker will retry.
+    await expect(
+      service.apply(created.id, { finalAttempt: false }),
+    ).rejects.toThrow('UnknownAgent');
+    expect(await store.findById(created.id)).toMatchObject({
+      status: 'PENDING',
+      lastError: 'UnknownAgent',
+    });
+
+    await expect(
+      service.apply(created.id, { finalAttempt: true }),
+    ).rejects.toThrow('UnknownAgent');
+    expect((await store.findById(created.id))?.status).toBe('FAILED');
   });
 
   it('marks the job failed and rethrows a chain error so the worker retries', async () => {

@@ -10,6 +10,8 @@ import { AgentsService } from '../src/modules/agents/agents.service';
 import { InMemoryAgentRepository } from '../src/modules/agents/infrastructure/in-memory-agent.repository';
 import { AGENT_REPOSITORY } from '../src/modules/agents/ports/agent.repository';
 import { RecordingChainSyncAdapter } from '../src/modules/chain-sync/infrastructure/recording-chain-sync.adapter';
+import { NoRegistryRequired } from '../src/modules/payments/infrastructure/registry-readiness.adapters';
+import { REGISTRY_READINESS_PORT } from '../src/modules/payments/ports/registry-readiness.port';
 import { CHAIN_SYNC_PORT } from '../src/modules/chain-sync/ports/chain-sync.port';
 import { InMemoryApprovalRepository } from '../src/modules/approvals/infrastructure/in-memory-approval.repository';
 import { APPROVAL_REPOSITORY } from '../src/modules/approvals/ports/approval.repository';
@@ -95,6 +97,8 @@ const sampleRules = {
     ReceiptsService,
     RecordingChainSyncAdapter,
     { provide: CHAIN_SYNC_PORT, useExisting: RecordingChainSyncAdapter },
+    // In-process payments: no on-chain Registry to wait for.
+    { provide: REGISTRY_READINESS_PORT, useClass: NoRegistryRequired },
     InMemoryAgentRepository,
     InMemoryPolicyRepository,
     InMemoryPreflightDecisionRepository,

@@ -22,6 +22,8 @@ export class ChainSyncProcessor extends WorkerHost {
       this.logger.warn(`Chain sync BullMQ job ${job.id} missing syncJobId`);
       return;
     }
-    await this.applier.apply(syncJobId);
+    // BullMQ retries while attemptsMade + 1 < attempts.
+    const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+    await this.applier.apply(syncJobId, { finalAttempt });
   }
 }

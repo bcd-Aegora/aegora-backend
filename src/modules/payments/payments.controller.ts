@@ -28,7 +28,7 @@ export class PaymentsController {
   @Post('settle')
   @ApiOperation({
     summary:
-      'Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.',
+      'Settle a payment request after ALLOW (or approved REVIEW). With PAYMENT_MANAGER_MODE=rpc-v2, 409 CHAIN_SYNC_PENDING while the agent, policy or provider is still syncing to the on-chain Registry (retry shortly), and 409 CHAIN_SYNC_FAILED when that sync failed or never ran.',
   })
   @ApiCreatedResponse({ type: TransactionResponseDto })
   async settle(

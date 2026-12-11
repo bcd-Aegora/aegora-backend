@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ChainSyncModule } from '../chain-sync/chain-sync.module';
 import { BlockchainModule } from '../../infrastructure/blockchain/blockchain.module';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { AgentsModule } from '../agents/agents.module';
@@ -20,6 +21,10 @@ import { RpcPaymentManagerAdapter } from './infrastructure/rpc-payment-manager.a
 import { RpcV2PaymentManagerAdapter } from './infrastructure/rpc-v2-payment-manager.adapter';
 import { ServiceGovernanceStateAdapter } from './infrastructure/service-governance-state.adapter';
 import { StaticAssetAddressResolver } from './infrastructure/static-payto.resolver';
+import {
+  ChainSyncRegistryReadiness,
+  NoRegistryRequired,
+} from './infrastructure/registry-readiness.adapters';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
 import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
 import { VaultV2PaymentAdapter } from './infrastructure/vault-v2-payment.adapter';
@@ -34,12 +39,14 @@ import {
   ASSET_ADDRESS_RESOLVER_PORT,
   PAYTO_RESOLVER_PORT,
 } from './ports/payto.resolver.port';
+import { REGISTRY_READINESS_PORT } from './ports/registry-readiness.port';
 import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
 
 @Module({
   imports: [
     BlockchainModule,
+    ChainSyncModule,
     DatabaseModule,
     WorkspaceAccessModule,
     ApprovalsModule,
@@ -67,6 +74,22 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     X402SandboxPaymentAdapter,
     VaultPaymentAdapter,
     ServiceGovernanceStateAdapter,
+    ChainSyncRegistryReadiness,
+    NoRegistryRequired,
+    {
+      provide: REGISTRY_READINESS_PORT,
+      useFactory: (
+        config: ConfigService,
+        chainSync: ChainSyncRegistryReadiness,
+        none: NoRegistryRequired,
+      ) =>
+        (config.get<string>('PAYMENT_MANAGER_MODE') ?? '')
+          .trim()
+          .toLowerCase() === 'rpc-v2'
+          ? chainSync
+          : none,
+      inject: [ConfigService, ChainSyncRegistryReadiness, NoRegistryRequired],
+    },
     {
       provide: GOVERNANCE_STATE_PORT,
       useExisting: ServiceGovernanceStateAdapter,

@@ -36,6 +36,10 @@ import {
   type GovernanceStatePort,
 } from './ports/governance-state.port';
 import {
+  REGISTRY_READINESS_PORT,
+  type RegistryReadinessPort,
+} from './ports/registry-readiness.port';
+import {
   PAYMENT_AUTHORIZATION_PORT,
   type PaymentAuthorizationPort,
 } from './ports/payment-authorization.port';
@@ -102,6 +106,8 @@ export class PaymentsService {
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Inject(GOVERNANCE_STATE_PORT)
     private readonly governance: GovernanceStatePort,
+    @Inject(REGISTRY_READINESS_PORT)
+    private readonly registryReadiness: RegistryReadinessPort,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
     @Optional() private readonly receipts?: ReceiptsService,
     @Optional()
@@ -166,6 +172,10 @@ export class PaymentsService {
         409,
       );
     }
+
+    // rpc-v2: the contracts refuse anything the Registry does not hold yet.
+    // Refuse first with a clear, retryable error, before any chain write.
+    await this.assertRegistryReady(context);
 
     // Pay only against a live reservation, and keep it until the outcome.
     if (
@@ -617,6 +627,29 @@ export class PaymentsService {
   }
 
   /** Returns the approval's decision time and expiry, or null for ALLOW. */
+  private async assertRegistryReady(context: SettlementContext): Promise<void> {
+    const readiness = await this.registryReadiness.check({
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      providerKey: context.providerId,
+      policyVersion: context.policyVersion,
+    });
+    if (readiness.state === 'PENDING') {
+      throw new AppError(
+        ErrorCodes.CHAIN_SYNC_PENDING,
+        `On-chain setup for this payment is still in progress; retry shortly. ${readiness.detail}`,
+        409,
+      );
+    }
+    if (readiness.state === 'FAILED') {
+      throw new AppError(
+        ErrorCodes.CHAIN_SYNC_FAILED,
+        `On-chain setup for this payment failed. ${readiness.detail}`,
+        409,
+      );
+    }
+  }
+
   private async assertSettlementAllowed(
     context: {
       decision: string;
