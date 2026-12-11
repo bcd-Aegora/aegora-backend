@@ -1,5 +1,5 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
@@ -9,6 +9,13 @@ import {
 } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { WebhookEventType } from './dto/webhook.dto';
+import {
+  decryptSigningSecret,
+  encryptSigningSecret,
+  WEBHOOK_SECRET_KEY,
+  WEBHOOK_SECRET_KEY_VERSION,
+} from './webhook-secret-cipher';
+import { signWebhookPayload } from './webhook-signature';
 
 export type WebhookSummary = {
   id: string;
@@ -23,22 +30,25 @@ export type CreatedWebhook = WebhookSummary & {
   signingSecret: string;
 };
 
-export function signWebhookPayload(
-  secret: string,
-  timestamp: string,
-  body: string,
-): string {
-  const sig = createHmac('sha256', secret)
-    .update(`${timestamp}.${body}`)
-    .digest('hex');
-  return `t=${timestamp},v1=${sig}`;
-}
+/** The columns the signing path needs from a `workspace_webhooks` row. */
+type StoredWebhook = {
+  id: string;
+  workspaceId: string;
+  url: string;
+  secretCiphertext: string | null;
+  secretIv: string | null;
+  secretAuthTag: string | null;
+  encryptionKeyVersion: number | null;
+};
 
 @Injectable()
 export class WebhooksService {
+  private readonly logger = new Logger(WebhooksService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
+    @Inject(WEBHOOK_SECRET_KEY) private readonly secretKey: Buffer | null,
   ) {}
 
   async create(input: {
@@ -53,11 +63,25 @@ export class WebhooksService {
       WorkspacePermissions.PROVIDERS_WRITE,
     );
 
+    // Without the key we could only store a secret that can never be used
+    // to sign, so refuse rather than create a silently broken webhook.
+    if (!this.secretKey) {
+      throw new AppError(
+        ErrorCodes.WEBHOOK_SIGNING_UNAVAILABLE,
+        'Webhook signing is not configured on this deployment',
+        503,
+      );
+    }
+
     const url = input.url.trim();
     const events = [...new Set(input.events)];
     const signingSecret = `whsec_${randomBytes(24).toString('hex')}`;
     const secretPrefix = signingSecret.slice(0, 14);
-    const secretHash = createHash('sha256').update(signingSecret).digest('hex');
+    const encrypted = encryptSigningSecret(
+      signingSecret,
+      this.secretKey,
+      input.workspaceId,
+    );
 
     const row = await this.prisma.workspaceWebhook.create({
       data: {
@@ -65,7 +89,10 @@ export class WebhooksService {
         url,
         events,
         secretPrefix,
-        secretHash,
+        secretCiphertext: encrypted.ciphertext,
+        secretIv: encrypted.iv,
+        secretAuthTag: encrypted.authTag,
+        encryptionKeyVersion: encrypted.keyVersion,
         active: true,
         createdBySubject: input.actorSubject,
       },
@@ -146,6 +173,7 @@ export class WebhooksService {
       throw new AppError(ErrorCodes.NOT_FOUND, 'Webhook not found', 404);
     }
 
+    const secret = this.requireSigningSecret(row);
     const deliveredAt = new Date().toISOString();
     const timestamp = String(Math.floor(Date.now() / 1000));
     const body = JSON.stringify({
@@ -154,7 +182,7 @@ export class WebhooksService {
       webhookId: row.id,
       deliveredAt,
     });
-    const signature = signWebhookPayload(row.secretHash, timestamp, body);
+    const signature = signWebhookPayload(secret, timestamp, body);
 
     try {
       const response = await fetch(row.url, {
@@ -176,6 +204,7 @@ export class WebhooksService {
   /**
    * Best-effort fan-out of a signed webhook event to all active workspace
    * endpoints subscribed to `event`. Never throws into the caller's flow.
+   * Endpoints whose secret cannot be opened are skipped, never sent unsigned.
    */
   async dispatchEvent(
     workspaceId: string,
@@ -183,7 +212,12 @@ export class WebhooksService {
     payload: Record<string, unknown>,
   ): Promise<void> {
     const hooks = await this.prisma.workspaceWebhook.findMany({
-      where: { workspaceId, active: true, events: { has: event } },
+      where: {
+        workspaceId,
+        active: true,
+        events: { has: event },
+        encryptionKeyVersion: { not: null },
+      },
     });
     if (hooks.length === 0) return;
 
@@ -196,22 +230,70 @@ export class WebhooksService {
     });
 
     await Promise.allSettled(
-      hooks.map((hook) =>
-        fetch(hook.url, {
+      hooks.map(async (hook) => {
+        const secret = this.openSigningSecret(hook);
+        if (!secret) {
+          this.logger.warn(
+            `Skipping webhook ${hook.id}: signing secret unavailable`,
+          );
+          return;
+        }
+        await fetch(hook.url, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-aegora-signature': signWebhookPayload(
-              hook.secretHash,
-              timestamp,
-              body,
-            ),
+            'x-aegora-signature': signWebhookPayload(secret, timestamp, body),
             'x-aegora-event': event,
           },
           body,
           signal: AbortSignal.timeout(5000),
-        }),
-      ),
+        });
+      }),
     );
+  }
+
+  private requireSigningSecret(row: StoredWebhook): string {
+    if (row.encryptionKeyVersion === null) {
+      throw new AppError(
+        ErrorCodes.WEBHOOK_LEGACY_SECRET,
+        'This webhook was created before signing secrets were recoverable. Delete it and create a new one.',
+        409,
+      );
+    }
+    const secret = this.openSigningSecret(row);
+    if (!secret) {
+      throw new AppError(
+        ErrorCodes.WEBHOOK_SIGNING_UNAVAILABLE,
+        'Webhook signing secret cannot be opened with the current key',
+        503,
+      );
+    }
+    return secret;
+  }
+
+  /** The plaintext `whsec_` value, or null if it cannot be opened. */
+  private openSigningSecret(row: StoredWebhook): string | null {
+    if (
+      !this.secretKey ||
+      row.encryptionKeyVersion !== WEBHOOK_SECRET_KEY_VERSION ||
+      !row.secretCiphertext ||
+      !row.secretIv ||
+      !row.secretAuthTag
+    ) {
+      return null;
+    }
+    try {
+      return decryptSigningSecret(
+        {
+          ciphertext: row.secretCiphertext,
+          iv: row.secretIv,
+          authTag: row.secretAuthTag,
+        },
+        this.secretKey,
+        row.workspaceId,
+      );
+    } catch {
+      return null;
+    }
   }
 }

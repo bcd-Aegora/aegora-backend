@@ -1,5 +1,7 @@
 import { validateEnv } from './validate-env';
 
+const TEST_WEBHOOK_KEY = Buffer.alloc(32, 7).toString('base64');
+
 describe('validateEnv', () => {
   it('defaults the environment to development', () => {
     expect(validateEnv({}).NODE_ENV).toBe('development');
@@ -45,8 +47,41 @@ describe('validateEnv', () => {
         REDIS_URL: 'redis://localhost:6379',
         JWT_ISSUER: 'https://issuer.example',
         JWT_AUDIENCE: 'aegora-api',
+        WEBHOOK_SECRET_ENCRYPTION_KEY: TEST_WEBHOOK_KEY,
       }).NODE_ENV,
     ).toBe('production');
+  });
+
+  it('requires the webhook secret encryption key in production', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://aegora:aegora@localhost:5434/aegora',
+        REDIS_URL: 'redis://localhost:6379',
+        JWT_ISSUER: 'https://issuer.example',
+        JWT_AUDIENCE: 'aegora-api',
+      }),
+    ).toThrow(/WEBHOOK_SECRET_ENCRYPTION_KEY/);
+  });
+
+  it('accepts a base64 32-byte webhook secret encryption key', () => {
+    expect(
+      validateEnv({ WEBHOOK_SECRET_ENCRYPTION_KEY: TEST_WEBHOOK_KEY })
+        .WEBHOOK_SECRET_ENCRYPTION_KEY,
+    ).toBe(TEST_WEBHOOK_KEY);
+  });
+
+  it('rejects a webhook secret encryption key that is not 32 bytes, without echoing it', () => {
+    const shortKey = Buffer.alloc(16, 9).toString('base64');
+    try {
+      validateEnv({ WEBHOOK_SECRET_ENCRYPTION_KEY: shortKey });
+      throw new Error('expected validateEnv to throw');
+    } catch (error) {
+      expect((error as Error).message).toMatch(
+        /WEBHOOK_SECRET_ENCRYPTION_KEY must be base64 for exactly 32 bytes/,
+      );
+      expect((error as Error).message).not.toContain(shortKey);
+    }
   });
 
   it('keeps invite email disabled by default', () => {
