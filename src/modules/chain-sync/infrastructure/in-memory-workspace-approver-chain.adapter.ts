@@ -44,9 +44,7 @@ export class InMemoryWorkspaceApproverChain implements WorkspaceApproverChainPor
       set.delete(approver);
     }
     this.approvers.set(input.workspaceId, set);
-    this.writes.push(
-      `${input.active ? 'activate' : 'deactivate'}:${approver}`,
-    );
+    this.writes.push(`${input.active ? 'activate' : 'deactivate'}:${approver}`);
     return this.tx();
   }
 

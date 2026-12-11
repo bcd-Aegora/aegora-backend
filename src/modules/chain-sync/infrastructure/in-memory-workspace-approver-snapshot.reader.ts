@@ -6,9 +6,7 @@ import type {
 
 /** Test double: the desired approver state is whatever the test sets. */
 @Injectable()
-export class InMemoryWorkspaceApproverSnapshotReader
-  implements WorkspaceApproverSnapshotReader
-{
+export class InMemoryWorkspaceApproverSnapshotReader implements WorkspaceApproverSnapshotReader {
   private readonly snapshots = new Map<string, WorkspaceApproverSnapshot>();
 
   set(snapshot: WorkspaceApproverSnapshot): void {

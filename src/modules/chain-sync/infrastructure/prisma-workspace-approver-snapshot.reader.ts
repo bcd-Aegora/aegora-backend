@@ -6,9 +6,7 @@ import type {
 } from '../ports/workspace-approver-snapshot.reader';
 
 @Injectable()
-export class PrismaWorkspaceApproverSnapshotReader
-  implements WorkspaceApproverSnapshotReader
-{
+export class PrismaWorkspaceApproverSnapshotReader implements WorkspaceApproverSnapshotReader {
   constructor(private readonly prisma: PrismaService) {}
 
   async getSnapshot(workspaceId: string): Promise<WorkspaceApproverSnapshot> {

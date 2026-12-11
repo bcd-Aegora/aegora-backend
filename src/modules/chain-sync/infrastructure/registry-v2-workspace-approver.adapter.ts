@@ -16,9 +16,7 @@ import type { WorkspaceApproverChainPort } from '../ports/workspace-approver-cha
  *   connect is not cached, so a later job retries once the config is fixed.
  */
 @Injectable()
-export class RegistryV2WorkspaceApproverAdapter
-  implements WorkspaceApproverChainPort
-{
+export class RegistryV2WorkspaceApproverAdapter implements WorkspaceApproverChainPort {
   private adapter: RegistryV2Adapter | null = null;
   private pending: Promise<RegistryV2Adapter> | null = null;
 
