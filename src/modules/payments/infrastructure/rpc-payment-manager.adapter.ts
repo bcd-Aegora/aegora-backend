@@ -19,7 +19,7 @@ import type {
 import {
   toApprovalRefBytes32,
   toUnixSeconds,
-} from './payment-manager-encoding';
+} from '../../../infrastructure/blockchain/payment-manager-encoding';
 
 /** Local Hardhat chain, which stands in for whatever network a request names. */
 const LOCAL_CHAIN_ID = 31337;

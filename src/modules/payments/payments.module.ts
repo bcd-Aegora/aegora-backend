@@ -13,6 +13,7 @@ import { ReceiptsModule } from '../receipts/receipts.module';
 import { RiskModule } from '../risk/risk.module';
 import { CatalogPayToResolver } from './infrastructure/catalog-payto.resolver';
 import { InProcessPaymentManagerAdapter } from './infrastructure/in-process-payment-manager.adapter';
+import { PrismaApprovalEvidenceReader } from './infrastructure/prisma-approval-evidence.reader';
 import { PrismaPaymentAuthorizationRepository } from './infrastructure/prisma-payment-authorization.repository';
 import { PrismaSettlementContextAdapter } from './infrastructure/prisma-settlement-context.adapter';
 import { PrismaTransactionRepository } from './infrastructure/prisma-transaction.repository';
@@ -32,6 +33,7 @@ import { VaultV2PaymentAdapter } from './infrastructure/vault-v2-payment.adapter
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { APPROVAL_EVIDENCE_READER } from './ports/approval-evidence.port';
 import { GOVERNANCE_STATE_PORT } from './ports/governance-state.port';
 import { PAYMENT_AUTHORIZATION_PORT } from './ports/payment-authorization.port';
 import { PAYMENT_MANAGER_PORT } from './ports/payment-manager.port';
@@ -44,6 +46,7 @@ import { REGISTRY_READINESS_PORT } from './ports/registry-readiness.port';
 import { VAULT_REFILL_PORT } from './ports/vault-refill.port';
 import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
+import { WalletsModule } from '../wallets/wallets.module';
 
 @Module({
   imports: [
@@ -52,6 +55,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     DatabaseModule,
     WorkspaceAccessModule,
     ApprovalsModule,
+    WalletsModule,
     ProvidersModule,
     RiskModule,
     ReceiptsModule,
@@ -62,6 +66,11 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
   controllers: [PaymentsController],
   providers: [
     PaymentsService,
+    PrismaApprovalEvidenceReader,
+    {
+      provide: APPROVAL_EVIDENCE_READER,
+      useExisting: PrismaApprovalEvidenceReader,
+    },
     PrismaTransactionRepository,
     PrismaSettlementContextAdapter,
     PrismaPaymentAuthorizationRepository,

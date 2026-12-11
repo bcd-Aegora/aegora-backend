@@ -256,17 +256,36 @@ model ApprovalRequest {
   reasonCodes        String[]       @map("reason_codes")
   policyVersion      Int            @map("policy_version")
   policyHash         String         @map("policy_hash")
-  status             ApprovalStatus @default(PENDING)
-  expiresAt          DateTime       @map("expires_at")
-  decidedBySubject   String?        @map("decided_by_subject")
-  decidedAt          DateTime?      @map("decided_at")
-  decisionNote       String?        @map("decision_note")
-  createdAt          DateTime       @default(now()) @map("created_at")
-  paymentRequest     PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
-  policyDecision     PolicyDecision @relation(fields: [policyDecisionId], references: [id], onDelete: Cascade)
+  status                 ApprovalStatus      @default(PENDING)
+  expiresAt              DateTime            @map("expires_at")
+  /// Fixed on-chain authorization expiry set when GET /v1/approvals/:id/signing-payload is called (ADR-0018).
+  authorizationExpiresAt DateTime?           @map("authorization_expires_at")
+  decidedBySubject       String?             @map("decided_by_subject")
+  decidedAt              DateTime?           @map("decided_at")
+  decisionNote           String?             @map("decision_note")
+  createdAt              DateTime            @default(now()) @map("created_at")
+  paymentRequest         PaymentRequest      @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  policyDecision         PolicyDecision      @relation(fields: [policyDecisionId], references: [id], onDelete: Cascade)
+  signatures             ApprovalSignature[]
 
   @@index([workspaceId, status])
   @@map("approval_requests")
+}
+
+/// Insert-only EIP-712 approval signatures collected from human approvers (ADR-0018).
+model ApprovalSignature {
+  id              String          @id @default(cuid())
+  approvalId      String          @map("approval_id")
+  /// EIP-55 checksummed approver address.
+  approverAddress String          @map("approver_address")
+  signature       String
+  digest          String
+  createdAt       DateTime        @default(now()) @map("created_at")
+  approval        ApprovalRequest @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@unique([approvalId, approverAddress])
+  @@index([approvalId])
+  @@map("approval_signatures")
 }
 
 model Transaction {
