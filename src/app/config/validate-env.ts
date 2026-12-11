@@ -86,6 +86,11 @@ class EnvironmentVariables {
   @IsString()
   CONSOLE_BASE_URL?: string;
 
+  /** Base64 of 32 bytes. Encrypts webhook signing secrets at rest. Secret: never log. */
+  @IsOptional()
+  @IsString()
+  WEBHOOK_SECRET_ENCRYPTION_KEY?: string;
+
   /** Workspaces one person may own (1-9999). Unset means 10. */
   @IsOptional()
   @Matches(/^[1-9][0-9]{0,3}$/, {
@@ -99,6 +104,7 @@ const productionRequired = [
   'REDIS_URL',
   'JWT_ISSUER',
   'JWT_AUDIENCE',
+  'WEBHOOK_SECRET_ENCRYPTION_KEY',
 ] as const;
 
 export function validateEnv(config: Record<string, unknown>) {
@@ -116,6 +122,17 @@ export function validateEnv(config: Record<string, unknown>) {
 
   if (errors.length > 0) {
     throw new Error(`Invalid environment: ${errors.toString()}`);
+  }
+
+  const webhookKey = validated.WEBHOOK_SECRET_ENCRYPTION_KEY?.trim();
+  if (webhookKey) {
+    const decoded = Buffer.from(webhookKey, 'base64');
+    if (decoded.length !== 32 || decoded.toString('base64') !== webhookKey) {
+      // Name the key only; never echo its value.
+      throw new Error(
+        'Invalid environment: WEBHOOK_SECRET_ENCRYPTION_KEY must be base64 for exactly 32 bytes',
+      );
+    }
   }
 
   if (validated.CHAIN_ADAPTER === 'ethers') {

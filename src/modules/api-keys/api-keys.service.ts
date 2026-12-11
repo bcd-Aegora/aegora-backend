@@ -84,7 +84,10 @@ export class ApiKeysService implements ApiKeyVerifier {
     };
   }
 
-  async list(workspaceId: string, actorSubject: string): Promise<ApiKeySummary[]> {
+  async list(
+    workspaceId: string,
+    actorSubject: string,
+  ): Promise<ApiKeySummary[]> {
     await this.workspaceAccess.assertCan(
       actorSubject,
       workspaceId,
@@ -141,7 +144,11 @@ export class ApiKeysService implements ApiKeyVerifier {
       where: { keyHash: hashApiKey(rawKey) },
     });
     if (!row || row.revokedAt !== null) {
-      throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid or revoked API key', 401);
+      throw new AppError(
+        ErrorCodes.UNAUTHORIZED,
+        'Invalid or revoked API key',
+        401,
+      );
     }
     if (workspaceHeader && workspaceHeader !== row.workspaceId) {
       throw new AppError(

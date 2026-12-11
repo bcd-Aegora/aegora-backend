@@ -47,7 +47,8 @@ export class WebhooksController {
 
   @Post()
   @ApiOperation({
-    summary: 'Register an outbound webhook endpoint (signing secret returned once)',
+    summary:
+      'Register an outbound webhook endpoint (signing secret returned once)',
   })
   @ApiCreatedResponse({ type: CreatedWebhookDto })
   async create(

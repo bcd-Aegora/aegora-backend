@@ -143,7 +143,8 @@ function createHarness(
           rows = rows.filter((row) => row.workspaceId === where.workspaceId);
         } else if (where.workspaceId && 'not' in where.workspaceId) {
           rows = rows.filter(
-            (row) => row.workspaceId !== (where.workspaceId as { not: string }).not,
+            (row) =>
+              row.workspaceId !== (where.workspaceId as { not: string }).not,
           );
         }
         if (where.userSubject) {
@@ -668,7 +669,10 @@ describe('MembershipsService workspace limit', () => {
   it('renames a workspace and rejects duplicate names', async () => {
     const { service, access } = createHarness('sent', 5);
     const first = await service.createWorkspace({ ...owner, name: 'QuantFin' });
-    const second = await service.createWorkspace({ ...owner, name: 'Treasury' });
+    const second = await service.createWorkspace({
+      ...owner,
+      name: 'Treasury',
+    });
     access.seed({
       workspaceId: first.id,
       userSubject: owner.userSubject,
@@ -701,7 +705,10 @@ describe('MembershipsService workspace limit', () => {
   });
 
   it('deletes an empty workspace and refuses when agents exist', async () => {
-    const { service, access, workspaces, agentCounts } = createHarness('sent', 5);
+    const { service, access, workspaces, agentCounts } = createHarness(
+      'sent',
+      5,
+    );
     const ws = await service.createWorkspace({ ...owner, name: 'TempWS' });
     access.seed({
       workspaceId: ws.id,

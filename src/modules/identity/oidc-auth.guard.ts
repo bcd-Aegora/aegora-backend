@@ -27,7 +27,9 @@ export class OidcAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     @Inject(TOKEN_VERIFIER) private readonly tokenVerifier: TokenVerifier,
-    @Optional() @Inject(API_KEY_VERIFIER) private readonly apiKeyVerifier?: ApiKeyVerifier,
+    @Optional()
+    @Inject(API_KEY_VERIFIER)
+    private readonly apiKeyVerifier?: ApiKeyVerifier,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

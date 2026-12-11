@@ -509,15 +509,22 @@ model WorkspaceApiKey {
 }
 
 model WorkspaceWebhook {
-  id               String   @id @default(cuid())
-  workspaceId      String   @map("workspace_id")
-  url              String
-  events           String[]
-  secretPrefix     String   @map("secret_prefix")
-  secretHash       String   @map("secret_hash")
-  active           Boolean  @default(true)
-  createdBySubject String   @map("created_by_subject")
-  createdAt        DateTime @default(now()) @map("created_at")
+  id                   String   @id @default(cuid())
+  workspaceId          String   @map("workspace_id")
+  url                  String
+  events               String[]
+  secretPrefix         String   @map("secret_prefix")
+  // AES-256-GCM encryption of the whsec_ signing secret, so the dispatcher can
+  // sign with the same secret receivers were shown once. The key lives in
+  // WEBHOOK_SECRET_ENCRYPTION_KEY (env / secret store), never in this table.
+  secretCiphertext     String?  @map("secret_ciphertext")
+  secretIv             String?  @map("secret_iv")
+  secretAuthTag        String?  @map("secret_auth_tag")
+  // NULL on legacy rows, which were signed with a hash no receiver could reproduce.
+  encryptionKeyVersion Int?     @map("encryption_key_version")
+  active               Boolean  @default(true)
+  createdBySubject     String   @map("created_by_subject")
+  createdAt            DateTime @default(now()) @map("created_at")
 
   @@index([workspaceId, active])
   @@map("workspace_webhooks")

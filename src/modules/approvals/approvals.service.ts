@@ -5,6 +5,10 @@ import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
+import {
+  WEBHOOK_DISPATCHER,
+  type WebhookDispatcher,
+} from '../webhooks/ports/webhook-dispatcher.port';
 import type { ApprovalRecord } from './domain/approval';
 import { ApprovalStatuses } from './domain/approval-status';
 import {
@@ -26,6 +30,9 @@ export class ApprovalsService {
     @Inject(APPROVAL_REPOSITORY) private readonly approvals: ApprovalRepository,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
+    @Optional()
+    @Inject(WEBHOOK_DISPATCHER)
+    private readonly webhooks?: WebhookDispatcher,
   ) {}
 
   async list(
@@ -115,6 +122,22 @@ export class ApprovalsService {
 
     if (this.budget && nextStatus === ApprovalStatuses.REJECTED) {
       await this.budget.release(updated.paymentRequestId);
+    }
+
+    if (this.webhooks) {
+      const event =
+        nextStatus === ApprovalStatuses.APPROVED
+          ? 'approval.approved'
+          : 'approval.rejected';
+      void this.webhooks
+        .dispatchEvent(updated.workspaceId, event, {
+          approvalId: updated.id,
+          paymentRequestId: updated.paymentRequestId,
+          status: updated.status,
+          decidedBySubject: updated.decidedBySubject,
+          decidedAt: updated.decidedAt?.toISOString() ?? null,
+        })
+        .catch(() => {});
     }
 
     return updated;

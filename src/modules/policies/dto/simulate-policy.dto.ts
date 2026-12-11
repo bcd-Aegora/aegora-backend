@@ -14,7 +14,10 @@ import { PolicyRulesDto } from './create-policy.dto';
 const NON_NEGATIVE_INT_STRING = /^\d+$/;
 
 export class SimulatePolicyRequestDto {
-  @ApiProperty({ example: '150000', description: 'Integer base units as string' })
+  @ApiProperty({
+    example: '150000',
+    description: 'Integer base units as string',
+  })
   @IsString()
   @Matches(NON_NEGATIVE_INT_STRING)
   amountBaseUnits!: string;
@@ -31,7 +34,12 @@ export class SimulatePolicyRequestDto {
   @IsString()
   providerId!: string;
 
-  @ApiProperty({ example: 'market-data', nullable: true, required: false, type: String })
+  @ApiProperty({
+    example: 'market-data',
+    nullable: true,
+    required: false,
+    type: String,
+  })
   @IsOptional()
   @IsString()
   category?: string | null;

@@ -96,12 +96,6 @@ describe('roleAllows Matrix A', () => {
       DEVELOPER: false,
       REVIEWER: false,
     },
-    [WorkspacePermissions.APPROVERS_MANAGE]: {
-      OWNER: true,
-      ADMIN: false,
-      DEVELOPER: false,
-      REVIEWER: false,
-    },
   };
 
   for (const permission of Object.values(WorkspacePermissions)) {
