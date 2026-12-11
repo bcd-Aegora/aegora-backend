@@ -79,7 +79,21 @@ npm run demo:smoke
 
 Settlement checks those jobs before any chain write: `409 CHAIN_SYNC_PENDING` while a required job is queued or retrying, `409 CHAIN_SYNC_FAILED` when one failed or never ran (the message names the job and its error).
 
-**Not covered yet.** Agents created before this release are not backfilled (plan step B4); the app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`); and vaults must be funded separately.
+**Backfill (once, after first enabling `rpc-v2`).** Agents, active policies and services created before V2 sync are not on the Registry, and settlement refuses them with `CHAIN_SYNC_FAILED … run npm run chain:v2-backfill`. With the API running:
+
+```bash
+cd "$VPS_APP_DIR"
+docker compose -f docker-compose.prod.yml exec api npm run chain:v2-backfill -- --dry-run   # counts only
+docker compose -f docker-compose.prod.yml exec api npm run chain:v2-backfill
+```
+
+- The script enqueues jobs, and the API's worker applies them. It registers agents and services first and waits for them, then syncs each one's current status and active policy, and prints a JSON report.
+- Revoked agents and services are skipped.
+- It exits 1 if any job failed or did not finish within 30 minutes per phase. Fix the cause, then rerun (safe: writes already on chain are no-ops) or use the retry endpoint.
+- `--workspace=<id>` limits it to one workspace.
+- Each registration, status, policy and limit write is a Base Sepolia transaction paid by the registrar account. Fund it accordingly.
+
+**Not covered yet.** The app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`); and vaults must be funded separately.
 
 ## Honesty
 

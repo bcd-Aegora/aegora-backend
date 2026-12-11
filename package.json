@@ -35,6 +35,7 @@
     "demo:smoke": "node scripts/demo-smoke.mjs",
     "demo:prompt-injection": "node scripts/demo-prompt-injection.mjs",
     "chain:setup": "node dist/scripts/chain-setup-local.js",
+    "chain:v2-backfill": "node dist/scripts/chain-v2-backfill.js",
     "demo:smoke:chain": "node scripts/demo-smoke-chain.mjs",
     "demo:env:anvil": "node scripts/apply-anvil-env.mjs",
     "demo:env:hardhat": "node scripts/apply-hardhat-env.mjs",
