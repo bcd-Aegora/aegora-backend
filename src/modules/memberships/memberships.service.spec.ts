@@ -32,10 +32,15 @@ function createHarness(
 ) {
   const workspaces = new Map<string, { id: string; name: string }>();
   const memberships = new Map<string, Row>();
+  const agentCounts = new Map<string, number>();
   let seq = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: any = {
+    agent: {
+      count: async ({ where }: { where: { workspaceId: string } }) =>
+        agentCounts.get(where.workspaceId) ?? 0,
+    },
     workspace: {
       create: async ({ data }: { data: { name: string } }) => {
         const id = `ws_${++seq}`;
@@ -45,6 +50,25 @@ function createHarness(
       },
       findUnique: async ({ where }: { where: { id: string } }) =>
         workspaces.get(where.id) ?? null,
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { name: string };
+      }) => {
+        const existing = workspaces.get(where.id);
+        if (!existing) throw new Error('Workspace not found');
+        const updated = { ...existing, name: data.name };
+        workspaces.set(where.id, updated);
+        return updated;
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        workspaces.delete(where.id);
+        for (const [id, row] of memberships.entries()) {
+          if (row.workspaceId === where.id) memberships.delete(id);
+        }
+      },
     },
     workspaceMembership: {
       create: async ({
@@ -108,15 +132,19 @@ function createHarness(
       }: {
         where: {
           id?: string;
-          workspaceId?: string;
+          workspaceId?: string | { not: string };
           userSubject?: string;
           workspace?: { name: { equals: string; mode?: 'insensitive' } };
           OR?: Array<Record<string, string>>;
         };
       }) => {
         let rows = [...memberships.values()];
-        if (where.workspaceId) {
+        if (typeof where.workspaceId === 'string') {
           rows = rows.filter((row) => row.workspaceId === where.workspaceId);
+        } else if (where.workspaceId && 'not' in where.workspaceId) {
+          rows = rows.filter(
+            (row) => row.workspaceId !== (where.workspaceId as { not: string }).not,
+          );
         }
         if (where.userSubject) {
           rows = rows.filter((row) => row.userSubject === where.userSubject);
@@ -223,7 +251,7 @@ function createHarness(
     workspaceLimit,
   );
 
-  return { service, access, memberships, workspaces, invites };
+  return { service, access, memberships, workspaces, invites, agentCounts };
 }
 
 describe('MembershipsService', () => {
@@ -635,5 +663,71 @@ describe('MembershipsService workspace limit', () => {
     ).resolves.toMatchObject({ name: 'QuantFin' });
 
     expect(workspaces.size).toBe(2);
+  });
+
+  it('renames a workspace and rejects duplicate names', async () => {
+    const { service, access } = createHarness('sent', 5);
+    const first = await service.createWorkspace({ ...owner, name: 'QuantFin' });
+    const second = await service.createWorkspace({ ...owner, name: 'Treasury' });
+    access.seed({
+      workspaceId: first.id,
+      userSubject: owner.userSubject,
+      role: WorkspaceRoles.OWNER,
+    });
+    access.seed({
+      workspaceId: second.id,
+      userSubject: owner.userSubject,
+      role: WorkspaceRoles.OWNER,
+    });
+
+    await expect(
+      service.renameWorkspace({
+        workspaceId: second.id,
+        actorSubject: owner.userSubject,
+        name: 'quantfin',
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_NAME_TAKEN,
+      httpStatus: 409,
+    });
+
+    await expect(
+      service.renameWorkspace({
+        workspaceId: second.id,
+        actorSubject: owner.userSubject,
+        name: 'Treasury Ops',
+      }),
+    ).resolves.toMatchObject({ id: second.id, name: 'Treasury Ops' });
+  });
+
+  it('deletes an empty workspace and refuses when agents exist', async () => {
+    const { service, access, workspaces, agentCounts } = createHarness('sent', 5);
+    const ws = await service.createWorkspace({ ...owner, name: 'TempWS' });
+    access.seed({
+      workspaceId: ws.id,
+      userSubject: owner.userSubject,
+      role: WorkspaceRoles.OWNER,
+    });
+
+    agentCounts.set(ws.id, 1);
+    await expect(
+      service.deleteWorkspace({
+        workspaceId: ws.id,
+        actorSubject: owner.userSubject,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_NOT_EMPTY,
+      httpStatus: 409,
+    });
+    expect(workspaces.has(ws.id)).toBe(true);
+
+    agentCounts.set(ws.id, 0);
+    await expect(
+      service.deleteWorkspace({
+        workspaceId: ws.id,
+        actorSubject: owner.userSubject,
+      }),
+    ).resolves.toBeUndefined();
+    expect(workspaces.has(ws.id)).toBe(false);
   });
 });

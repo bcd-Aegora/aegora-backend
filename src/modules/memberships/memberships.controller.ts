@@ -87,6 +87,40 @@ export class MembershipsController {
     return rows.map(toWorkspaceSummaryDto);
   }
 
+  @Patch('workspaces/:workspaceId')
+  @ApiSecurity('workspace-id')
+  @ApiOperation({ summary: 'Rename a workspace (OWNER only)' })
+  @ApiOkResponse({ type: WorkspaceSummaryDto })
+  async renameWorkspace(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: CreateWorkspaceDto,
+  ): Promise<WorkspaceSummaryDto> {
+    assertWorkspaceParam(workspace.workspaceId, workspaceId);
+    const row = await this.memberships.renameWorkspace({
+      workspaceId: workspace.workspaceId,
+      actorSubject: workspace.userSubject,
+      name: body.name,
+    });
+    return toWorkspaceSummaryDto(row);
+  }
+
+  @Delete('workspaces/:workspaceId')
+  @HttpCode(204)
+  @ApiSecurity('workspace-id')
+  @ApiOperation({ summary: 'Delete an empty workspace (OWNER only)' })
+  @ApiNoContentResponse()
+  async deleteWorkspace(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('workspaceId') workspaceId: string,
+  ): Promise<void> {
+    assertWorkspaceParam(workspace.workspaceId, workspaceId);
+    await this.memberships.deleteWorkspace({
+      workspaceId: workspace.workspaceId,
+      actorSubject: workspace.userSubject,
+    });
+  }
+
   @Get('workspaces/:workspaceId/members')
   @ApiSecurity('workspace-id')
   @ApiOperation({ summary: 'List members of a workspace' })

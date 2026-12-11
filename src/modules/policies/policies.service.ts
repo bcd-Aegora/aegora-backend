@@ -11,6 +11,11 @@ import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { canonicalPolicyHash } from './domain/canonical-policy-hash';
+import {
+  evaluatePolicy,
+  type PolicyEvaluationRequest,
+  type PolicyEvaluationResult,
+} from './domain/evaluate-policy';
 import type { PolicyRecord } from './domain/policy';
 import { normalizePolicyRules, type PolicyRules } from './domain/policy-rules';
 import {
@@ -150,5 +155,69 @@ export class PoliciesService {
       );
     }
     return policy;
+  }
+
+  /**
+   * Pure dry-run evaluation of draft policy rules against a hypothetical payment request.
+   * Persists nothing and reserves no budget.
+   */
+  async simulate(input: {
+    workspaceId: string;
+    userSubject: string;
+    rules: PolicyRules;
+    request: PolicyEvaluationRequest;
+    spentTodayBaseUnits?: string;
+    spentMonthBaseUnits?: string;
+    requestsInLastHour?: number;
+    providerVerified?: boolean;
+  }): Promise<PolicyEvaluationResult> {
+    await this.workspaceAccess.assertCan(
+      input.userSubject,
+      input.workspaceId,
+      WorkspacePermissions.POLICIES_READ,
+    );
+
+    let rules: PolicyRules;
+    try {
+      rules = normalizePolicyRules(input.rules);
+    } catch (error) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        error instanceof Error ? error.message : 'Invalid policy rules',
+        400,
+      );
+    }
+
+    if (
+      rules.activeFrom &&
+      rules.expiresAt &&
+      new Date(rules.activeFrom) >= new Date(rules.expiresAt)
+    ) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'activeFrom must be earlier than expiresAt',
+        400,
+      );
+    }
+
+    return evaluatePolicy({
+      agentStatus: AgentStatuses.ACTIVE,
+      policyVersion: 0,
+      policyHash: canonicalPolicyHash(rules),
+      rules,
+      request: input.request,
+      trust: { verified: input.providerVerified ?? true },
+      risk: {
+        isDuplicate: false,
+        spentTodayBaseUnits: input.spentTodayBaseUnits ?? '0',
+        spentMonthBaseUnits: input.spentMonthBaseUnits ?? '0',
+        requestsInLastHour: input.requestsInLastHour ?? 0,
+        recentFailedSettlements: 0,
+        incidentActive: false,
+        materialAmountChange: false,
+        materialRecipientChange: false,
+      },
+      now: new Date(),
+    });
   }
 }

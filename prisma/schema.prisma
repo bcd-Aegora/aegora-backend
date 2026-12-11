@@ -489,3 +489,21 @@ model RiskIncident {
   @@index([workspaceId, agentId, status])
   @@map("risk_incidents")
 }
+
+model WorkspaceApiKey {
+  id               String    @id @default(cuid())
+  workspaceId      String    @map("workspace_id")
+  agentId          String?   @map("agent_id")
+  name             String
+  /// First 16 chars of the key (e.g. `agk_live_a1b2c3d`) for display.
+  keyPrefix        String    @map("key_prefix")
+  /// SHA-256 hex digest of the full secret key. Raw key is never persisted.
+  keyHash          String    @unique @map("key_hash")
+  createdBySubject String    @map("created_by_subject")
+  lastUsedAt       DateTime? @map("last_used_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([workspaceId, revokedAt])
+  @@map("workspace_api_keys")
+}

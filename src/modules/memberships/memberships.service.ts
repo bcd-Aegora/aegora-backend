@@ -165,6 +165,85 @@ export class MembershipsService {
     };
   }
 
+  async renameWorkspace(input: {
+    workspaceId: string;
+    actorSubject: string;
+    name: string;
+  }): Promise<WorkspaceSummary> {
+    await this.workspaceAccess.assertCan(
+      input.actorSubject,
+      input.workspaceId,
+      WorkspacePermissions.MEMBERS_WRITE,
+    );
+
+    const name = input.name.trim();
+    if (!name) {
+      throw new AppError(
+        ErrorCodes.MEMBERSHIP_INVALID,
+        'Workspace name is required',
+        400,
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const lockKey = `workspace-create:${input.actorSubject}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+
+      const duplicate = await tx.workspaceMembership.findFirst({
+        where: {
+          userSubject: input.actorSubject,
+          workspaceId: { not: input.workspaceId },
+          workspace: { name: { equals: name, mode: 'insensitive' } },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new AppError(
+          ErrorCodes.WORKSPACE_NAME_TAKEN,
+          `You already have a workspace named "${name}".`,
+          409,
+        );
+      }
+
+      return tx.workspace.update({
+        where: { id: input.workspaceId },
+        data: { name },
+      });
+    });
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      role: WorkspaceRoles.OWNER,
+    };
+  }
+
+  async deleteWorkspace(input: {
+    workspaceId: string;
+    actorSubject: string;
+  }): Promise<void> {
+    await this.workspaceAccess.assertCan(
+      input.actorSubject,
+      input.workspaceId,
+      WorkspacePermissions.MEMBERS_WRITE,
+    );
+
+    const agentCount = await this.prisma.agent.count({
+      where: { workspaceId: input.workspaceId },
+    });
+    if (agentCount > 0) {
+      throw new AppError(
+        ErrorCodes.WORKSPACE_NOT_EMPTY,
+        'Cannot delete a workspace that still has agents. Remove or revoke all agents first.',
+        409,
+      );
+    }
+
+    await this.prisma.workspace.delete({
+      where: { id: input.workspaceId },
+    });
+  }
+
   /** Workspaces the caller owns (invited memberships do not count) and the limit. */
   async workspaceQuota(input: {
     userSubject: string;

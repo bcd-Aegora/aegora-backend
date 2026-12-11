@@ -6,6 +6,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { validateEnv } from './app/config/validate-env';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { AgentsModule } from './modules/agents/agents.module';
+import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { ChainSyncModule } from './modules/chain-sync/chain-sync.module';
 import { DevModule } from './modules/dev/dev.module';
@@ -40,6 +41,7 @@ import { RiskModule } from './modules/risk/risk.module';
     }),
     HealthModule,
     MembershipsModule,
+    ApiKeysModule,
     AgentsModule,
     PoliciesModule,
     PreflightModule,
