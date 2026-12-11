@@ -7,11 +7,11 @@ import {
   paymentApprovalDigest,
 } from '../../infrastructure/blockchain/v2/payment-approval-typed-data';
 import { paymentApprovalMessageFor } from '../../infrastructure/blockchain/v2/payment-manager-v2.adapter';
+import { toPaymentManagerV2Input } from '../../infrastructure/blockchain/v2/payment-manager-v2-input';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { APPROVAL_SETTLEMENT_TTL_MS } from '../payments/domain/settlement-guard';
-import { toPaymentManagerV2Input } from '../payments/infrastructure/rpc-v2-payment-manager.adapter';
 import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import {
   WEBHOOK_DISPATCHER,
@@ -27,6 +27,7 @@ import {
 import {
   APPROVAL_SIGNING_CONTEXT,
   type ApprovalSigningContextPort,
+  type ApprovalSigningPaymentContext,
 } from './ports/approval-signing.port';
 
 export type DecideApprovalCommand = {
@@ -143,30 +144,20 @@ export class ApprovalsService {
       (now.getTime() + APPROVAL_SETTLEMENT_TTL_MS) / 1000,
     );
     const authorizationExpiresAt = new Date(expiresAtSeconds * 1000);
-    if (this.approvals.setAuthorizationExpiresAt) {
-      await this.approvals.setAuthorizationExpiresAt(
+    if (
+      !(await this.approvals.setAuthorizationExpiresAt(
         current.id,
         authorizationExpiresAt,
+      ))
+    ) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_NOT_PENDING,
+        'Approval was decided while the signing payload was being issued',
+        409,
       );
     }
 
-    const v2Input = toPaymentManagerV2Input({
-      paymentId: ctx.paymentId,
-      workspaceId: ctx.workspaceId,
-      agentId: ctx.agentId,
-      providerId: ctx.providerId,
-      network: current.network,
-      approvalRef: current.id,
-      payTo: ctx.payTo,
-      assetAddress: ctx.assetAddress,
-      amountBaseUnits: ctx.amountBaseUnits,
-      policyHash: ctx.policyHash,
-      policyVersion: ctx.policyVersion,
-      requestFingerprint: ctx.requestFingerprint,
-      requiresApproval: true,
-      expiresAt: authorizationExpiresAt,
-    });
-    const message = paymentApprovalMessageFor(v2Input);
+    const message = approvalMessageFor(ctx, current.id, authorizationExpiresAt);
 
     return {
       domain: {
@@ -274,23 +265,11 @@ export class ApprovalsService {
         approvalId: current.id,
         workspaceId: command.workspaceId,
       });
-      const v2Input = toPaymentManagerV2Input({
-        paymentId: ctx.paymentId,
-        workspaceId: ctx.workspaceId,
-        agentId: ctx.agentId,
-        providerId: ctx.providerId,
-        network: current.network,
-        approvalRef: current.id,
-        payTo: ctx.payTo,
-        assetAddress: ctx.assetAddress,
-        amountBaseUnits: ctx.amountBaseUnits,
-        policyHash: ctx.policyHash,
-        policyVersion: ctx.policyVersion,
-        requestFingerprint: ctx.requestFingerprint,
-        requiresApproval: true,
-        expiresAt: current.authorizationExpiresAt,
-      });
-      const message = paymentApprovalMessageFor(v2Input);
+      const message = approvalMessageFor(
+        ctx,
+        current.id,
+        current.authorizationExpiresAt,
+      );
 
       let recovered: string;
       try {
@@ -325,6 +304,7 @@ export class ApprovalsService {
 
       const onChain = await this.signingContext.checkOnChainApprover({
         workspaceId: command.workspaceId,
+        userSubject: command.userSubject,
         approverAddress: expectedWallet,
       });
       if (!onChain.isActiveOnChain) {
@@ -351,8 +331,21 @@ export class ApprovalsService {
       decidedAt: now,
       decisionNote: command.note?.trim() ? command.note.trim() : null,
       signature: verifiedSignature,
+      signedAuthorizationExpiresAt: verifiedSignature
+        ? (current.authorizationExpiresAt ?? undefined)
+        : undefined,
     });
     if (!updated) {
+      // Lost a race: someone decided it, or the signing payload was reissued after this signature.
+      if (await this.approvals.findById(current.id)) {
+        throw new AppError(
+          ErrorCodes.APPROVAL_NOT_PENDING,
+          verifiedSignature
+            ? 'The approval changed while you signed: it was decided, or its signing payload was reissued. Reload it and sign again if it is still pending.'
+            : 'Approval was decided by someone else',
+          409,
+        );
+      }
       throw new AppError(
         ErrorCodes.APPROVAL_NOT_FOUND,
         'Approval not found',
@@ -422,4 +415,29 @@ export class ApprovalsService {
     }
     return row;
   }
+}
+
+/** The PaymentApproval message for this approval: built from the same input settlement sends. */
+function approvalMessageFor(
+  ctx: ApprovalSigningPaymentContext,
+  approvalId: string,
+  expiresAt: Date,
+) {
+  return paymentApprovalMessageFor(
+    toPaymentManagerV2Input({
+      paymentId: ctx.paymentId,
+      workspaceId: ctx.workspaceId,
+      agentId: ctx.agentId,
+      providerId: ctx.providerId,
+      approvalRef: approvalId,
+      payTo: ctx.payTo,
+      assetAddress: ctx.assetAddress,
+      amountBaseUnits: ctx.amountBaseUnits,
+      policyHash: ctx.policyHash,
+      policyVersion: ctx.policyVersion,
+      requestFingerprint: ctx.requestFingerprint,
+      requiresApproval: true,
+      expiresAt,
+    }),
+  );
 }

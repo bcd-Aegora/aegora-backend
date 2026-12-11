@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Contract, JsonRpcProvider, Wallet, isHexString } from 'ethers';
 import { AEGORA_REGISTRY_ABI } from '../../../infrastructure/blockchain/abis/aegora-registry.abi';
-import { toBytes32Id } from '../../payments/infrastructure/payment-manager-encoding';
+import { toBytes32Id } from '../../../infrastructure/blockchain/payment-manager-encoding';
 import { ReceiptAnchorStatuses } from '../domain/receipt-anchor-status';
 import type {
   EvidenceAnchorPort,

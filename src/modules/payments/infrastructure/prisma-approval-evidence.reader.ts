@@ -1,23 +1,39 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { getAddress } from 'ethers';
 import { AppError } from '../../../app/errors/app-error';
 import { ErrorCodes } from '../../../app/errors/error-codes';
-import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import {
-  WorkspacePermissions,
-  roleAllows,
-  type WorkspaceRoleName,
-} from '../../identity/workspace-permissions';
+  APPROVAL_REPOSITORY,
+  type ApprovalRepository,
+} from '../../approvals/ports/approval.repository';
+import {
+  WORKSPACE_ACCESS,
+  type WorkspaceAccess,
+} from '../../identity/ports/workspace-access.port';
+import { WorkspacePermissions } from '../../identity/workspace-permissions';
+import {
+  WALLET_REPOSITORY,
+  type WalletRepository,
+} from '../../wallets/ports/wallet.repository';
 import type {
   ApprovalEvidenceReader,
   ReviewApprovalEvidence,
 } from '../ports/approval-evidence.port';
 
+/**
+ * Loads the stored approver signatures for a REVIEW settlement in rpc-v2 mode and re-checks,
+ * off chain, that each signer may still approve: the wallet is still linked to the same person,
+ * and that person still holds approvals:decide here. Reads through the owning modules' ports.
+ */
 @Injectable()
 export class PrismaApprovalEvidenceReader implements ApprovalEvidenceReader {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    @Inject(APPROVAL_REPOSITORY)
+    private readonly approvals: ApprovalRepository,
+    @Inject(WALLET_REPOSITORY) private readonly wallets: WalletRepository,
+    @Inject(WORKSPACE_ACCESS) private readonly access: WorkspaceAccess,
   ) {}
 
   async loadVerifiedReviewEvidence(input: {
@@ -32,76 +48,58 @@ export class PrismaApprovalEvidenceReader implements ApprovalEvidenceReader {
       return null;
     }
 
-    const approval = await this.prisma.approvalRequest.findFirst({
-      where: { id: input.approvalId, workspaceId: input.workspaceId },
-      include: { signatures: { orderBy: { createdAt: 'asc' } } },
-    });
-    if (!approval || !approval.authorizationExpiresAt) {
-      throw new AppError(
-        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+    const approval = await this.approvals.findById(input.approvalId);
+    if (
+      !approval ||
+      approval.workspaceId !== input.workspaceId ||
+      !approval.authorizationExpiresAt
+    ) {
+      throw denied(
         'DECISION_STALE: approval signing payload expiry is missing',
-        409,
       );
     }
     if (approval.authorizationExpiresAt.getTime() <= input.now.getTime()) {
-      throw new AppError(
-        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
-        'DECISION_STALE: approval signing payload has expired',
-        409,
-      );
-    }
-    if (approval.signatures.length === 0) {
-      throw new AppError(
-        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
-        'REVIEW payment has no stored approver signatures',
-        409,
-      );
+      throw denied('DECISION_STALE: approval signing payload has expired');
     }
 
-    // Re-check off chain that each signer is still a member with approvals:decide
-    // and the same linked wallet (ADR-0018 fail-closed invariant).
-    for (const sig of approval.signatures) {
-      const wallet = await this.prisma.userWallet.findUnique({
-        where: { address: sig.approverAddress },
-        select: { userSubject: true, address: true },
-      });
-      if (!wallet) {
-        throw new AppError(
-          ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+    const signatures = await this.approvals.listSignatures(approval.id);
+    if (signatures.length === 0) {
+      throw denied('REVIEW payment has no stored approver signatures');
+    }
+
+    for (const sig of signatures) {
+      const wallet = await this.wallets.findByAddress(sig.approverAddress);
+      if (
+        !wallet ||
+        getAddress(wallet.address) !== getAddress(sig.approverAddress)
+      ) {
+        throw denied(
           `Approver wallet ${sig.approverAddress} is no longer linked`,
-          409,
         );
       }
-      const membership = await this.prisma.workspaceMembership.findUnique({
-        where: {
-          workspaceId_userSubject: {
-            workspaceId: input.workspaceId,
-            userSubject: wallet.userSubject,
-          },
-        },
-        select: { role: true },
-      });
-      if (
-        !membership ||
-        !roleAllows(
-          membership.role as WorkspaceRoleName,
+      try {
+        await this.access.assertCan(
+          wallet.userSubject,
+          input.workspaceId,
           WorkspacePermissions.APPROVALS_DECIDE,
-        )
-      ) {
-        throw new AppError(
-          ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        );
+      } catch {
+        throw denied(
           `Approver ${sig.approverAddress} no longer holds approvals:decide in this workspace`,
-          409,
         );
       }
     }
 
     return {
       authorizationExpiresAt: approval.authorizationExpiresAt,
-      approvals: approval.signatures.map((s) => ({
+      approvals: signatures.map((s) => ({
         approver: s.approverAddress,
         signature: s.signature,
       })),
     };
   }
+}
+
+function denied(message: string): AppError {
+  return new AppError(ErrorCodes.PAYMENT_SETTLEMENT_DENIED, message, 409);
 }

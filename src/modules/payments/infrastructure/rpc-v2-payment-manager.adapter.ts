@@ -6,16 +6,12 @@ import {
   ChainRevertError,
   ChainUncertainError,
 } from '../../../infrastructure/blockchain/chain.errors';
-import type { PaymentManagerV2AuthorizeInput } from '../../../infrastructure/blockchain/v2/payment-manager-v2.adapter';
+import { toPaymentManagerV2Input } from '../../../infrastructure/blockchain/v2/payment-manager-v2-input';
 import type {
   PaymentManagerAuthorizeInput,
   PaymentManagerBoundFields,
   PaymentManagerPort,
 } from '../ports/payment-manager.port';
-import {
-  toApprovalRefBytes32,
-  toUnixSeconds,
-} from './payment-manager-encoding';
 import { PaymentV2Gateway } from './payment-v2.gateway';
 
 /** Revert names from `AegoraPaymentManager` (V2) that map to API error codes. */
@@ -64,43 +60,6 @@ export class RpcV2PaymentManagerAdapter implements PaymentManagerPort {
 
   /** Nothing to send: `SpendVault.executePayment` consumes the authorization in the same transaction. */
   async consume(): Promise<void> {}
-}
-
-/**
- * The V2 contract input for an authorization. Approver signatures must cover the message built
- * from exactly this input (see `paymentApprovalMessageFor`), so anything that collects them
- * uses this function rather than its own mapping.
- */
-export function toPaymentManagerV2Input(
-  input: PaymentManagerAuthorizeInput,
-): PaymentManagerV2AuthorizeInput {
-  return {
-    paymentId: input.paymentId,
-    workspaceId: requireText(input.workspaceId, 'workspaceId'),
-    agentId: input.agentId,
-    providerId: input.providerId,
-    payTo: input.payTo,
-    asset: input.assetAddress,
-    amountBaseUnits: BigInt(input.amountBaseUnits),
-    policyHash: input.policyHash,
-    policyVersion: BigInt(input.policyVersion),
-    requestFingerprint: requireText(
-      input.requestFingerprint,
-      'requestFingerprint',
-    ),
-    approvalRef: toApprovalRefBytes32(input.approvalRef),
-    expiresAt: toUnixSeconds(input.expiresAt),
-    requiresApproval: input.requiresApproval ?? true,
-    approvals: input.approvals ?? [],
-  };
-}
-
-function requireText(value: string | null | undefined, field: string): string {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    throw new Error(`${field} is required for rpc-v2`);
-  }
-  return trimmed;
 }
 
 function toAppError(error: unknown, op: string): AppError {

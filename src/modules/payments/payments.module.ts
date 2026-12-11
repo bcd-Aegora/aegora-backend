@@ -46,6 +46,7 @@ import { REGISTRY_READINESS_PORT } from './ports/registry-readiness.port';
 import { VAULT_REFILL_PORT } from './ports/vault-refill.port';
 import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
+import { WalletsModule } from '../wallets/wallets.module';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     DatabaseModule,
     WorkspaceAccessModule,
     ApprovalsModule,
+    WalletsModule,
     ProvidersModule,
     RiskModule,
     ReceiptsModule,

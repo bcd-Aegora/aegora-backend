@@ -218,4 +218,95 @@ describe('Signed approvals (ADR-0018 B7)', () => {
     expect(approved.status).toBe('APPROVED');
     expect(repo.signatures.get('appr_1')).toBeUndefined();
   });
+
+  async function signedPayload(now: Date) {
+    const payload = await service.getSigningPayload({
+      workspaceId: 'ws_1',
+      userSubject: 'auth0|owner',
+      approvalId: 'appr_1',
+      now,
+    });
+    return approverWallet.signTypedData(
+      payload.domain,
+      payload.types,
+      payload.message,
+    );
+  }
+
+  it('rejects a signature over a different amount than the payment (tampered amount)', async () => {
+    const now = new Date('2026-12-11T12:00:00.000Z');
+    await seedPendingApproval(now);
+    const sig = await signedPayload(now);
+
+    const original = signingContext.loadSigningContext.bind(signingContext);
+    signingContext.loadSigningContext = async (input) => ({
+      ...(await original(input)),
+      amountBaseUnits: '1000001',
+    });
+
+    await expect(
+      service.approve({
+        workspaceId: 'ws_1',
+        userSubject: 'auth0|owner',
+        approvalId: 'appr_1',
+        signature: sig,
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.APPROVAL_SIGNATURE_INVALID,
+      httpStatus: 400,
+    });
+    expect(repo.signatures.get('appr_1')).toBeUndefined();
+  });
+
+  it('refuses the decision when the payload is reissued after the signature was checked', async () => {
+    const now = new Date('2026-12-11T12:00:00.000Z');
+    await seedPendingApproval(now);
+    const sig = await signedPayload(now);
+
+    // Another approver asks for the payload between verification and the write.
+    const decide = repo.decide.bind(repo);
+    repo.decide = async (input) => {
+      await repo.setAuthorizationExpiresAt(
+        input.id,
+        new Date(now.getTime() + 2 * APPROVAL_SETTLEMENT_TTL_MS),
+      );
+      return decide(input);
+    };
+
+    await expect(
+      service.approve({
+        workspaceId: 'ws_1',
+        userSubject: 'auth0|owner',
+        approvalId: 'appr_1',
+        signature: sig,
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.APPROVAL_NOT_PENDING,
+      httpStatus: 409,
+    });
+    expect((await repo.findById('appr_1'))?.status).toBe('PENDING');
+    expect(repo.signatures.get('appr_1')).toBeUndefined();
+  });
+
+  it('will not issue a signing payload for an approval that is already decided', async () => {
+    const now = new Date('2026-12-11T12:00:00.000Z');
+    await seedPendingApproval(now);
+    await service.reject({
+      workspaceId: 'ws_1',
+      userSubject: 'auth0|owner',
+      approvalId: 'appr_1',
+      now,
+    });
+
+    await expect(
+      service.getSigningPayload({
+        workspaceId: 'ws_1',
+        userSubject: 'auth0|owner',
+        approvalId: 'appr_1',
+        now,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.APPROVAL_NOT_PENDING });
+  });
 });

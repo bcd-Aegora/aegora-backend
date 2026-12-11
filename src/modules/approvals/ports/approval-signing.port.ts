@@ -33,6 +33,7 @@ export interface ApprovalSigningContextPort {
 
   checkOnChainApprover(input: {
     workspaceId: string;
+    userSubject: string;
     approverAddress: string;
   }): Promise<OnChainApproverCheck>;
 }
