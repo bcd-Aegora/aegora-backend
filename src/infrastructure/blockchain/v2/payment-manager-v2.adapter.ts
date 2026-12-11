@@ -200,6 +200,16 @@ export class PaymentManagerV2Adapter {
   }
 }
 
+/**
+ * The EIP-712 `PaymentApproval` message an approver signs for this authorization: the same
+ * fields `authorize` sends, normalized the same way. Sign it with `paymentApprovalDomain`.
+ */
+export function paymentApprovalMessageFor(
+  input: PaymentManagerV2AuthorizeInput,
+): PaymentApprovalMessage {
+  return toApprovalMessage(toAuthorizationStruct(input));
+}
+
 function toAuthorizationStruct(
   input: PaymentManagerV2AuthorizeInput,
 ): AuthorizationStruct {

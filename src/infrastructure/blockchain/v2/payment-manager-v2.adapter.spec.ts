@@ -2,13 +2,16 @@ import type { Contract } from 'ethers';
 import { ethers } from 'ethers';
 import { ChainConfigError, ChainRevertError } from '../chain.errors';
 import {
+  PAYMENT_APPROVAL_TYPES,
   paymentApprovalDigest,
   paymentApprovalDomain,
 } from './payment-approval-typed-data';
 import {
   PaymentManagerV2Adapter,
+  paymentApprovalMessageFor,
   type PaymentManagerV2AuthorizeInput,
 } from './payment-manager-v2.adapter';
+import { toAgentBytes32, toPaymentBytes32 } from './v2-ids';
 import type { ProtocolV2Writer } from './protocol-v2-writer';
 
 const MANAGER = '0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f';
@@ -355,5 +358,57 @@ describe('PaymentManagerV2Adapter reads', () => {
       expiresAt: 1_900_000_000n,
       approverCount: 0,
     });
+  });
+});
+
+describe('paymentApprovalMessageFor', () => {
+  const input: PaymentManagerV2AuthorizeInput = {
+    paymentId: 'pay-1',
+    workspaceId: 'ws-1',
+    agentId: 'agt-1',
+    providerId: 'prov-1',
+    payTo: '0x00000000000000000000000000000000000000aa',
+    asset: '0x00000000000000000000000000000000000000bb',
+    amountBaseUnits: 2_000n,
+    policyHash: `0x${'AB'.repeat(32)}`,
+    policyVersion: 3n,
+    requestFingerprint: `0x${'CD'.repeat(32)}`,
+    approvalRef: ethers.ZeroHash,
+    expiresAt: 1_900_000_000n,
+    requiresApproval: true,
+    approvals: [],
+  };
+
+  it('hashes ids and normalizes addresses and hashes the way authorize sends them', () => {
+    const message = paymentApprovalMessageFor(input);
+    expect(message).toEqual({
+      paymentId: toPaymentBytes32('pay-1'),
+      workspaceId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+      agentId: toAgentBytes32('agt-1'),
+      providerId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+      payTo: ethers.getAddress(input.payTo),
+      asset: ethers.getAddress(input.asset),
+      amountBaseUnits: 2_000n,
+      policyHash: `0x${'ab'.repeat(32)}`,
+      policyVersion: 3n,
+      requestFingerprint: `0x${'cd'.repeat(32)}`,
+      hook: ethers.ZeroAddress,
+      hookDataHash: ethers.ZeroHash,
+      expiresAt: 1_900_000_000n,
+    });
+  });
+
+  it('produces a message whose signature recovers to the approver', async () => {
+    const approver = ethers.Wallet.createRandom();
+    const domain = paymentApprovalDomain(
+      84532,
+      '0x00000000000000000000000000000000000000cc',
+    );
+    const types = PAYMENT_APPROVAL_TYPES;
+    const message = paymentApprovalMessageFor(input);
+    const signature = await approver.signTypedData(domain, types, message);
+    expect(ethers.verifyTypedData(domain, types, message, signature)).toBe(
+      approver.address,
+    );
   });
 });
