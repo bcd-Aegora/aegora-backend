@@ -20,9 +20,11 @@ import {
 import { ACCOUNT_PROFILE_READER } from '../src/modules/identity/ports/account-profile.port';
 import { TOKEN_VERIFIER } from '../src/modules/identity/token-verifier.port';
 import { MembershipsService } from '../src/modules/memberships/memberships.service';
+import { WalletsService } from '../src/modules/wallets/wallets.service';
 
 const readProfile = jest.fn();
 const listMyWorkspaces = jest.fn();
+const getLinkedWallet = jest.fn();
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true })],
@@ -30,6 +32,7 @@ const listMyWorkspaces = jest.fn();
   providers: [
     AccountService,
     { provide: MembershipsService, useValue: { listMyWorkspaces } },
+    { provide: WalletsService, useValue: { getLinkedWallet } },
     { provide: ACCOUNT_PROFILE_READER, useValue: { read: readProfile } },
     {
       provide: TOKEN_VERIFIER,
@@ -58,7 +61,9 @@ describe('GET /v1/me (e2e)', () => {
   beforeEach(async () => {
     readProfile.mockReset();
     listMyWorkspaces.mockReset();
+    getLinkedWallet.mockReset();
     listMyWorkspaces.mockResolvedValue([]);
+    getLinkedWallet.mockResolvedValue(null);
     const moduleRef = await Test.createTestingModule({
       imports: [AccountTestModule],
     }).compile();
@@ -88,6 +93,7 @@ describe('GET /v1/me (e2e)', () => {
       email: 'a@x.com',
       emailVerified: false,
       workspaces: [],
+      wallet: null,
     });
     expect(listMyWorkspaces).toHaveBeenCalledWith({
       userSubject: 'auth0|1',

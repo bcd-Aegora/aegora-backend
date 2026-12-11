@@ -12,12 +12,17 @@ import {
   MembershipsService,
   type WorkspaceSummary,
 } from '../memberships/memberships.service';
+import {
+  WalletsService,
+  type LinkedWalletSummary,
+} from '../wallets/wallets.service';
 
 export type AccountStatus = {
   subject: string;
   email: string | null;
   emailVerified: boolean;
   workspaces: WorkspaceSummary[];
+  wallet: LinkedWalletSummary | null;
 };
 
 @Injectable()
@@ -26,6 +31,7 @@ export class AccountService {
     @Inject(ACCOUNT_PROFILE_READER)
     private readonly profiles: AccountProfileReader,
     private readonly memberships: MembershipsService,
+    private readonly wallets: WalletsService,
   ) {}
 
   /**
@@ -55,17 +61,22 @@ export class AccountService {
           bearerToken: input.auth.bearerToken,
         });
 
-    const workspaces = await this.memberships.listMyWorkspaces({
-      userSubject: input.claims.subject,
-      // Only an IdP-verified address may bind an invite.
-      email: profile.emailVerified && profile.email ? profile.email : undefined,
-    });
+    const [workspaces, wallet] = await Promise.all([
+      this.memberships.listMyWorkspaces({
+        userSubject: input.claims.subject,
+        // Only an IdP-verified address may bind an invite.
+        email:
+          profile.emailVerified && profile.email ? profile.email : undefined,
+      }),
+      this.wallets.getLinkedWallet(input.claims.subject),
+    ]);
 
     return {
       subject: input.claims.subject,
       email: profile.email,
       emailVerified: profile.emailVerified,
       workspaces,
+      wallet,
     };
   }
 }

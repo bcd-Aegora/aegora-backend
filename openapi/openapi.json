@@ -541,6 +541,155 @@
         ]
       }
     },
+    "/v1/me/wallet/challenge": {
+      "post": {
+        "operationId": "WalletsController_createChallenge",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWalletChallengeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletChallengeResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: called with an API key instead of a user token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Issue a one-time EIP-4361 message to prove wallet ownership",
+        "tags": [
+          "wallets"
+        ]
+      }
+    },
+    "/v1/me/wallet": {
+      "post": {
+        "operationId": "WalletsController_linkWallet",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkWalletDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedWalletDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "WALLET_CHALLENGE_NOT_FOUND, WALLET_CHALLENGE_EXPIRED, WALLET_CHALLENGE_USED, or WALLET_SIGNATURE_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: called with an API key instead of a user token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "WALLET_ADDRESS_ALREADY_LINKED: address belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify a personal_sign signature over the challenge and link the wallet",
+        "tags": [
+          "wallets"
+        ]
+      },
+      "delete": {
+        "operationId": "WalletsController_unlinkWallet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlinkWalletResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: called with an API key instead of a user token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unlink the currently linked approval wallet",
+        "tags": [
+          "wallets"
+        ]
+      }
+    },
     "/v1/me": {
       "get": {
         "description": "Reads email verification live from the IdP when the access token predates it, and binds pending invites once the email is verified. Poll it from a \"please verify your email\" screen.",
@@ -2456,35 +2605,36 @@
           "role"
         ]
       },
-      "AccountStatusDto": {
+      "CreateWalletChallengeDto": {
         "type": "object",
         "properties": {
-          "subject": {
+          "address": {
             "type": "string",
-            "description": "IdP subject of the signed-in person"
-          },
-          "email": {
+            "description": "Optional EVM address to bind into the EIP-4361 message. When provided, the submitted signature must recover to this address.",
+            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+          }
+        }
+      },
+      "WalletChallengeResponseDto": {
+        "type": "object",
+        "properties": {
+          "nonce": {
             "type": "string",
-            "nullable": true,
-            "description": "Email the IdP holds for this person, verified or not; null when the IdP shares none"
+            "description": "One-time server nonce bound to this challenge"
           },
-          "emailVerified": {
-            "type": "boolean",
-            "description": "True only when the IdP says the email is verified, read live from the IdP when the access token does not already say so. Invites bind only to a verified email."
+          "message": {
+            "type": "string",
+            "description": "Exact EIP-4361 text to sign with personal_sign in the browser wallet"
           },
-          "workspaces": {
-            "description": "Workspaces this person belongs to, after binding any invites to a verified email",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WorkspaceSummaryDto"
-            }
+          "expiresAt": {
+            "type": "string",
+            "description": "ISO-8601 timestamp when this challenge expires (10 minutes)"
           }
         },
         "required": [
-          "subject",
-          "email",
-          "emailVerified",
-          "workspaces"
+          "nonce",
+          "message",
+          "expiresAt"
         ]
       },
       "ApiErrorDetailDto": {
@@ -2520,6 +2670,101 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "LinkWalletDto": {
+        "type": "object",
+        "properties": {
+          "signature": {
+            "type": "string",
+            "description": "Hex-encoded personal_sign signature over the challenge message",
+            "example": "0x..."
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Optional challenge nonce. When omitted, verifies against the caller most recent challenge."
+          }
+        },
+        "required": [
+          "signature"
+        ]
+      },
+      "LinkedWalletDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "EIP-55 checksummed EVM address linked to this user",
+            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+          },
+          "approverStatus": {
+            "enum": [
+              "none",
+              "pending",
+              "active",
+              "failed"
+            ],
+            "type": "string",
+            "description": "On-chain approver registration status derived from chain-sync jobs"
+          }
+        },
+        "required": [
+          "address",
+          "approverStatus"
+        ]
+      },
+      "UnlinkWalletResponseDto": {
+        "type": "object",
+        "properties": {
+          "unlinked": {
+            "type": "boolean",
+            "description": "Whether a linked wallet was present and removed"
+          }
+        },
+        "required": [
+          "unlinked"
+        ]
+      },
+      "AccountStatusDto": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "IdP subject of the signed-in person"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "Email the IdP holds for this person, verified or not; null when the IdP shares none"
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "True only when the IdP says the email is verified, read live from the IdP when the access token does not already say so. Invites bind only to a verified email."
+          },
+          "workspaces": {
+            "description": "Workspaces this person belongs to, after binding any invites to a verified email",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummaryDto"
+            }
+          },
+          "wallet": {
+            "nullable": true,
+            "description": "Linked approval wallet for EIP-712 REVIEW signatures, or null when none is linked",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LinkedWalletDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "subject",
+          "email",
+          "emailVerified",
+          "workspaces",
+          "wallet"
         ]
       },
       "CreateApiKeyDto": {

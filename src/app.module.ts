@@ -25,6 +25,7 @@ import { ProvidersModule } from './modules/providers/providers.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { ReceiptsModule } from './modules/receipts/receipts.module';
 import { RiskModule } from './modules/risk/risk.module';
+import { WalletsModule } from './modules/wallets/wallets.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { RiskModule } from './modules/risk/risk.module';
     }),
     HealthModule,
     MembershipsModule,
+    WalletsModule,
     AccountModule,
     ApiKeysModule,
     AgentsModule,
