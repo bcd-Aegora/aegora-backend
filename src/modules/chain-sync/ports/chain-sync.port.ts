@@ -7,8 +7,7 @@ export type ChainSyncOperation =
   | 'SET_AGENT_STATUS'
   | 'PUBLISH_POLICY'
   | 'REGISTER_PROVIDER'
-  | 'SET_PROVIDER_STATUS'
-  | 'SET_WORKSPACE_APPROVERS';
+  | 'SET_PROVIDER_STATUS';
 
 export type EnqueueRegisterAgentInput = {
   workspaceId: string;
@@ -38,15 +37,6 @@ export type EnqueueSetProviderStatusInput = {
   workspaceId: string;
   providerKey: string;
   serviceId: string;
-};
-
-/**
- * Reconciles the whole workspace approver set (active and deactivated rows plus the
- * threshold) onto AegoraRegistry. The job reads the desired state when it runs, so the
- * payload is empty and a newer enqueue simply supersedes an older one.
- */
-export type EnqueueSetWorkspaceApproversInput = {
-  workspaceId: string;
 };
 
 export type ChainSyncJobRecord = {
@@ -82,8 +72,5 @@ export type ChainSyncPort = {
   ): Promise<ChainSyncJobRecord>;
   enqueueSetProviderStatus(
     input: EnqueueSetProviderStatusInput,
-  ): Promise<ChainSyncJobRecord>;
-  enqueueSetWorkspaceApprovers(
-    input: EnqueueSetWorkspaceApproversInput,
   ): Promise<ChainSyncJobRecord>;
 };

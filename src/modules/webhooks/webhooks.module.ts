@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
-import { IdentityModule } from '../identity/identity.module';
+import { DatabaseModule } from '../../infrastructure/database/database.module';
+import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { WebhooksController } from './webhooks.controller';
 import { WebhooksService } from './webhooks.service';
 
 @Module({
-  imports: [IdentityModule],
+  imports: [DatabaseModule, WorkspaceAccessModule],
   controllers: [WebhooksController],
   providers: [WebhooksService],
   exports: [WebhooksService],

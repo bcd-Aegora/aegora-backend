@@ -12,7 +12,6 @@ import type {
   EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
   EnqueueSetProviderStatusInput,
-  EnqueueSetWorkspaceApproversInput,
 } from '../ports/chain-sync.port';
 
 /** Stores the outbox row and applies it in-process (unit tests / no Redis worker). */
@@ -90,21 +89,6 @@ export class InlineChainSyncAdapter implements ChainSyncPort {
       entityId: input.providerKey,
       operation: 'SET_PROVIDER_STATUS',
       payload: { serviceId: input.serviceId },
-      supersedeSameOperation: true,
-    });
-    await this.applier.apply(job.id);
-    return this.toRecord(job.id, job);
-  }
-
-  async enqueueSetWorkspaceApprovers(
-    input: EnqueueSetWorkspaceApproversInput,
-  ): Promise<ChainSyncJobRecord> {
-    const job = await this.jobs.create({
-      workspaceId: input.workspaceId,
-      entityType: 'WORKSPACE',
-      entityId: input.workspaceId,
-      operation: 'SET_WORKSPACE_APPROVERS',
-      payload: {},
       supersedeSameOperation: true,
     });
     await this.applier.apply(job.id);

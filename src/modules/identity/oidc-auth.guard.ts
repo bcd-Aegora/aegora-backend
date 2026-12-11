@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Inject,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -10,6 +11,12 @@ import { Request } from 'express';
 import type { AccessTokenClaims } from './access-token-claims';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { TOKEN_VERIFIER, type TokenVerifier } from './token-verifier.port';
+
+export const API_KEY_VERIFIER = Symbol('API_KEY_VERIFIER');
+
+export interface ApiKeyVerifier {
+  verify(rawKey: string, workspaceHeader?: string): Promise<AccessTokenClaims>;
+}
 
 export type AuthenticatedRequest = Request & {
   user?: AccessTokenClaims;
@@ -20,6 +27,7 @@ export class OidcAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     @Inject(TOKEN_VERIFIER) private readonly tokenVerifier: TokenVerifier,
+    @Optional() @Inject(API_KEY_VERIFIER) private readonly apiKeyVerifier?: ApiKeyVerifier,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -40,6 +48,19 @@ export class OidcAuthGuard implements CanActivate {
     const token = header.slice('Bearer '.length).trim();
     if (!token) {
       throw new UnauthorizedException('Missing bearer token');
+    }
+
+    if (token.startsWith('agk_live_') && this.apiKeyVerifier) {
+      const headerWs =
+        typeof request.headers['x-workspace-id'] === 'string'
+          ? request.headers['x-workspace-id']
+          : undefined;
+      try {
+        request.user = await this.apiKeyVerifier.verify(token, headerWs);
+        return true;
+      } catch {
+        throw new UnauthorizedException('Invalid or revoked API key');
+      }
     }
 
     try {

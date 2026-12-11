@@ -2,7 +2,7 @@ import type { ChainSyncOperation } from './chain-sync.port';
 
 export const CHAIN_SYNC_JOB_STORE = Symbol('CHAIN_SYNC_JOB_STORE');
 
-export type ChainSyncEntityType = 'AGENT' | 'POLICY' | 'PROVIDER' | 'WORKSPACE';
+export type ChainSyncEntityType = 'AGENT' | 'POLICY' | 'PROVIDER';
 
 export type ChainSyncStoredJob = {
   id: string;

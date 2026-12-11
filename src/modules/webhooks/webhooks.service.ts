@@ -124,4 +124,91 @@ export class WebhooksService {
 
     await this.prisma.workspaceWebhook.delete({ where: { id: row.id } });
   }
+
+  async testDelivery(
+    workspaceId: string,
+    actorSubject: string,
+    id: string,
+  ): Promise<{ ok: boolean; statusCode: number | null; deliveredAt: string }> {
+    await this.workspaceAccess.assertCan(
+      actorSubject,
+      workspaceId,
+      WorkspacePermissions.PROVIDERS_WRITE,
+    );
+
+    const row = await this.prisma.workspaceWebhook.findFirst({
+      where: { id, workspaceId },
+    });
+    if (!row) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'Webhook not found', 404);
+    }
+
+    const deliveredAt = new Date().toISOString();
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const body = JSON.stringify({
+      event: 'webhook.test',
+      workspaceId,
+      webhookId: row.id,
+      deliveredAt,
+    });
+    const signature = signWebhookPayload(row.secretHash, timestamp, body);
+
+    try {
+      const response = await fetch(row.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-aegora-signature': signature,
+          'x-aegora-event': 'webhook.test',
+        },
+        body,
+        signal: AbortSignal.timeout(5000),
+      });
+      return { ok: response.ok, statusCode: response.status, deliveredAt };
+    } catch {
+      return { ok: false, statusCode: null, deliveredAt };
+    }
+  }
+
+  /**
+   * Best-effort fan-out of a signed webhook event to all active workspace
+   * endpoints subscribed to `event`. Never throws into the caller's flow.
+   */
+  async dispatchEvent(
+    workspaceId: string,
+    event: WebhookEventType,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    const hooks = await this.prisma.workspaceWebhook.findMany({
+      where: { workspaceId, active: true, events: { has: event } },
+    });
+    if (hooks.length === 0) return;
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const body = JSON.stringify({
+      event,
+      workspaceId,
+      occurredAt: new Date().toISOString(),
+      data: payload,
+    });
+
+    await Promise.allSettled(
+      hooks.map((hook) =>
+        fetch(hook.url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-aegora-signature': signWebhookPayload(
+              hook.secretHash,
+              timestamp,
+              body,
+            ),
+            'x-aegora-event': event,
+          },
+          body,
+          signal: AbortSignal.timeout(5000),
+        }),
+      ),
+    );
+  }
 }

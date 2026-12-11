@@ -14,7 +14,6 @@ import type {
   EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
   EnqueueSetProviderStatusInput,
-  EnqueueSetWorkspaceApproversInput,
 } from '../ports/chain-sync.port';
 
 @Injectable()
@@ -93,21 +92,6 @@ export class BullmqChainSyncAdapter implements ChainSyncPort {
       entityId: input.providerKey,
       operation: 'SET_PROVIDER_STATUS',
       payload: { serviceId: input.serviceId },
-      supersedeSameOperation: true,
-    });
-    await this.dispatch(job.id);
-    return toRecord(job);
-  }
-
-  async enqueueSetWorkspaceApprovers(
-    input: EnqueueSetWorkspaceApproversInput,
-  ): Promise<ChainSyncJobRecord> {
-    const job = await this.jobs.create({
-      workspaceId: input.workspaceId,
-      entityType: 'WORKSPACE',
-      entityId: input.workspaceId,
-      operation: 'SET_WORKSPACE_APPROVERS',
-      payload: {},
       supersedeSameOperation: true,
     });
     await this.dispatch(job.id);

@@ -98,4 +98,17 @@ export class WebhooksController {
       id,
     );
   }
+
+  @Post(':id/test')
+  @ApiOperation({ summary: 'Send a signed test event to a webhook endpoint' })
+  async test(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<{ ok: boolean; statusCode: number | null; deliveredAt: string }> {
+    return this.webhooks.testDelivery(
+      workspace.workspaceId,
+      workspace.userSubject,
+      id,
+    );
+  }
 }

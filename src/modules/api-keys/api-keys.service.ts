@@ -8,6 +8,8 @@ import {
   type WorkspaceAccess,
 } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
+import type { AccessTokenClaims } from '../identity/access-token-claims';
+import type { ApiKeyVerifier } from '../identity/oidc-auth.guard';
 
 export type ApiKeySummary = {
   id: string;
@@ -28,7 +30,7 @@ export function hashApiKey(rawKey: string): string {
 }
 
 @Injectable()
-export class ApiKeysService {
+export class ApiKeysService implements ApiKeyVerifier {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
@@ -129,5 +131,28 @@ export class ApiKeysService {
       where: { id: row.id },
       data: { revokedAt: new Date() },
     });
+  }
+
+  async verify(
+    rawKey: string,
+    workspaceHeader?: string,
+  ): Promise<AccessTokenClaims> {
+    const row = await this.prisma.workspaceApiKey.findUnique({
+      where: { keyHash: hashApiKey(rawKey) },
+    });
+    if (!row || row.revokedAt !== null) {
+      throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid or revoked API key', 401);
+    }
+    if (workspaceHeader && workspaceHeader !== row.workspaceId) {
+      throw new AppError(
+        ErrorCodes.WORKSPACE_ACCESS_DENIED,
+        'API key does not match workspace',
+        403,
+      );
+    }
+    void this.prisma.workspaceApiKey
+      .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
+      .catch(() => {});
+    return { subject: row.createdBySubject };
   }
 }
