@@ -13,6 +13,7 @@ import { ChainSyncModule } from './modules/chain-sync/chain-sync.module';
 import { DevModule } from './modules/dev/dev.module';
 import { HealthModule } from './modules/health/health.module';
 import { OpsModule } from './modules/ops/ops.module';
+import { AgentVaultsModule } from './modules/agent-vaults/agent-vaults.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
 import { WorkspaceAccessModule } from './modules/identity/workspace-access.module';
@@ -51,6 +52,7 @@ import { WalletsModule } from './modules/wallets/wallets.module';
     }),
     HealthModule,
     OpsModule,
+    AgentVaultsModule,
     MembershipsModule,
     WalletsModule,
     AccountModule,
