@@ -25,6 +25,7 @@ import {
   REGISTRY_V2_WRITER,
   type RegistryV2Writer,
 } from '../ports/registry-v2-writer.port';
+import { VAULT_FUNDER, type VaultFunder } from '../ports/vault-funder.port';
 import {
   AGENT_METADATA_HASH,
   PROVIDER_METADATA_HASH,
@@ -61,6 +62,7 @@ export class RegistryV2SyncApplier {
     private readonly policies: PolicySnapshotReader,
     @Inject(PROVIDER_SNAPSHOT_READER)
     private readonly providers: ProviderSnapshotReader,
+    @Inject(VAULT_FUNDER) private readonly funder: VaultFunder,
   ) {}
 
   async apply(
@@ -213,6 +215,23 @@ export class RegistryV2SyncApplier {
             autonomousLimit: desired.autonomousLimitBaseUnits,
           })
         ).txHash ?? txHash;
+    }
+
+    // Automatic vault funding (testnets, opt-in): daily limit = the policy's
+    // daily budget, balance topped up to it. After the limits, so the agent
+    // is fully set up on the Registry first.
+    if (this.funder.enabled) {
+      for (const target of writable.filter((t) => t.allowed)) {
+        if (!(await stillClaimed())) return released();
+        txHash =
+          (
+            await this.funder.topUp({
+              agentId: policy.agentId,
+              asset: target.address,
+              dailyBudgetBaseUnits: BigInt(policy.dailyBudgetBaseUnits),
+            })
+          ).txHash ?? txHash;
+      }
     }
     return succeeded(txHash);
   }

@@ -65,6 +65,7 @@ describe('ApplyChainSyncService', () => {
       policyHash: 'ab'.repeat(32),
       perTransactionMaxBaseUnits: '250000',
       approvalThresholdBaseUnits: '0',
+      dailyBudgetBaseUnits: '10000000',
       allowedAssets: ['USDC'],
       allowedNetworks: ['eip155:84532'],
       expiresAt: new Date('2030-01-01T00:00:00.000Z'),
@@ -89,6 +90,7 @@ describe('ApplyChainSyncService', () => {
       policyHash: 'aa'.repeat(32),
       perTransactionMaxBaseUnits: '100',
       approvalThresholdBaseUnits: '0',
+      dailyBudgetBaseUnits: '10000000',
       allowedAssets: ['USDC'],
       allowedNetworks: ['eip155:84532'],
       expiresAt: null,
@@ -112,6 +114,7 @@ describe('ApplyChainSyncService', () => {
       policyHash: 'bb'.repeat(32),
       perTransactionMaxBaseUnits: '999',
       approvalThresholdBaseUnits: '0',
+      dailyBudgetBaseUnits: '10000000',
       allowedAssets: ['USDC'],
       allowedNetworks: ['eip155:84532'],
       expiresAt: null,
@@ -231,5 +234,6 @@ function unusedV2(): RegistryV2SyncApplier {
     { getStatus: async () => null },
     { getById: async () => null, getActiveForAgent: async () => null },
     { getByServiceId: async () => null },
+    { enabled: false, topUp: () => Promise.resolve({ txHash: null }) },
   );
 }

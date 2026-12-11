@@ -1,3 +1,4 @@
+import { InMemoryVaultFunder } from '../infrastructure/in-memory-vault-funder';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChainRevertError } from '../../../infrastructure/blockchain/chain.errors';
@@ -30,6 +31,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
   let catalog: Array<{ symbol: string; address: string }>;
   let sync: InlineChainSyncAdapter;
   let service: ApplyChainSyncService;
+  let funder: InMemoryVaultFunder;
 
   function policy(overrides: Partial<PolicySnapshot> = {}): PolicySnapshot {
     return {
@@ -40,6 +42,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
       policyHash: 'ab'.repeat(32),
       perTransactionMaxBaseUnits: '5000000',
       approvalThresholdBaseUnits: '1000000',
+      dailyBudgetBaseUnits: '10000000',
       allowedAssets: ['USDC'],
       allowedNetworks: ['eip155:84532'],
       expiresAt: null,
@@ -66,6 +69,8 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
     providers = new InMemoryProviderSnapshotReader();
     catalog = [{ symbol: 'USDC', address: USDC }];
     agents.set(agentId, 'ACTIVE');
+    funder = new InMemoryVaultFunder();
+    funder.enabled = false;
 
     const v2 = new RegistryV2SyncApplier(
       registry,
@@ -73,6 +78,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
       agents,
       policies,
       providers,
+      funder,
     );
     service = new ApplyChainSyncService(
       store,
@@ -146,6 +152,47 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
         configured: true,
       },
     );
+  });
+
+  describe('automatic vault funding', () => {
+    it('is skipped when no Fund Manager key is configured', async () => {
+      await sync.enqueueRegisterAgent({ workspaceId, agentId });
+      policies.set(policy());
+
+      expect(await publish()).toBe('SUCCEEDED');
+      expect(funder.topUps).toEqual([]);
+    });
+
+    it('funds the agent from the policy daily budget after its limits are set', async () => {
+      funder.enabled = true;
+      await sync.enqueueRegisterAgent({ workspaceId, agentId });
+      policies.set(policy({ dailyBudgetBaseUnits: '7000000' }));
+
+      expect(await publish()).toBe('SUCCEEDED');
+      expect(registry.writes()).toContain('setAgentAssetLimits');
+      expect(funder.topUps).toEqual([
+        { agentId, asset: USDC, dailyBudgetBaseUnits: 7_000_000n },
+      ]);
+    });
+
+    it('keeps the job retrying when funding fails, so settlement stays refused', async () => {
+      funder.enabled = true;
+      funder.failWith = new Error(
+        'Automatic vault funding for agent agent_1: 0xabc holds 1.0 USDC, less than the 5.0 USDC deposit.',
+      );
+      await sync.enqueueRegisterAgent({ workspaceId, agentId });
+      policies.set(policy());
+
+      await expect(
+        sync.enqueuePublishPolicy({ workspaceId, agentId, policyId: 'pol_1' }),
+      ).rejects.toThrow('less than the 5.0 USDC deposit');
+      const stored = store
+        .list()
+        .find((job) => job.operation === 'PUBLISH_POLICY')!;
+      // Inline runs one final attempt; the queue retries first. Never SUCCEEDED.
+      expect(stored.status).toBe('FAILED');
+      expect(stored.lastError).toContain('less than the 5.0 USDC deposit');
+    });
   });
 
   it('anchors a policy without expiry as 0', async () => {

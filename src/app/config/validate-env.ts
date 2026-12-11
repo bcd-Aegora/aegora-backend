@@ -290,6 +290,7 @@ function validateProtocolV2(
       : []),
     ...(modes.evidenceOnChain ? ['EVIDENCE_ANCHOR_PRIVATE_KEY'] : []),
   ];
+  const autoFund = modes.paymentsOnChain && value('FUND_MANAGER_PRIVATE_KEY');
   const missing = requiredKeys.filter((key) => !value(key));
   if (missing.length > 0) {
     throw new Error(
@@ -311,9 +312,27 @@ function validateProtocolV2(
     validateAssetAddressMap(value('AEGORA_ASSET_ADDRESS_MAP'));
   }
 
+  // Optional automatic vault funding. FUND_MANAGER_ROLE can also withdraw
+  // every agent's balance, so it is allowed on testnets only.
+  if (autoFund) {
+    if (!['84532', '31337'].includes(value('CHAIN_ID'))) {
+      throw new Error(
+        'Invalid environment: FUND_MANAGER_PRIVATE_KEY (automatic vault funding) is allowed only on Base Sepolia (84532) or local Anvil (31337)',
+      );
+    }
+    if (!/^[1-9][0-9]*$/.test(value('AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS'))) {
+      throw new Error(
+        'Invalid environment: FUND_MANAGER_PRIVATE_KEY requires AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS, the most a single agent is topped up to (base units, e.g. 10000000 = 10 USDC)',
+      );
+    }
+  }
+
   // Each on-chain role has its own key, as the V2 deploy requires. The adapters
   // check the derived addresses again once connected.
-  const keyNames = requiredKeys.filter((key) => key.endsWith('_PRIVATE_KEY'));
+  const keyNames = [
+    ...requiredKeys.filter((key) => key.endsWith('_PRIVATE_KEY')),
+    ...(autoFund ? ['FUND_MANAGER_PRIVATE_KEY'] : []),
+  ];
   for (const key of keyNames) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(value(key))) {
       throw new Error(

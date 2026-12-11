@@ -40,6 +40,10 @@ import {
   type RegistryReadinessPort,
 } from './ports/registry-readiness.port';
 import {
+  VAULT_REFILL_PORT,
+  type VaultRefillPort,
+} from './ports/vault-refill.port';
+import {
   PAYMENT_AUTHORIZATION_PORT,
   type PaymentAuthorizationPort,
 } from './ports/payment-authorization.port';
@@ -116,6 +120,9 @@ export class PaymentsService {
     @Optional()
     @Inject(WEBHOOK_DISPATCHER)
     private readonly webhooks?: WebhookDispatcher,
+    @Optional()
+    @Inject(VAULT_REFILL_PORT)
+    private readonly vaultRefill?: VaultRefillPort,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -489,6 +496,18 @@ export class PaymentsService {
           settlementReference: completed.settlementReference,
         })
         .catch(() => {});
+    }
+
+    // Automatic vault funding (when on): top the agent back up. Never blocks
+    // or fails a settled payment.
+    if (nextStatus === TransactionStatuses.SETTLED && this.vaultRefill) {
+      void this.vaultRefill
+        .request({ workspaceId: context.workspaceId, agentId: context.agentId })
+        .catch((err: unknown) =>
+          this.logger.warn(
+            `Vault refill for agent ${context.agentId} not queued: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
     }
 
     if (this.serviceMetrics) {

@@ -93,7 +93,20 @@ docker compose -f docker-compose.prod.yml exec api npm run chain:v2-backfill
 - `--workspace=<id>` limits it to one workspace.
 - Each registration, status, policy and limit write is a Base Sepolia transaction paid by the registrar account. Fund it accordingly.
 
-**Funding an agent's vault (on your machine, not the VPS).** A V2 payment is paid from the agent's balance in `AegoraSpendVault`, within a daily limit that starts at 0 (nothing can be spent). Settlement fails with `InsufficientBalance` or `DailyLimitExceeded` until you fund the agent. The API never holds the Fund Manager key, so run this locally with the agent id from the console:
+**Funding agent vaults automatically (testnet).** A V2 payment is paid from the agent's balance in `AegoraSpendVault`, within a daily limit that starts at 0. Settlement fails with `InsufficientBalance` or `DailyLimitExceeded` until the agent is funded. To have the API do it for every agent, add to `.env.production`:
+
+```dotenv
+FUND_MANAGER_PRIVATE_KEY=<FUND_MANAGER_ROLE account, holding a USDC float and some Base Sepolia ETH>
+AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS=10000000   # most one agent is topped up to: 10 USDC
+```
+
+- Each policy sync (a new agent's first policy, every policy edit) sets the agent's vault daily limit to the policy's **daily budget**, and tops its balance up to that budget, capped at the maximum.
+- Each settled payment queues a refill, so the balance comes back.
+- Startup logs `Automatic vault funding on: …`, or an error if the key lacks `FUND_MANAGER_ROLE` (the API still starts; policy syncs then fail and show in `GET /v1/chain-sync/jobs`).
+- When the float runs out, policy syncs fail with "holds X USDC, less than the … deposit": send the wallet more testnet USDC and retry the job.
+- Allowed only with `CHAIN_ID` 84532 or 31337. `FUND_MANAGER_ROLE` can also withdraw every vault, so keep only a small float in that wallet. Remove the two lines to switch it off.
+
+**Funding one agent by hand (on your machine, not the VPS).** Without automatic funding, run this locally with the agent id from the console. The API never sees this key:
 
 ```bash
 npm run build

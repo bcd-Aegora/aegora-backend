@@ -26,6 +26,7 @@ import {
   NoRegistryRequired,
 } from './infrastructure/registry-readiness.adapters';
 import { StubPaymentAdapter } from './infrastructure/stub-payment.adapter';
+import { ChainSyncVaultRefill } from './infrastructure/vault-refill.adapter';
 import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
 import { VaultV2PaymentAdapter } from './infrastructure/vault-v2-payment.adapter';
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
@@ -40,6 +41,7 @@ import {
   PAYTO_RESOLVER_PORT,
 } from './ports/payto.resolver.port';
 import { REGISTRY_READINESS_PORT } from './ports/registry-readiness.port';
+import { VAULT_REFILL_PORT } from './ports/vault-refill.port';
 import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
 
@@ -76,6 +78,7 @@ import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
     ServiceGovernanceStateAdapter,
     ChainSyncRegistryReadiness,
     NoRegistryRequired,
+    { provide: VAULT_REFILL_PORT, useClass: ChainSyncVaultRefill },
     {
       provide: REGISTRY_READINESS_PORT,
       useFactory: (

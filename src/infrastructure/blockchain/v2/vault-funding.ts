@@ -79,6 +79,19 @@ export class VaultFunding {
     );
   }
 
+  fundManagerAddress(): Promise<string> {
+    return this.fundManager.getAddress();
+  }
+
+  async hasFundManagerRole(): Promise<boolean> {
+    return Boolean(
+      await this.vault.hasRole(
+        await this.vault.FUND_MANAGER_ROLE(),
+        await this.fundManager.getAddress(),
+      ),
+    );
+  }
+
   async inspect(agentId: string, asset: string): Promise<VaultFundingState> {
     const id = toAgentBytes32(agentId);
     const who = await this.fundManager.getAddress();

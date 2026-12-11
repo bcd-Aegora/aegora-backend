@@ -96,6 +96,10 @@ services:
       EVIDENCE_ANCHOR_PRIVATE_KEY: "${EVIDENCE_ANCHOR_PRIVATE_KEY:-}"
       REGISTRAR_PRIVATE_KEY: "${REGISTRAR_PRIVATE_KEY:-}"
       AEGORA_ASSET_ADDRESS_MAP: "${AEGORA_ASSET_ADDRESS_MAP:-}"
+      # Optional automatic vault funding (testnets only; validateEnv enforces it). FUND_MANAGER_ROLE
+      # can also withdraw every vault balance: keep only a small USDC float in this wallet.
+      FUND_MANAGER_PRIVATE_KEY: "${FUND_MANAGER_PRIVATE_KEY:-}"
+      AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS: "${AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS:-}"
       INVITE_EMAIL_ADAPTER: "${INVITE_EMAIL_ADAPTER:-disabled}"
       # Required when INVITE_EMAIL_ADAPTER=mailgun (validateEnv fails startup if missing).
       # MAILGUN_API_KEY is a secret: keep it only in the git-ignored .env.production / secret store.
