@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { AccessTokenClaims } from '../../modules/identity/access-token-claims';
 import { TokenVerifier } from '../../modules/identity/token-verifier.port';
 import { accessTokenClaimsFromPayload } from './access-token-claims-from-payload';
+import { fetchOidcDiscovery } from './oidc-discovery';
 
 @Injectable()
 export class JoseOidcTokenVerifier implements TokenVerifier {
@@ -37,16 +38,7 @@ export class JoseOidcTokenVerifier implements TokenVerifier {
       return this.jwks;
     }
 
-    const discoveryUrl = new URL(
-      '.well-known/openid-configuration',
-      issuer.endsWith('/') ? issuer : `${issuer}/`,
-    );
-    const response = await fetch(discoveryUrl);
-    if (!response.ok) {
-      throw new Error('OIDC discovery failed');
-    }
-
-    const document = (await response.json()) as { jwks_uri?: unknown };
+    const document = await fetchOidcDiscovery(issuer);
     if (typeof document.jwks_uri !== 'string') {
       throw new Error('OIDC discovery is missing jwks_uri');
     }

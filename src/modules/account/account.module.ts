@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { IdentityModule } from '../identity/identity.module';
+import { MembershipsModule } from '../memberships/memberships.module';
+import { AccountController } from './account.controller';
+import { AccountService } from './account.service';
+
+/** The signed-in person's own account (`GET /v1/me`). */
+@Module({
+  imports: [IdentityModule, MembershipsModule],
+  controllers: [AccountController],
+  providers: [AccountService],
+})
+export class AccountModule {}

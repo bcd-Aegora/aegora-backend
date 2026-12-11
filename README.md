@@ -43,6 +43,7 @@ Sibling frontend checkout: `npm run openapi:sync` in `aegora-frontend` copies th
 
 - **Local:** leave `JWT_ISSUER` empty. The API accepts `Authorization: Bearer dev` (subject `user_demo`) or `Bearer dev:<subject>`. Never use this in production.
 - **Production:** set `JWT_ISSUER` and `JWT_AUDIENCE` to your OIDC issuer; only real JWTs are accepted.
+- **Account status:** `GET /v1/me` returns `{ subject, email, emailVerified, workspaces }`. When the access token predates email verification, the API asks the IdP's userinfo endpoint (needs the `openid` scope), so a console can poll it from a "please verify your email" screen; a newly verified email binds pending invites in the same call. Under `Bearer dev` it reports `emailVerified: true` with no email.
 - **RBAC:** after identity + workspace membership, services enforce Matrix A permissions from `workspace_memberships.role` (`OWNER` / `ADMIN` / `DEVELOPER` / `REVIEWER`). See `aegora-docs/PRD.md` §5.
 
 Seed the demo workspace once (idempotent):

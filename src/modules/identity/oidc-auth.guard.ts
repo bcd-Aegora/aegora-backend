@@ -18,8 +18,22 @@ export interface ApiKeyVerifier {
   verify(rawKey: string, workspaceHeader?: string): Promise<AccessTokenClaims>;
 }
 
+/**
+ * How the caller proved who they are. A person signs in through the IdP
+ * (`user_token`, also the local `Bearer dev` token). An agent or script uses a
+ * workspace API key (`api_key`), whose subject is the key's creator, not a
+ * person at the keyboard.
+ */
+export type AuthMethod = 'user_token' | 'api_key';
+
 export type AuthenticatedRequest = Request & {
   user?: AccessTokenClaims;
+  authMethod?: AuthMethod;
+  /**
+   * The verified bearer credential, kept for this request only so an adapter
+   * can call the IdP on the caller's behalf (OIDC userinfo). Never log it.
+   */
+  bearerToken?: string;
 };
 
 @Injectable()
@@ -59,6 +73,8 @@ export class OidcAuthGuard implements CanActivate {
           : undefined;
       try {
         request.user = await this.apiKeyVerifier.verify(token, headerWs);
+        request.authMethod = 'api_key';
+        request.bearerToken = token;
         return true;
       } catch {
         throw new UnauthorizedException('Invalid or revoked API key');
@@ -67,6 +83,8 @@ export class OidcAuthGuard implements CanActivate {
 
     try {
       request.user = await this.tokenVerifier.verify(token);
+      request.authMethod = 'user_token';
+      request.bearerToken = token;
       return true;
     } catch {
       throw new UnauthorizedException('Invalid bearer token');
