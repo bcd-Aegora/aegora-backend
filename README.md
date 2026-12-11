@@ -4,11 +4,16 @@
 
 # Aegora Backend
 
-Aegora control-plane backend: agents, policies, preflight, approvals, trust/risk integration, payment orchestration, transactions, receipts, workers and PostgreSQL persistence.
+Aegora control-plane backend: agents, policies, preflight, approvals, trust and risk, payment orchestration, transactions, receipts, webhooks, background workers and PostgreSQL persistence.
 
-Thin agent integrator package (PRD F15): [`packages/aegora-agent-sdk`](packages/aegora-agent-sdk) — guarded preflight → settle wrapper; does not decide policy and never takes signing keys.
+Thin agent integrator package (PRD F15): [`packages/aegora-agent-sdk`](packages/aegora-agent-sdk). It is a guarded preflight → settle wrapper. It does not decide policy and never takes signing keys.
 
-**Status:** NestJS 12 modular monolith. Live vertical slice: agents → policies → providers/services (`payTo`) → preflight (`ALLOW`/`REVIEW`/`BLOCK`) → human approvals → bound payment authorization → PaymentManager gate → settlement (`POST /v1/payments/settle`). Default `PAYMENT_ADAPTER=stub` is not a real payment. Default `PAYMENT_MANAGER_MODE=inprocess` mirrors authorize/consume rules locally (not a chain tx). Set `PAYMENT_MANAGER_MODE=rpc` with RPC URL, PaymentManager address, and authorizer key for on-chain auth txs. Set `PAYMENT_ADAPTER=x402` with facilitator URL + `PAYMENT_SIGNER_MODE=env` + `PAYMENT_SIGNER_PRIVATE_KEY` (+ PaymentManager address) for sandbox exact settlement via `@x402/*` (never commit keys).
+**Status:** NestJS 12 modular monolith. The live slice runs: agents → policies → providers and services (`payTo`) → preflight (`ALLOW` / `REVIEW` / `BLOCK`) → human approvals → bound payment authorization → PaymentManager gate → settlement (`POST /v1/payments/settle`).
+
+- The default `PAYMENT_ADAPTER=stub` is not a real payment.
+- The default `PAYMENT_MANAGER_MODE=inprocess` mirrors the authorize and consume rules locally. It does not send a chain transaction.
+- `PAYMENT_MANAGER_MODE=rpc-v2` is the Protocol V2 path. Approvals carry EIP-712 wallet signatures, and the SpendVault settles on chain. See [Payment lifecycle](#payment-lifecycle).
+- For sandbox x402 settlement, set `PAYMENT_ADAPTER=x402` with the facilitator URL, `PAYMENT_SIGNER_MODE=env`, `PAYMENT_SIGNER_PRIVATE_KEY` and the PaymentManager address. Never commit keys.
 
 ## Run locally
 
@@ -22,13 +27,13 @@ npx prisma migrate deploy
 npm run start:dev
 ```
 
-Postgres is published on **localhost:5434** (see `docker-compose.yml`) so it does not fight a Windows PostgreSQL install on 5432/5433. Redis stays on 6379.
+PostgreSQL is published on **localhost:5434** (see `docker-compose.yml`) so it does not conflict with a Windows PostgreSQL install on 5432 or 5433. Redis stays on 6379.
 
 The production-shaped stack (`docker-compose.prod.yml`) does not publish the API. The console reaches it on the private `aegora-private` network (`http://aegora-api:4000`). The API is not attached to the public proxy network. Local wiring for the dev stack is `docker-compose.private.yml`. See [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 - API: `http://localhost:4000/v1`
 - Liveness: `http://localhost:4000/health/live`
-- Readiness: `http://localhost:4000/health/ready` (postgres + redis required; `blockchain_rpc` informational)
+- Readiness: `http://localhost:4000/health/ready` (PostgreSQL and Redis are required; `blockchain_rpc` is informational)
 - OpenAPI: `http://localhost:4000/docs`
 
 Export the OpenAPI document for frontend type generation (writes `openapi/openapi.json`):
@@ -37,14 +42,16 @@ Export the OpenAPI document for frontend type generation (writes `openapi/openap
 npm run openapi:export
 ```
 
-Sibling frontend checkout: `npm run openapi:sync` in `aegora-frontend` copies this file and regenerates TS types.
+In a sibling frontend checkout, `npm run openapi:sync` copies this file and regenerates the TypeScript types.
 
-### Auth (local vs production)
+## Auth and roles
 
 - **Local:** leave `JWT_ISSUER` empty. The API accepts `Authorization: Bearer dev` (subject `user_demo`) or `Bearer dev:<subject>`. Never use this in production.
-- **Production:** set `JWT_ISSUER` and `JWT_AUDIENCE` to your OIDC issuer; only real JWTs are accepted.
-- **Account status:** `GET /v1/me` returns `{ subject, email, emailVerified, workspaces }`. When the access token predates email verification, the API asks the IdP's userinfo endpoint (needs the `openid` scope), so a console can poll it from a "please verify your email" screen; a newly verified email binds pending invites in the same call. Under `Bearer dev` it reports `emailVerified: true` with no email.
-- **RBAC:** after identity + workspace membership, services enforce Matrix A permissions from `workspace_memberships.role` (`OWNER` / `ADMIN` / `DEVELOPER` / `REVIEWER`). See `aegora-docs/PRD.md` §5.
+- **Production:** set `JWT_ISSUER` and `JWT_AUDIENCE` to your OIDC issuer. Only real JWTs are accepted.
+- **API keys:** `POST /v1/api-keys` creates a workspace key. The secret (`agk_live_…`) is returned once and stored only as a SHA-256 hash. Send it as `Authorization: Bearer agk_live_…`. The API records `lastUsedAt`.
+- **Account status:** `GET /v1/me` returns `{ subject, email, emailVerified, workspaces }`. When the access token predates email verification, the API asks the IdP's userinfo endpoint (this needs the `openid` scope), so the console can poll from a "verify your email" screen. A newly verified email binds pending invites in the same call. Under `Bearer dev` it reports `emailVerified: true` with no email.
+- **Approval wallets:** `POST /v1/me/wallet/challenge` issues a one-time EIP-4361 message. `POST /v1/me/wallet` links the wallet once the challenge is signed. `DELETE /v1/me/wallet` unlinks it.
+- **RBAC:** after identity and workspace membership, services enforce the permission matrix from `workspace_memberships.role` (`OWNER` / `ADMIN` / `DEVELOPER` / `REVIEWER`). See `aegora-docs/PRD.md` §5.
 
 Seed the demo workspace once (idempotent):
 
@@ -52,7 +59,7 @@ Seed the demo workspace once (idempotent):
 curl -X POST http://localhost:4000/v1/dev/bootstrap
 ```
 
-That creates workspace `ws_demo` and memberships:
+This creates workspace `ws_demo` and these memberships:
 
 | Subject          | Role      | Local bearer                           |
 | ---------------- | --------- | -------------------------------------- |
@@ -63,34 +70,54 @@ That creates workspace `ws_demo` and memberships:
 
 Protected routes also need `X-Workspace-Id: ws_demo`.
 
-`GET /v1/preflight/decision-counts?day=YYYY-MM-DD` (`payments:read`) returns the Allow, Review and Block counts for one UTC day, including blocked requests that never reach payment. `day` defaults to today.
+`GET /v1/preflight/decision-counts?day=YYYY-MM-DD` (`payments:read`) returns the ALLOW, REVIEW and BLOCK counts for one UTC day, including blocked requests that never reach payment. `day` defaults to today.
 
-```bash
-npm run format:check
-npm run lint
-npm run typecheck
-npm run test:ci
-npm run test:e2e
-npm run build
-```
+## Payment lifecycle
 
-### Demo smoke (API must be running)
+- `POST /v1/preflight` evaluates the active policy and risk, persists the decision and reason codes, and reserves budget for eligible requests. `ALLOW` can proceed to settlement, `REVIEW` needs approval, and `BLOCK` stops the request.
+- `GET /v1/approvals/:id/signing-payload` returns the EIP-712 payload that an approver signs. In `rpc-v2`, `POST /v1/approvals/:id/approve` requires a signature from a linked approver wallet. The backend rejects a missing signature, a signature from another signer, and a signature over a changed amount. It also refuses the decision if the wallet was unlinked after signing. Rejection does not need a signature.
+- `POST /v1/payments/settle` uses the payment mode below. Settling a `REVIEW` decision requires an approved approval. A confirmed failure releases the reservation. An uncertain chain outcome keeps it held. For an unresolved on-chain transaction, `POST /v1/payments/transactions/:id/reconcile` reads chain state to reconcile the previous attempt without starting another transfer.
 
-```bash
-npm run demo:smoke
-```
+| Mode | Behavior |
+| --- | --- |
+| `PAYMENT_MANAGER_MODE=inprocess` + `PAYMENT_ADAPTER=stub` (default) | Exercises local authorization and simulates settlement. |
+| `PAYMENT_ADAPTER=x402` | Facilitator sandbox path with an explicitly configured controlled signer. Used outside on-chain vault modes. |
+| `PAYMENT_MANAGER_MODE=rpc-v2` | Authorizes on the Protocol V2 PaymentManager and settles from the SpendVault. Uses separate authorizer and executor roles, a schema V2 deployment manifest and an asset-address map. Reads `BLOCKCHAIN_RPC_URL`, `CHAIN_ID` and the manifest, not `CHAIN_ADAPTER`. |
+| `PAYMENT_MANAGER_MODE=rpc` | Legacy V1 path with `CHAIN_ADAPTER=ethers` and a V1 deployment manifest. |
 
-Exercises ALLOW settle+receipt+timeline, REVIEW→approve→settle, BLOCK (limit), and DUPLICATE_REQUEST. Details: [`docs/DEMO.md`](docs/DEMO.md). Local Hardhat receipt anchor (+ optional on-chain payments): [`docs/HARDHAT_EVIDENCE.md`](docs/HARDHAT_EVIDENCE.md) — `npm run demo:env:hardhat` or `demo:env:hardhat:pm`, then `npm run demo:smoke:chain`. Production auth/bootstrap gates and residual risks: [`docs/SECURITY.md`](docs/SECURITY.md). Container / Compose deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+`rpc-v2` rejects `PAYMENT_ADAPTER=x402`. Creating or changing an agent, provider or policy enqueues a Registry sync ([ADR-0011](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0011-sync-lifecycle-to-registry.md)). With `CHAIN_ADAPTER=disabled` (the default), those jobs do not write to a chain. Funding the vault is a separate step. Configure `EVIDENCE_ANCHOR_MODE=rpc-v2` separately to anchor receipts on chain.
+
+Transaction outcomes:
+
+- `SETTLED`: the vault transferred the amount.
+- `FAILED`: the chain shows nothing was paid (for example, the vault balance was too low). The budget is released.
+- `UNCERTAIN`: the outcome could not be read. The budget stays held, and nothing retries it automatically.
+
+To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays. A used authorization becomes `SETTLED`. A revoked one, or one past its expiry by block time, becomes `FAILED`. Anything else is left as it is. Nothing calls this endpoint automatically. The stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
+
+### Agent vault view
+
+`GET /v1/agents/:id/vault` (needs `agents:read`) shows the agent's on-chain `AegoraSpendVault` balance next to its budget: daily limit, spent today, what one payment can move now, and issues that would make an allowed payment fail on chain. It is advisory. Preflight still makes the decision. The response's `availability` is `ok`, `not_configured` (this deployment does not pay through on-chain vaults) or `unreachable` (the chain could not be read). Reads are cached for 10 seconds.
+
+### Ops status
+
+`GET /v1/ops/status` (owners and admins) reports dependency health, the chain head, backend wallet balances (public addresses only), chain-sync jobs and 24-hour payment outcomes. Issues are listed first. Chain reads are cached for 15 seconds.
+
+## Webhooks
+
+`POST /v1/webhooks` registers an HTTP(S) endpoint for one or more of `approval.approved`, `approval.rejected` and `payment.settled`. Each delivery is signed with HMAC-SHA256 over `<unix seconds>.<body>` and sent in the `x-aegora-signature` header as `t=<unix seconds>,v1=<hex>`. Signing secrets are encrypted at rest with `WEBHOOK_SECRET_ENCRYPTION_KEY`. `POST /v1/webhooks/:id/test` sends a signed test event.
+
+Known gaps on `main`: delivery is best-effort, with no retries and no delivery log yet. Endpoint URLs are checked for `http` or `https` form only. There is no private-network (SSRF) guard yet.
 
 ## Chain adapter modes
 
 `CHAIN_ADAPTER` supports:
 
-- `disabled` (default): every chain call throws `ChainDisabledError`; no RPC call or network startup.
+- `disabled` (default): every chain call throws `ChainDisabledError`. No RPC call or network startup happens.
 - `fake`: deterministic in-memory adapter for unit tests and modules that consume `CHAIN_PORT`.
 - `ethers`: real ethers 6 adapter using the deployed contract ABIs and manifest.
 
-When using `ethers`, set `BLOCKCHAIN_RPC_URL`, `CHAIN_ID`, `AEGORA_DEPLOYMENT_MANIFEST_PATH`, `OPERATOR_PRIVATE_KEY`, and `SETTLEMENT_SIGNER_PRIVATE_KEY`. The operator key needs Registry `REGISTRAR_ROLE` and PaymentManager `AUTHORIZER_ROLE`; the settlement signer needs Vault `EXECUTOR_ROLE`. The keys must be different and must never be committed or logged.
+When using `ethers`, set `BLOCKCHAIN_RPC_URL`, `CHAIN_ID`, `AEGORA_DEPLOYMENT_MANIFEST_PATH`, `OPERATOR_PRIVATE_KEY` and `SETTLEMENT_SIGNER_PRIVATE_KEY`. The operator key needs Registry `REGISTRAR_ROLE` and PaymentManager `AUTHORIZER_ROLE`. The settlement signer needs Vault `EXECUTOR_ROLE`. The keys must be different and must never be committed or logged.
 
 ```bash
 CHAIN_ADAPTER=fake npm run test:ci
@@ -105,81 +132,135 @@ SETTLEMENT_SIGNER_PRIVATE_KEY="$SETTLEMENT_SIGNER_PRIVATE_KEY_LOCAL" \
 npm run test:integration
 ```
 
-Hardhat default account keys are public local-test keys only. Never use them outside a local node or on a public/live network.
+Hardhat default account keys are public local-test keys only. Never use them outside a local node or on a public or live network.
 
 ### On-chain payments
 
-With `PAYMENT_MANAGER_MODE=rpc` a payment is authorized on the PaymentManager and then paid by `SpendVault.executePayment`, which transfers the settlement token and records the transaction hash. It needs `CHAIN_ADAPTER=ethers`. `PAYMENT_ADAPTER=x402` is rejected in this mode.
+With `PAYMENT_MANAGER_MODE=rpc`, a payment is authorized on the PaymentManager and then paid by `SpendVault.executePayment`, which transfers the settlement token and records the transaction hash. It needs `CHAIN_ADAPTER=ethers`.
 
-With `PAYMENT_MANAGER_MODE=rpc-v2` the same flow runs on Protocol V2: `AegoraPaymentManager` authorizes and the multi-asset `AegoraSpendVault` pays. The authorizer and the settlement signer are separate keys, and the path reads `BLOCKCHAIN_RPC_URL`, `CHAIN_ID` and a schema v2 deployment manifest, not `CHAIN_ADAPTER`. `REVIEW` payments fail closed until approver signature collection exists, and `PAYMENT_ADAPTER=x402` is rejected.
+With `PAYMENT_MANAGER_MODE=rpc-v2`, the same flow runs on Protocol V2: `AegoraPaymentManager` authorizes and the multi-asset `AegoraSpendVault` pays. The authorizer and the settlement signer are separate keys. A `REVIEW` payment settles only after its approval carries a valid wallet signature (see [Payment lifecycle](#payment-lifecycle)).
 
-- `SETTLED`: the vault transferred the amount.
-- `FAILED`: the chain shows nothing was paid (for example, not enough vault balance). The budget is released.
-- `UNCERTAIN`: the outcome could not be read. The budget stays held and nothing retries it.
+On a local chain:
 
-To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays: a used authorization becomes `SETTLED`; a revoked one, or one past its expiry by block time, becomes `FAILED`; anything else is left as it is. Nothing calls it automatically, and the stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
-
-Creating or changing an agent, provider, or policy enqueues a Registry sync ([ADR-0011](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0011-sync-lifecycle-to-registry.md)). With `CHAIN_ADAPTER=disabled` (the default) those jobs do not write to a chain. Funding the vault is still a separate step. On a local chain:
-
-1. In `aegora-contracts`: `npm run node:local`, then `npm run deploy:local`.
-2. Set the `ethers` variables above, `PAYMENT_MANAGER_MODE=rpc`, and map the request's asset to the test token, for example `AEGORA_ASSET_ADDRESS_MAP={"eip155:84532:USDC":"<MockERC20 address from the manifest>"}`. Local chain 31337 stands in for any request network; any other chain must match it.
+1. In `aegora-contracts`, run `npm run node:local`, then `npm run deploy:local`.
+2. Set the `ethers` variables above, `PAYMENT_MANAGER_MODE=rpc`, and map the request's asset to the test token. For example: `AEGORA_ASSET_ADDRESS_MAP={"eip155:84532:USDC":"<MockERC20 address from the manifest>"}`. Local chain 31337 stands in for any request network. Any other chain must match it.
 3. Start the API, create a payment request, run `npm run chain:setup -- <paymentRequestId>`, then settle it.
 
-Canonical product PRD, architecture and ADRs: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs).
+## Demo and checks
 
-Read:
+```bash
+npm run demo:smoke
+```
 
-1. [`aegora-docs` PRD / architecture / ADRs](https://github.com/bcd-Aegora/aegora-docs)
+The demo smoke run (API must be running) exercises ALLOW settle with receipt and timeline, REVIEW then approve then settle, BLOCK on a limit, and DUPLICATE_REQUEST. Details are in [`docs/DEMO.md`](docs/DEMO.md). For a local Hardhat receipt anchor and optional on-chain payments, see [`docs/HARDHAT_EVIDENCE.md`](docs/HARDHAT_EVIDENCE.md): run `npm run demo:env:hardhat` or `demo:env:hardhat:pm`, then `npm run demo:smoke:chain`. Production auth and bootstrap gates, and residual risks, are in [`docs/SECURITY.md`](docs/SECURITY.md).
+
+`npm run verify` runs formatting, lint, typecheck, unit tests, end-to-end tests and the build.
+
+## API overview
+
+All routes are under `/v1` except health.
+
+| Area | Endpoints |
+| --- | --- |
+| Account | `GET /v1/me` |
+| Workspaces and members | `POST /v1/workspaces`, `GET /v1/workspaces`, `GET /v1/workspaces/quota`, `PATCH` and `DELETE /v1/workspaces/:workspaceId`, `GET` and `POST /v1/workspaces/:workspaceId/members`, `PATCH` and `DELETE …/members/:membershipId`, `POST …/members/:membershipId/resend-invite` |
+| Agents | `POST /v1/agents`, `GET /v1/agents`, `GET` and `PATCH /v1/agents/:id`, `POST /v1/agents/:id/pause`, `…/resume`, `…/revoke`, `GET /v1/agents/:id/vault` |
+| Policies | `POST` and `GET /v1/agents/:agentId/policies`, `GET /v1/policies/:id`, `POST /v1/policies/simulate` |
+| Providers and services | `POST` and `GET /v1/providers`, `POST /v1/providers/:providerId/services`, `GET /v1/services`, `PATCH /v1/services/:serviceId`, `POST …/pause`, `…/resume`, `GET …/history` |
+| Preflight | `POST /v1/preflight`, `GET /v1/preflight/decision-counts` |
+| Approvals | `GET /v1/approvals`, `GET /v1/approvals/:id`, `GET /v1/approvals/:id/signing-payload`, `POST /v1/approvals/:id/approve`, `POST /v1/approvals/:id/reject` |
+| Payments | `POST /v1/payments/settle`, `GET /v1/payments/transactions`, `GET /v1/payments/transactions/:id`, `POST /v1/payments/transactions/:id/reconcile` |
+| Receipts and audit | `GET /v1/receipts`, `GET /v1/receipts/:id`, `GET /v1/receipts/by-payment-request/:paymentRequestId`, `GET /v1/audit/timeline/:paymentRequestId` |
+| Risk | `GET` and `POST /v1/risk/incidents`, `POST /v1/risk/incidents/:id/clear` |
+| Chain sync | `GET /v1/chain-sync/jobs`, `POST /v1/chain-sync/jobs/:id/retry` |
+| Ops | `GET /v1/ops/status` |
+| Approval wallets | `POST /v1/me/wallet/challenge`, `POST /v1/me/wallet`, `DELETE /v1/me/wallet` |
+| API keys | `POST` and `GET /v1/api-keys`, `DELETE /v1/api-keys/:id` |
+| Webhooks | `POST` and `GET /v1/webhooks`, `DELETE /v1/webhooks/:id`, `POST /v1/webhooks/:id/test` |
+| Health and dev | `GET /health/live`, `GET /health/ready`, `POST /v1/dev/bootstrap`, `POST /v1/dev/claim-demo-workspace` |
+
+The OpenAPI document (`openapi/openapi.json`) is the full contract. Export it with `npm run openapi:export`.
+
+## Source layout
+
+| Path | Contents |
+| --- | --- |
+| `src/app/` | Configuration and environment validation, error codes, HTTP setup, observability |
+| `src/modules/` | One folder per domain (see the table below) |
+| `src/infrastructure/` | Adapters: `auth`, `blockchain` (ethers and Protocol V2 ABIs), `database` (Prisma), `email` (Mailgun), `queue` (BullMQ), `redis`, `x402` |
+| `src/workers/` | Background jobs |
+| `src/scripts/` | Operator scripts, compiled to `dist/scripts/` |
+| `test/` | End-to-end specs, plus `test/db` for database tests |
+| `prisma/` | Schema and migrations |
+
+| Module | Responsibility |
+| --- | --- |
+| `account` | `GET /v1/me` |
+| `agent-vaults` | On-chain vault view for an agent |
+| `agents` | Agent lifecycle: create, update, pause, resume, revoke |
+| `api-keys` | Workspace API keys |
+| `approvals` | Review queue, EIP-712 signing payloads, approve and reject |
+| `audit` | Payment timeline |
+| `chain-sync` | Registry sync jobs and retries |
+| `dev` | Local demo bootstrap |
+| `health` | Liveness and readiness |
+| `identity` | Bearer and OIDC authentication, workspace context, permissions, rate limits |
+| `memberships` | Workspaces, members and invitations |
+| `ops` | Workspace operational status |
+| `payments` | Settlement, transactions and reconciliation |
+| `policies` | Versioned policies and simulation |
+| `preflight` | Decisions (`ALLOW` / `REVIEW` / `BLOCK`) and decision counts |
+| `providers` | Providers and their services (`payTo`) |
+| `receipts` | Receipts and evidence |
+| `risk` | Risk incidents |
+| `wallets` | Approval wallet linking (EIP-4361 challenge) |
+| `webhooks` | Outbound signed webhooks |
+| `services`, `trust`, `transactions` | Placeholders with no code yet. Services are served from `providers`, and the transaction ledger from `payments`. |
+
+Mature modules may use `domain/`, `application/`, `ports/`, `infrastructure/` and `presentation/` folders. Do not create a layer before it is useful.
+
+## Configuration
+
+Use `.env.example` as the reference, and `src/app/config/validate-env.ts` as the source of truth. Keep real values out of git.
+
+| Group | Variables |
+| --- | --- |
+| Core | `NODE_ENV`, `PORT`, `DATABASE_URL`, `REDIS_URL`, `LOG_LEVEL`, `OTEL_ENABLED` |
+| Auth | `JWT_ISSUER`, `JWT_AUDIENCE` |
+| Rate limits | `RATE_LIMIT_READS_PER_MINUTE`, `RATE_LIMIT_WRITES_PER_MINUTE` |
+| Chain | `CHAIN_ADAPTER`, `BLOCKCHAIN_RPC_URL`, `CHAIN_ID`, `AEGORA_DEPLOYMENT_MANIFEST_PATH`, `AEGORA_REGISTRY_ADDRESS`, `AEGORA_PAYMENT_MANAGER_ADDRESS`, `AEGORA_V2_DEPLOYMENT_BLOCK` |
+| Signing keys | `OPERATOR_PRIVATE_KEY`, `SETTLEMENT_SIGNER_PRIVATE_KEY`, `REGISTRAR_PRIVATE_KEY`, `PAYMENT_AUTHORIZER_PRIVATE_KEY`, `FUND_MANAGER_PRIVATE_KEY`, `EVIDENCE_REGISTRAR_PRIVATE_KEY`, `EVIDENCE_ANCHOR_PRIVATE_KEY`, `PAYMENT_SIGNER_PRIVATE_KEY` |
+| Payments | `PAYMENT_ADAPTER`, `PAYMENT_MANAGER_MODE`, `PAYMENT_SIGNER_MODE`, `X402_FACILITATOR_URL`, `AEGORA_PAYTO_MAP`, `AEGORA_ASSET_ADDRESS_MAP` |
+| Evidence | `EVIDENCE_ANCHOR_MODE` |
+| Auto-funding | `AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS` |
+| Invitations | `INVITE_EMAIL_ADAPTER`, `INVITE_EMAIL_FROM`, `CONSOLE_BASE_URL`, `MAILGUN_REGION`, `MAILGUN_DOMAIN`, `MAILGUN_API_KEY` |
+| Webhooks | `WEBHOOK_SECRET_ENCRYPTION_KEY` |
+
+## Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `npm run start:dev` | API in watch mode |
+| `npm run build` | Prisma generate, then Nest build |
+| `npm run format:check`, `npm run lint`, `npm run typecheck` | Formatting, oxlint and TypeScript |
+| `npm run test:ci` | Unit tests |
+| `npm run test:e2e` | End-to-end tests |
+| `npm run test:db` | Database-backed tests (needs PostgreSQL) |
+| `npm run test:integration` | Blockchain integration test (needs a local chain) |
+| `npm run test:sdk` | Agent SDK tests |
+| `npm run verify` | Formatting, lint, typecheck, unit, e2e and build |
+| `npm run prisma:migrate:deploy` | Apply migrations |
+| `npm run openapi:export` | Write `openapi/openapi.json` |
+| `npm run demo:smoke` | API smoke flow (API must be running) |
+| `npm run demo:smoke:chain` | Smoke flow with on-chain evidence |
+| `npm run demo:prompt-injection` | Prompt-injection demo |
+| `npm run chain:setup` | Local chain setup for one payment request |
+| `npm run demo:env:anvil`, `demo:env:hardhat`, `demo:env:hardhat:pm` | Apply local chain environment |
+
+## Read first
+
+1. [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs): PRD, architecture and ADRs
 2. `AGENTS.md`
-3. `docs/ARCHITECTURE_LOCAL.md`
+3. [`docs/ARCHITECTURE_LOCAL.md`](docs/ARCHITECTURE_LOCAL.md)
 4. `ROLE_A_SCOPE.md`
 5. `README_ENGINEERING.md`
-
-## Suggested source layout
-
-```text
-src/
-├── main.ts
-├── app/
-│   ├── config/
-│   ├── http/
-│   ├── errors/
-│   └── observability/
-├── modules/
-│   ├── identity/
-│   ├── workspaces/
-│   ├── memberships/
-│   ├── agents/
-│   ├── policies/
-│   ├── preflight/
-│   ├── approvals/
-│   ├── providers/
-│   ├── services/
-│   ├── risk/
-│   ├── trust/
-│   ├── payments/
-│   ├── transactions/
-│   ├── receipts/
-│   ├── chain-sync/
-│   └── audit/
-├── infrastructure/
-│   ├── database/
-│   ├── redis/
-│   ├── blockchain/
-│   ├── x402/
-│   └── auth/
-└── workers/
-```
-
-A mature module may use:
-
-```text
-module/
-├── domain/
-├── application/
-├── ports/
-├── infrastructure/
-└── presentation/
-```
-
-Do not mechanically create every layer before it is useful.
