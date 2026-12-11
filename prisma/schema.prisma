@@ -97,6 +97,7 @@ enum ChainSyncEntityType {
   AGENT
   POLICY
   PROVIDER
+  WORKSPACE
 }
 
 enum ChainSyncOperation {
@@ -105,6 +106,7 @@ enum ChainSyncOperation {
   PUBLISH_POLICY
   REGISTER_PROVIDER
   SET_PROVIDER_STATUS
+  SET_WORKSPACE_APPROVERS
 }
 
 enum ChainSyncJobStatus {
@@ -472,6 +474,31 @@ model ChainSyncJob {
   @@map("chain_sync_jobs")
 }
 
+/// Workspace REVIEW approver. Rows are never deleted: `active = false` means
+/// "remove from the on-chain approver set", so the reconcile job can revoke it.
+model WorkspaceApprover {
+  id          String   @id @default(cuid())
+  workspaceId String   @map("workspace_id")
+  /// EIP-55 checksummed address (normalised before write).
+  address     String
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, address])
+  @@index([workspaceId, active])
+  @@map("workspace_approvers")
+}
+
+/// Per-workspace approval threshold mirrored to AegoraRegistry by SET_WORKSPACE_APPROVERS.
+model WorkspaceApprovalSetting {
+  workspaceId String   @id @map("workspace_id")
+  threshold   Int
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("workspace_approval_settings")
+}
+
 /// Operational incident that fail-closes preflight for an agent or whole workspace.
 model RiskIncident {
   id          String             @id @default(cuid())
@@ -506,4 +533,19 @@ model WorkspaceApiKey {
 
   @@index([workspaceId, revokedAt])
   @@map("workspace_api_keys")
+}
+
+model WorkspaceWebhook {
+  id               String   @id @default(cuid())
+  workspaceId      String   @map("workspace_id")
+  url              String
+  events           String[]
+  secretPrefix     String   @map("secret_prefix")
+  secretHash       String   @map("secret_hash")
+  active           Boolean  @default(true)
+  createdBySubject String   @map("created_by_subject")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([workspaceId, active])
+  @@map("workspace_webhooks")
 }

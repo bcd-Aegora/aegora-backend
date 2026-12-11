@@ -483,6 +483,33 @@ export class MembershipsService {
     await this.prisma.workspaceMembership.delete({ where: { id: row.id } });
   }
 
+  async resendInvite(input: {
+    workspaceId: string;
+    actorSubject: string;
+    membershipId: string;
+  }): Promise<AddedMembershipView> {
+    await this.workspaceAccess.assertCan(
+      input.actorSubject,
+      input.workspaceId,
+      WorkspacePermissions.MEMBERS_WRITE,
+    );
+
+    const row = await this.requireMembership(
+      input.workspaceId,
+      input.membershipId,
+    );
+    if (!isPendingSubject(row.userSubject) || !row.email) {
+      throw new AppError(
+        ErrorCodes.MEMBERSHIP_INVALID,
+        'Only pending email invites can be resent',
+        400,
+      );
+    }
+
+    const view = toView(row);
+    return { ...view, inviteEmail: await this.sendInvite(view, row.email) };
+  }
+
   private async bindPendingByEmail(input: {
     userSubject: string;
     email?: string;

@@ -193,6 +193,24 @@ export class MembershipsController {
       membershipId,
     });
   }
+
+  @Post('workspaces/:workspaceId/members/:membershipId/resend-invite')
+  @ApiSecurity('workspace-id')
+  @ApiOperation({ summary: 'Resend an invite email for a pending membership' })
+  @ApiOkResponse({ type: MembershipResponseDto })
+  async resendInvite(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('workspaceId') workspaceId: string,
+    @Param('membershipId') membershipId: string,
+  ): Promise<MembershipResponseDto> {
+    assertWorkspaceParam(workspace.workspaceId, workspaceId);
+    const row = await this.memberships.resendInvite({
+      workspaceId: workspace.workspaceId,
+      actorSubject: workspace.userSubject,
+      membershipId,
+    });
+    return toMembershipResponseDto(row);
+  }
 }
 
 function assertWorkspaceParam(headerId: string, pathId: string): void {

@@ -16,6 +16,8 @@ export const WorkspacePermissions = {
   PROVIDERS_WRITE: 'providers:write',
   MEMBERS_READ: 'members:read',
   MEMBERS_WRITE: 'members:write',
+  /** Owner-only: decides who may approve REVIEW payments on-chain (P0-2). */
+  APPROVERS_MANAGE: 'approvers:manage',
 } as const;
 
 export type WorkspacePermission =
@@ -46,6 +48,7 @@ const ALL_READ_WRITE_LIFECYCLE: readonly WorkspacePermission[] = [
   WorkspacePermissions.PROVIDERS_WRITE,
   WorkspacePermissions.MEMBERS_READ,
   WorkspacePermissions.MEMBERS_WRITE,
+  WorkspacePermissions.APPROVERS_MANAGE,
 ];
 
 export const ROLE_PERMISSIONS: Record<
