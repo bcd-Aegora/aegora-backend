@@ -159,6 +159,85 @@
         ]
       }
     },
+    "/v1/workspaces/{workspaceId}": {
+      "patch": {
+        "operationId": "MembershipsController_renameWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Rename a workspace (OWNER only)",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "delete": {
+        "operationId": "MembershipsController_deleteWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Delete an empty workspace (OWNER only)",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/workspaces/{workspaceId}/members": {
       "get": {
         "operationId": "MembershipsController_listMembers",
@@ -340,6 +419,204 @@
         "summary": "Remove a member",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspaceId}/members/{membershipId}/resend-invite": {
+      "post": {
+        "operationId": "MembershipsController_resendInvite",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "membershipId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Resend an invite email for a pending membership",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "description": "Reads email verification live from the IdP when the access token predates it, and binds pending invites once the email is verified. Poll it from a \"please verify your email\" screen.",
+        "operationId": "AccountController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStatusDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: called with an API key instead of a user token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE: the IdP could not confirm the account; retry. Never means \"not verified\".",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in person's latest account status: email verification and workspaces",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/v1/api-keys": {
+      "post": {
+        "operationId": "ApiKeysController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiKeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedApiKeyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a scoped API key (secret returned once)",
+        "tags": [
+          "api-keys"
+        ]
+      },
+      "get": {
+        "operationId": "ApiKeysController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKeySummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List API keys in the workspace",
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/v1/api-keys/{id}": {
+      "delete": {
+        "operationId": "ApiKeysController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke an API key",
+        "tags": [
+          "api-keys"
         ]
       }
     },
@@ -701,6 +978,46 @@
           }
         ],
         "summary": "List policy versions for an agent (newest first)",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/policies/simulate": {
+      "post": {
+        "operationId": "PoliciesController_simulate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulatePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatePolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dry-run draft policy rules against a sample payment request (no side effects)",
         "tags": [
           "policies"
         ]
@@ -1997,6 +2314,174 @@
           "role"
         ]
       },
+      "AccountStatusDto": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "IdP subject of the signed-in person"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "Email the IdP holds for this person, verified or not; null when the IdP shares none"
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "True only when the IdP says the email is verified, read live from the IdP when the access token does not already say so. Invites bind only to a verified email."
+          },
+          "workspaces": {
+            "description": "Workspaces this person belongs to, after binding any invites to a verified email",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "subject",
+          "email",
+          "emailVerified",
+          "workspaces"
+        ]
+      },
+      "ApiErrorDetailDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable error code",
+            "example": "POLICY_NOT_FOUND"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation (no stack traces)"
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Correlation id for support and audit trails",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId"
+        ]
+      },
+      "ApiErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetailDto"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "CreateApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Trading bot production key"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "agent_123"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CreatedApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPrefix": {
+            "type": "string",
+            "example": "agk_live_a1b2c3d"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "secretKey": {
+            "type": "string",
+            "description": "Full secret key. Shown once at creation and never persisted in plaintext."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agentId",
+          "keyPrefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt",
+          "secretKey"
+        ]
+      },
+      "ApiKeySummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPrefix": {
+            "type": "string",
+            "example": "agk_live_a1b2c3d"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agentId",
+          "keyPrefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt"
+        ]
+      },
       "CreateAgentDto": {
         "type": "object",
         "properties": {
@@ -2321,6 +2806,102 @@
           "expiresAt",
           "createdBySubject",
           "createdAt"
+        ]
+      },
+      "SimulatePolicyRequestDto": {
+        "type": "object",
+        "properties": {
+          "amountBaseUnits": {
+            "type": "string",
+            "example": "150000",
+            "description": "Integer base units as string"
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDC"
+          },
+          "network": {
+            "type": "string",
+            "example": "eip155:84532"
+          },
+          "providerId": {
+            "type": "string",
+            "example": "prov_demo"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "example": "market-data"
+          }
+        },
+        "required": [
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId"
+        ]
+      },
+      "SimulatePolicyDto": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/PolicyRulesDto"
+          },
+          "request": {
+            "$ref": "#/components/schemas/SimulatePolicyRequestDto"
+          },
+          "spentTodayBaseUnits": {
+            "type": "string",
+            "example": "0"
+          },
+          "spentMonthBaseUnits": {
+            "type": "string",
+            "example": "0"
+          },
+          "requestsInLastHour": {
+            "type": "number",
+            "minimum": 0,
+            "example": 0
+          },
+          "providerVerified": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "rules",
+          "request"
+        ]
+      },
+      "SimulatePolicyResponseDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ]
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyHash": {
+            "type": "string"
+          },
+          "evaluatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reasonCodes",
+          "policyHash",
+          "evaluatedAt"
         ]
       },
       "DecisionCountsResponseDto": {
@@ -3255,41 +3836,6 @@
           "policyVersion",
           "policyHash",
           "steps"
-        ]
-      },
-      "ApiErrorDetailDto": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "description": "Stable machine-readable error code",
-            "example": "POLICY_NOT_FOUND"
-          },
-          "message": {
-            "type": "string",
-            "description": "Human-readable explanation (no stack traces)"
-          },
-          "correlationId": {
-            "type": "string",
-            "description": "Correlation id for support and audit trails",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "correlationId"
-        ]
-      },
-      "ApiErrorResponseDto": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/ApiErrorDetailDto"
-          }
-        },
-        "required": [
-          "error"
         ]
       }
     }
