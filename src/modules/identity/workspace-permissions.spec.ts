@@ -96,6 +96,12 @@ describe('roleAllows Matrix A', () => {
       DEVELOPER: false,
       REVIEWER: false,
     },
+    [WorkspacePermissions.CHAIN_SYNC_MANAGE]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: false,
+      REVIEWER: false,
+    },
   };
 
   for (const permission of Object.values(WorkspacePermissions)) {

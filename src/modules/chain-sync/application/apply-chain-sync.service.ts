@@ -27,6 +27,7 @@ import {
   PROVIDER_METADATA_HASH,
   desiredProviderStatus,
 } from './registry-sync-shared';
+import { classifyChainError } from './chain-error-classification';
 import { RegistryV2SyncApplier } from './registry-v2-sync.applier';
 
 /** Fallback when no active policy exists yet (REGISTER_AGENT before first publish). */
@@ -119,25 +120,59 @@ export class ApplyChainSyncService {
         await this.jobs.markSkipped(job.id, error.message);
         return;
       }
-      const message =
-        error instanceof Error ? error.message : 'Unknown chain sync failure';
-      await this.recordChainError(job.id, message, finalAttempt);
-      throw error;
+      await this.handleChainError(job, error, finalAttempt);
     }
   }
 
-  private async recordChainError(
-    jobId: string,
-    message: string,
+  /**
+   * Final and superseded reverts end the job without retries. Anything else
+   * is rethrown so BullMQ retries it; while attempts remain the job reads
+   * PENDING (still syncing), and FAILED only after the last one.
+   */
+  private async handleChainError(
+    job: ChainSyncStoredJob,
+    error: unknown,
     finalAttempt: boolean,
   ): Promise<void> {
-    if (finalAttempt) {
-      this.logger.error(`Chain sync ${jobId} failed: ${message}`);
-      await this.jobs.markFailed(jobId, message);
-    } else {
-      this.logger.warn(`Chain sync ${jobId} will retry: ${message}`);
-      await this.jobs.markRetrying(jobId, message);
+    const message =
+      error instanceof Error ? error.message : 'Unknown chain sync failure';
+    const kind = classifyChainError(error);
+    if (kind === 'superseded') {
+      this.logger.log(`Chain sync ${job.id} superseded on chain: ${message}`);
+      await this.jobs.markSuperseded(
+        job.id,
+        `The chain already holds a newer write: ${message}`,
+      );
+      return;
     }
+    if (kind === 'final') {
+      await this.failJob(job, message);
+      return;
+    }
+    if (finalAttempt) {
+      await this.failJob(job, message);
+    } else {
+      this.logger.warn(`Chain sync ${job.id} will retry: ${message}`);
+      await this.jobs.markRetrying(job.id, message);
+    }
+    throw error;
+  }
+
+  private async failJob(
+    job: ChainSyncStoredJob,
+    reason: string,
+  ): Promise<void> {
+    this.logger.error(
+      `Chain sync ${job.id} failed (${job.operation} ${job.entityId}): ${reason}`,
+    );
+    if (isRestriction(job)) {
+      // Off chain the restriction already applies, so settlement refuses;
+      // the on-chain record is what is out of date.
+      this.logger.error(
+        `ALERT chain-sync: a restriction did not reach the on-chain Registry (job ${job.id}, ${job.operation} ${job.entityId}). Settlement is still refused off chain. Fix the cause, then POST /v1/chain-sync/jobs/${job.id}/retry`,
+      );
+    }
+    await this.jobs.markFailed(job.id, reason);
   }
 
   private protocolV2Selected(): boolean {
@@ -162,15 +197,10 @@ export class ApplyChainSyncService {
         await this.jobs.markSucceeded(job.id, outcome.txHash);
       } else if (outcome.kind === 'failed') {
         // Retrying cannot fix the data, so do not rethrow.
-        this.logger.error(`Chain sync ${job.id} failed: ${outcome.reason}`);
-        await this.jobs.markFailed(job.id, outcome.reason);
+        await this.failJob(job, outcome.reason);
       }
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unknown chain sync failure';
-      await this.recordChainError(job.id, message, finalAttempt);
-      // Rethrow so the worker retries with backoff.
-      throw error;
+      await this.handleChainError(job, error, finalAttempt);
     }
   }
 
@@ -328,4 +358,13 @@ export class ApplyChainSyncService {
     const current = await this.jobs.findById(syncJobId);
     return current?.status === 'PROCESSING';
   }
+}
+
+/** Status changes that restrict payments: pausing or revoking an agent, any provider status change. */
+function isRestriction(job: ChainSyncStoredJob): boolean {
+  if (job.operation === 'SET_PROVIDER_STATUS') return true;
+  return (
+    job.operation === 'SET_AGENT_STATUS' &&
+    (job.payload.status === 'PAUSED' || job.payload.status === 'REVOKED')
+  );
 }

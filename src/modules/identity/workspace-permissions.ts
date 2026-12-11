@@ -16,6 +16,8 @@ export const WorkspacePermissions = {
   PROVIDERS_WRITE: 'providers:write',
   MEMBERS_READ: 'members:read',
   MEMBERS_WRITE: 'members:write',
+  /** See and retry failed on-chain Registry sync jobs (ADR-0017). OWNER and ADMIN only. */
+  CHAIN_SYNC_MANAGE: 'chain-sync:manage',
 } as const;
 
 export type WorkspacePermission =
@@ -46,6 +48,7 @@ const ALL_READ_WRITE_LIFECYCLE: readonly WorkspacePermission[] = [
   WorkspacePermissions.PROVIDERS_WRITE,
   WorkspacePermissions.MEMBERS_READ,
   WorkspacePermissions.MEMBERS_WRITE,
+  WorkspacePermissions.CHAIN_SYNC_MANAGE,
 ];
 
 export const ROLE_PERMISSIONS: Record<
@@ -65,6 +68,7 @@ export const ROLE_PERMISSIONS: Record<
     WorkspacePermissions.PROVIDERS_READ,
     WorkspacePermissions.PROVIDERS_WRITE,
     WorkspacePermissions.MEMBERS_READ,
+    WorkspacePermissions.CHAIN_SYNC_MANAGE,
   ],
   DEVELOPER: [
     WorkspacePermissions.AGENTS_READ,
