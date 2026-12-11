@@ -41,6 +41,33 @@ describe('validateEnv', () => {
     },
   );
 
+  it('accepts rate limits from 1 to 100000, and blank as unset', () => {
+    expect(() =>
+      validateEnv({
+        RATE_LIMIT_READS_PER_MINUTE: '100000',
+        RATE_LIMIT_WRITES_PER_MINUTE: '1',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateEnv({
+        RATE_LIMIT_READS_PER_MINUTE: '',
+        RATE_LIMIT_WRITES_PER_MINUTE: '',
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['RATE_LIMIT_READS_PER_MINUTE', '0'],
+    ['RATE_LIMIT_READS_PER_MINUTE', '100001'],
+    ['RATE_LIMIT_WRITES_PER_MINUTE', '-1'],
+    ['RATE_LIMIT_WRITES_PER_MINUTE', '2.5'],
+    ['RATE_LIMIT_WRITES_PER_MINUTE', 'lots'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => validateEnv({ [name]: value })).toThrow(
+      new RegExp(`property ${name} has failed`),
+    );
+  });
+
   it('requires the financial runtime settings in production', () => {
     expect(() => validateEnv({ NODE_ENV: 'production' })).toThrow(
       /DATABASE_URL/,

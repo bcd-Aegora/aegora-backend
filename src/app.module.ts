@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BlockchainModule } from './infrastructure/blockchain/blockchain.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -16,6 +16,7 @@ import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
 import { WorkspaceAccessModule } from './modules/identity/workspace-access.module';
 import { WorkspaceRateLimitGuard } from './modules/identity/workspace-rate-limit.guard';
+import { workspaceRateLimitOptions } from './modules/identity/workspace-rate-limit.config';
 import { MembershipsModule } from './modules/memberships/memberships.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PoliciesModule } from './modules/policies/policies.module';
@@ -36,9 +37,15 @@ import { RiskModule } from './modules/risk/risk.module';
     ChainSyncModule,
     IdentityModule,
     WorkspaceAccessModule,
-    ThrottlerModule.forRoot({
-      // 60 requests per minute per workspace (see WorkspaceRateLimitGuard).
-      throttlers: [{ ttl: 60_000, limit: 60 }],
+    // Per workspace per minute: 600 reads and 60 writes by default, in
+    // separate buckets (see WorkspaceRateLimitGuard).
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        workspaceRateLimitOptions({
+          readsPerMinute: config.get<string>('RATE_LIMIT_READS_PER_MINUTE'),
+          writesPerMinute: config.get<string>('RATE_LIMIT_WRITES_PER_MINUTE'),
+        }),
     }),
     HealthModule,
     MembershipsModule,

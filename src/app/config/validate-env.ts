@@ -7,6 +7,9 @@ import {
   validateSync,
 } from 'class-validator';
 
+/** Empty means unset (compose passes blank values through); otherwise 1-100000. */
+const RATE_LIMIT_ENV_PATTERN = /^(|100000|[1-9][0-9]{0,4})$/;
+
 class EnvironmentVariables {
   @IsIn(['development', 'test', 'production'])
   NODE_ENV: 'development' | 'test' | 'production' = 'development';
@@ -90,6 +93,22 @@ class EnvironmentVariables {
   @IsOptional()
   @IsString()
   WEBHOOK_SECRET_ENCRYPTION_KEY?: string;
+
+  /** Authenticated GET/HEAD/OPTIONS per workspace per minute (1-100000). Unset means 600. */
+  @IsOptional()
+  @Matches(RATE_LIMIT_ENV_PATTERN, {
+    message:
+      'RATE_LIMIT_READS_PER_MINUTE must be a whole number from 1 to 100000',
+  })
+  RATE_LIMIT_READS_PER_MINUTE?: string;
+
+  /** Other authenticated requests per workspace per minute (1-100000). Unset means 60. */
+  @IsOptional()
+  @Matches(RATE_LIMIT_ENV_PATTERN, {
+    message:
+      'RATE_LIMIT_WRITES_PER_MINUTE must be a whole number from 1 to 100000',
+  })
+  RATE_LIMIT_WRITES_PER_MINUTE?: string;
 
   /** Workspaces one person may own (1-9999). Unset means 10. */
   @IsOptional()

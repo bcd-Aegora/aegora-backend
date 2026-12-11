@@ -104,6 +104,9 @@ services:
       CONSOLE_BASE_URL: "${CONSOLE_BASE_URL:-}"
       OTEL_ENABLED: "${OTEL_ENABLED:-false}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+      # Authenticated requests per workspace per minute. Blank uses the defaults (600 reads, 60 writes).
+      RATE_LIMIT_READS_PER_MINUTE: "${RATE_LIMIT_READS_PER_MINUTE:-}"
+      RATE_LIMIT_WRITES_PER_MINUTE: "${RATE_LIMIT_WRITES_PER_MINUTE:-}"
     volumes:
       # Hand-managed on the VPS, like .env.production: copy the committed manifest from
       # aegora-contracts/deployments/ here. Holds public addresses only, never keys.
