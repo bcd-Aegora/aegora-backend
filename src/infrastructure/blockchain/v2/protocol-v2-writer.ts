@@ -25,7 +25,11 @@ export type ProtocolV2WriterOptions = {
   /** First block scanned when an idempotent replay looks up the original event. */
   fromBlock: number;
   receiptTimeoutMs?: number;
+  /** Blocks per eth_getLogs request. Public RPCs cap the range (Base Sepolia: 200). */
+  logRangeBlocks?: number;
 };
+
+export const DEFAULT_LOG_RANGE_BLOCKS = 200;
 
 /**
  * Single-signer write pipeline for Protocol V2 contracts.
@@ -40,6 +44,10 @@ export class ProtocolV2Writer {
   constructor(private readonly options: ProtocolV2WriterOptions) {
     if (!Number.isInteger(options.fromBlock) || options.fromBlock < 0) {
       throw new ChainConfigError('fromBlock must be a non-negative integer');
+    }
+    const range = options.logRangeBlocks ?? DEFAULT_LOG_RANGE_BLOCKS;
+    if (!Number.isInteger(range) || range < 1) {
+      throw new ChainConfigError('logRangeBlocks must be a positive integer');
     }
   }
 
@@ -70,21 +78,33 @@ export class ProtocolV2Writer {
     if (!event) {
       throw new ChainConfigError(`${eventName} event missing from ABI`);
     }
-    const logs = await this.options.provider.getLogs({
-      address: await contract.getAddress(),
-      fromBlock: this.options.fromBlock,
-      toBlock: 'latest',
-      topics: [event.topicHash, ...indexedTopics],
-    });
-    const match = [...logs].reverse().find((log) => {
-      const parsed = contract.interface.parseLog(log);
-      return parsed?.name === eventName && matches(parsed.args);
-    });
-    return {
-      txHash: match?.transactionHash ?? null,
-      blockNumber: match?.blockNumber ?? 0,
-      alreadyDone: true,
-    };
+    const address = await contract.getAddress();
+    const range = this.options.logRangeBlocks ?? DEFAULT_LOG_RANGE_BLOCKS;
+    // Newest window first: a replayed write is usually recent, so this
+    // stops after one or two requests instead of scanning from deployment.
+    let toBlock = await this.options.provider.getBlockNumber();
+    while (toBlock >= this.options.fromBlock) {
+      const fromBlock = Math.max(this.options.fromBlock, toBlock - range + 1);
+      const logs = await this.options.provider.getLogs({
+        address,
+        fromBlock,
+        toBlock,
+        topics: [event.topicHash, ...indexedTopics],
+      });
+      const match = [...logs].reverse().find((log) => {
+        const parsed = contract.interface.parseLog(log);
+        return parsed?.name === eventName && matches(parsed.args);
+      });
+      if (match) {
+        return {
+          txHash: match.transactionHash,
+          blockNumber: match.blockNumber,
+          alreadyDone: true,
+        };
+      }
+      toBlock = fromBlock - 1;
+    }
+    return { txHash: null, blockNumber: 0, alreadyDone: true };
   }
 
   private async execute(

@@ -98,13 +98,9 @@ describe('RegistryV2Adapter', () => {
       metadataHash: META,
     });
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'AgentRegistered',
-      [AGENT],
-      expect.any(Function),
-    );
-    expect(result.alreadyDone).toBe(true);
+    // The chain state proves it; no log scan from the deployment block.
+    expect(writer.findEvent).not.toHaveBeenCalled();
+    expect(result).toEqual({ txHash: null, blockNumber: 0, alreadyDone: true });
   });
 
   it('fails closed when an agent id is reused with a different identity', async () => {
@@ -142,7 +138,7 @@ describe('RegistryV2Adapter', () => {
     );
   });
 
-  it('replays identical asset limits using a zero-padded indexed asset topic', async () => {
+  it('replays identical asset limits without sending', async () => {
     const { adapter, writer } = setup({
       limit: {
         hardLimitBaseUnits: 1_000n,
@@ -157,12 +153,7 @@ describe('RegistryV2Adapter', () => {
       autonomousLimit: 100n,
     });
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'AgentAssetLimitsSet',
-      [AGENT, ethers.zeroPadValue(ASSET, 32)],
-      expect.any(Function),
-    );
+    expect(writer.findEvent).not.toHaveBeenCalled();
   });
 
   it('only sends a status change when the state differs', async () => {
@@ -171,12 +162,7 @@ describe('RegistryV2Adapter', () => {
     });
     await same.adapter.setAgentStatus({ agentId: 'agent_1', status: 'PAUSED' });
     expect(same.writer.send).not.toHaveBeenCalled();
-    expect(same.writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'AgentStatusChanged',
-      [AGENT],
-      expect.any(Function),
-    );
+    expect(same.writer.findEvent).not.toHaveBeenCalled();
 
     const diff = setup({
       agent: { status: 1, workspaceId: WS, metadataHash: META },
@@ -210,12 +196,7 @@ describe('RegistryV2Adapter', () => {
     });
     expect(registry.getProvider).toHaveBeenCalledWith(WS, PROVIDER);
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'ProviderRegistered',
-      [WS, PROVIDER],
-      expect.any(Function),
-    );
+    expect(writer.findEvent).not.toHaveBeenCalled();
   });
 
   it('rejects setProviderPayTo for an unknown provider before sending', async () => {
@@ -248,12 +229,7 @@ describe('RegistryV2Adapter', () => {
       expiresAt: 0n,
     });
     expect(identical.writer.send).not.toHaveBeenCalled();
-    expect(identical.writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'PolicyAnchored',
-      [AGENT],
-      expect.any(Function),
-    );
+    expect(identical.writer.findEvent).not.toHaveBeenCalled();
 
     const next = setup({});
     await next.adapter.anchorPolicy({
@@ -283,12 +259,7 @@ describe('RegistryV2Adapter', () => {
     });
     await adapter.revokePolicy({ agentId: 'agent_1' });
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'PolicyRevoked',
-      [AGENT],
-      expect.any(Function),
-    );
+    expect(writer.findEvent).not.toHaveBeenCalled();
   });
 
   it('exposes read-only policy activity', async () => {

@@ -60,7 +60,7 @@ describe('RegistryV2Adapter workspace approvers', () => {
     );
   });
 
-  it('replays an already-active approver as idempotent, keyed by the zero-padded address topic', async () => {
+  it('replays an already-active approver as idempotent without a log scan', async () => {
     const { adapter, writer } = setup({ approverActive: true });
 
     const result = await adapter.setWorkspaceApprover({
@@ -70,12 +70,7 @@ describe('RegistryV2Adapter workspace approvers', () => {
     });
 
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'WorkspaceApproverSet',
-      [WS, ethers.zeroPadValue(ethers.getAddress(APPROVER), 32)],
-      expect.any(Function),
-    );
+    expect(writer.findEvent).not.toHaveBeenCalled();
     expect(result.alreadyDone).toBe(true);
   });
 
@@ -165,12 +160,7 @@ describe('RegistryV2Adapter allowlists', () => {
     });
 
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'AssetAllowlistUpdated',
-      [ethers.zeroPadValue(ethers.getAddress(ASSET), 32)],
-      expect.any(Function),
-    );
+    expect(writer.findEvent).not.toHaveBeenCalled();
     expect(result.alreadyDone).toBe(true);
   });
 
@@ -180,12 +170,7 @@ describe('RegistryV2Adapter allowlists', () => {
     await adapter.setHookAllowed({ hook: HOOK, allowed: false });
 
     expect(writer.send).not.toHaveBeenCalled();
-    expect(writer.findEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      'HookAllowlistUpdated',
-      [ethers.zeroPadValue(ethers.getAddress(HOOK), 32)],
-      expect.any(Function),
-    );
+    expect(writer.findEvent).not.toHaveBeenCalled();
   });
 
   it('allows a hook when it is not yet on the list', async () => {
