@@ -54,16 +54,36 @@ export class PrismaApprovalRepository implements ApprovalRepository {
     return rows.map(toRecord);
   }
 
+  async setAuthorizationExpiresAt(id: string, expiresAt: Date): Promise<void> {
+    await this.prisma.approvalRequest.update({
+      where: { id },
+      data: { authorizationExpiresAt: expiresAt },
+    });
+  }
+
   async decide(input: DecideApprovalInput): Promise<ApprovalRecord | null> {
     try {
-      const row = await this.prisma.approvalRequest.update({
-        where: { id: input.id },
-        data: {
-          status: input.status,
-          decidedBySubject: input.decidedBySubject,
-          decidedAt: input.decidedAt,
-          decisionNote: input.decisionNote,
-        },
+      const row = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.approvalRequest.update({
+          where: { id: input.id },
+          data: {
+            status: input.status,
+            decidedBySubject: input.decidedBySubject,
+            decidedAt: input.decidedAt,
+            decisionNote: input.decisionNote,
+          },
+        });
+        if (input.signature) {
+          await tx.approvalSignature.create({
+            data: {
+              approvalId: input.id,
+              approverAddress: input.signature.approverAddress,
+              signature: input.signature.signature,
+              digest: input.signature.digest,
+            },
+          });
+        }
+        return updated;
       });
       return toRecord(row);
     } catch {
@@ -88,6 +108,7 @@ function toRecord(row: {
   policyHash: string;
   status: ApprovalStatus;
   expiresAt: Date;
+  authorizationExpiresAt?: Date | null;
   decidedBySubject: string | null;
   decidedAt: Date | null;
   decisionNote: string | null;
@@ -109,6 +130,7 @@ function toRecord(row: {
     policyHash: row.policyHash,
     status: row.status,
     expiresAt: row.expiresAt,
+    authorizationExpiresAt: row.authorizationExpiresAt ?? null,
     decidedBySubject: row.decidedBySubject,
     decidedAt: row.decidedAt,
     decisionNote: row.decisionNote,

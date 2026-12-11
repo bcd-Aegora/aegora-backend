@@ -17,6 +17,7 @@ export type ApprovalRecord = {
   policyHash: string;
   status: ApprovalStatus;
   expiresAt: Date;
+  authorizationExpiresAt?: Date | null;
   decidedBySubject: string | null;
   decidedAt: Date | null;
   decisionNote: string | null;

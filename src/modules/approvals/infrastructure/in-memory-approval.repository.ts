@@ -4,6 +4,7 @@ import type { ApprovalRecord } from '../domain/approval';
 import { ApprovalStatuses } from '../domain/approval-status';
 import type {
   ApprovalRepository,
+  ApprovalSignatureInput,
   CreateApprovalInput,
   DecideApprovalInput,
 } from '../ports/approval.repository';
@@ -12,9 +13,11 @@ import type { ApprovalStatus } from '../domain/approval-status';
 @Injectable()
 export class InMemoryApprovalRepository implements ApprovalRepository {
   private readonly approvals = new Map<string, ApprovalRecord>();
+  readonly signatures = new Map<string, ApprovalSignatureInput[]>();
 
   clear(): void {
     this.approvals.clear();
+    this.signatures.clear();
   }
 
   async create(input: CreateApprovalInput): Promise<ApprovalRecord> {
@@ -34,6 +37,7 @@ export class InMemoryApprovalRepository implements ApprovalRepository {
       policyHash: input.policyHash,
       status: ApprovalStatuses.PENDING,
       expiresAt: input.expiresAt,
+      authorizationExpiresAt: null,
       decidedBySubject: null,
       decidedAt: null,
       decisionNote: null,
@@ -62,6 +66,13 @@ export class InMemoryApprovalRepository implements ApprovalRepository {
       .map(clone);
   }
 
+  async setAuthorizationExpiresAt(id: string, expiresAt: Date): Promise<void> {
+    const row = this.approvals.get(id);
+    if (row) {
+      row.authorizationExpiresAt = expiresAt;
+    }
+  }
+
   async decide(input: DecideApprovalInput): Promise<ApprovalRecord | null> {
     const row = this.approvals.get(input.id);
     if (!row) {
@@ -71,6 +82,11 @@ export class InMemoryApprovalRepository implements ApprovalRepository {
     row.decidedBySubject = input.decidedBySubject;
     row.decidedAt = input.decidedAt;
     row.decisionNote = input.decisionNote;
+    if (input.signature) {
+      const list = this.signatures.get(input.id) ?? [];
+      list.push(input.signature);
+      this.signatures.set(input.id, list);
+    }
     return clone(row);
   }
 }

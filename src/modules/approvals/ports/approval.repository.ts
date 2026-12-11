@@ -21,12 +21,19 @@ export type CreateApprovalInput = {
   expiresAt: Date;
 };
 
+export type ApprovalSignatureInput = {
+  approverAddress: string;
+  signature: string;
+  digest: string;
+};
+
 export type DecideApprovalInput = {
   id: string;
   status: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED' | 'EXPIRED'>;
   decidedBySubject: string | null;
   decidedAt: Date;
   decisionNote: string | null;
+  signature?: ApprovalSignatureInput;
 };
 
 export type ApprovalRepository = {
@@ -36,5 +43,6 @@ export type ApprovalRepository = {
     workspaceId: string,
     status?: ApprovalStatus,
   ): Promise<ApprovalRecord[]>;
+  setAuthorizationExpiresAt?(id: string, expiresAt: Date): Promise<void>;
   decide(input: DecideApprovalInput): Promise<ApprovalRecord | null>;
 };

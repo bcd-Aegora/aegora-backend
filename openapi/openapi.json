@@ -1881,6 +1881,45 @@
         ]
       }
     },
+    "/v1/approvals/{id}/signing-payload": {
+      "get": {
+        "operationId": "ApprovalsController_getSigningPayload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSigningPayloadResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Build the EIP-712 PaymentApproval signing payload for a PENDING approval",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
     "/v1/approvals/{id}/approve": {
       "post": {
         "operationId": "ApprovalsController_approve",
@@ -3841,6 +3880,62 @@
           "createdAt"
         ]
       },
+      "ApprovalSigningPayloadResponseDto": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "chainId": {
+                "type": "number"
+              },
+              "verifyingContract": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "chainId",
+              "verifyingContract"
+            ]
+          },
+          "types": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": true
+            },
+            "description": "EIP-712 type definitions for PaymentApproval"
+          },
+          "primaryType": {
+            "enum": [
+              "PaymentApproval"
+            ],
+            "type": "string",
+            "example": "PaymentApproval"
+          },
+          "message": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Exact EIP-712 PaymentApproval message (uint fields serialized as decimal strings)"
+          }
+        },
+        "required": [
+          "domain",
+          "types",
+          "primaryType",
+          "message"
+        ]
+      },
       "DecideApprovalDto": {
         "type": "object",
         "properties": {
@@ -3849,6 +3944,11 @@
             "nullable": true,
             "maxLength": 500,
             "description": "Optional note recorded with the human decision"
+          },
+          "signature": {
+            "type": "string",
+            "nullable": true,
+            "description": "EIP-712 PaymentApproval signature from the approver wallet. Required in rpc-v2 mode for approve; ignored in other modes and for reject."
           }
         }
       },

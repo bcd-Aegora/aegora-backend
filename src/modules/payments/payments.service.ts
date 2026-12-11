@@ -22,6 +22,10 @@ import {
   type WebhookDispatcher,
 } from '../webhooks/ports/webhook-dispatcher.port';
 import {
+  APPROVAL_EVIDENCE_READER,
+  type ApprovalEvidenceReader,
+} from './ports/approval-evidence.port';
+import {
   checkSettlementGuard,
   recipientChanged,
 } from './domain/settlement-guard';
@@ -123,6 +127,9 @@ export class PaymentsService {
     @Optional()
     @Inject(VAULT_REFILL_PORT)
     private readonly vaultRefill?: VaultRefillPort,
+    @Optional()
+    @Inject(APPROVAL_EVIDENCE_READER)
+    private readonly approvalEvidence?: ApprovalEvidenceReader,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -203,7 +210,20 @@ export class PaymentsService {
       );
     }
 
-    const expiresAt = new Date(now.getTime() + AUTHORIZATION_TTL_MS);
+    const reviewEvidence =
+      context.decision === Decisions.REVIEW &&
+      context.approvalId &&
+      this.approvalEvidence
+        ? await this.approvalEvidence.loadVerifiedReviewEvidence({
+            workspaceId: context.workspaceId,
+            approvalId: context.approvalId,
+            now,
+          })
+        : null;
+
+    const expiresAt =
+      reviewEvidence?.authorizationExpiresAt ??
+      new Date(now.getTime() + AUTHORIZATION_TTL_MS);
     const authorization = await this.authorizations.authorize({
       paymentRequestId: context.paymentRequestId,
       workspaceId: context.workspaceId,
@@ -244,6 +264,7 @@ export class PaymentsService {
       requestFingerprint: context.requestFingerprint,
       // Fail closed: anything other than ALLOW needs approver signatures on chain.
       requiresApproval: context.decision !== Decisions.ALLOW,
+      ...(reviewEvidence ? { approvals: reviewEvidence.approvals } : {}),
     });
 
     const created = await this.transactions.create({
