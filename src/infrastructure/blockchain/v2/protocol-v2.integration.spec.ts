@@ -57,6 +57,7 @@ import {
 } from './protocol-v2-abi';
 import { ProtocolV2Writer } from './protocol-v2-writer';
 import { RegistryV2Adapter } from './registry-v2.adapter';
+import { VaultFunding } from './vault-funding';
 import {
   toAgentBytes32,
   toPaymentBytes32,
@@ -1076,6 +1077,107 @@ describe('Chain-sync to the V2 Registry against Anvil', () => {
         })
         .catch((caught: unknown) => caught);
       expect((error as Error).message).toMatch(/AgentNotActive/);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+describe('Vault funding tool (chain:v2-fund-agent) against Anvil', () => {
+  // Its own harness: earlier blocks destroy theirs in afterAll.
+  let h: Harness;
+
+  beforeAll(async () => {
+    if (enabled) {
+      h = await openHarness();
+    }
+  }, TEST_TIMEOUT_MS);
+
+  afterAll(() => {
+    if (enabled) h.provider.destroy();
+  });
+
+  async function mintToFundManager(amount: bigint): Promise<void> {
+    const token = new Contract(h.asset, TOKEN_ABI, h.depositor);
+    await (await token.mint(h.fundManager.address, amount)).wait();
+  }
+
+  testIf(
+    'funds a registered agent so its ALLOW payment settles, and a rerun only deposits',
+    async () => {
+      const f = newFixture();
+      await registerFixture(h, f);
+      await mintToFundManager(10_000n);
+      const funding = new VaultFunding(h.provider, h.fundManager, h.manifest);
+      const request = {
+        agentId: f.agentId,
+        asset: h.asset,
+        deposit: 4000n,
+        dailyLimit: 3000n,
+      };
+
+      const before = await funding.inspect(f.agentId, h.asset);
+      expect(before).toMatchObject({
+        agentStatus: 'ACTIVE',
+        hasFundManagerRole: true,
+        assetAllowed: true,
+        agentBalance: 0n,
+        dailyLimit: 0n,
+      });
+      expect(VaultFunding.problems(request, before)).toEqual([]);
+      const steps = VaultFunding.steps(request, before);
+      expect(steps).toEqual(['approve', 'deposit', 'setDailyLimit']);
+      const sent = await funding.execute(request, steps);
+      expect(sent.deposit).toMatch(/^0x[0-9a-f]{64}$/);
+
+      const after = await funding.inspect(f.agentId, h.asset);
+      expect(after).toMatchObject({ agentBalance: 4000n, dailyLimit: 3000n });
+
+      const input = authorizeInput(h, f, 500n);
+      await h.rpcManager.authorize(input);
+      const authorizationId = await recordAuthorization(h, input);
+      expect(
+        await h.vaultPayment.execute(executeInput(h, f, authorizationId, 500n)),
+      ).toMatchObject({ outcome: 'SETTLED' });
+      expect(await tokenBalance(h, f.payTo)).toBe(500n);
+
+      const rerun = await funding.inspect(f.agentId, h.asset);
+      expect(rerun).toMatchObject({ agentBalance: 3500n, spentToday: 500n });
+      expect(VaultFunding.steps(request, rerun)).toEqual([
+        'approve',
+        'deposit',
+      ]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    'refuses an unregistered agent and a wallet without FUND_MANAGER_ROLE before sending anything',
+    async () => {
+      const f = newFixture();
+      const request = {
+        agentId: f.agentId,
+        asset: h.asset,
+        deposit: 100n,
+        dailyLimit: 100n,
+      };
+      const unregistered = await new VaultFunding(
+        h.provider,
+        h.fundManager,
+        h.manifest,
+      ).inspect(f.agentId, h.asset);
+      expect(VaultFunding.problems(request, unregistered).join(' ')).toContain(
+        'not registered on the Registry',
+      );
+
+      await registerFixture(h, f);
+      const outsider = await new VaultFunding(
+        h.provider,
+        h.depositor,
+        h.manifest,
+      ).inspect(f.agentId, h.asset);
+      expect(VaultFunding.problems(request, outsider).join(' ')).toContain(
+        'does not hold FUND_MANAGER_ROLE',
+      );
     },
     TEST_TIMEOUT_MS,
   );

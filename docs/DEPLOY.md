@@ -93,7 +93,25 @@ docker compose -f docker-compose.prod.yml exec api npm run chain:v2-backfill
 - `--workspace=<id>` limits it to one workspace.
 - Each registration, status, policy and limit write is a Base Sepolia transaction paid by the registrar account. Fund it accordingly.
 
-**Not covered yet.** The app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`); and vaults must be funded separately.
+**Funding an agent's vault (on your machine, not the VPS).** A V2 payment is paid from the agent's balance in `AegoraSpendVault`, within a daily limit that starts at 0 (nothing can be spent). Settlement fails with `InsufficientBalance` or `DailyLimitExceeded` until you fund the agent. The API never holds the Fund Manager key, so run this locally with the agent id from the console:
+
+```bash
+npm run build
+export BLOCKCHAIN_RPC_URL=https://sepolia.base.org CHAIN_ID=84532
+export AEGORA_DEPLOYMENT_MANIFEST_PATH=../aegora-contracts/deployments/baseSepolia-84532.json
+read -rs V2_FUND_MANAGER_PRIVATE_KEY && export V2_FUND_MANAGER_PRIVATE_KEY   # paste; not echoed or kept in history
+npm run chain:v2-fund-agent -- --agent=<agent id> --deposit=5 --daily-limit=5 --dry-run
+npm run chain:v2-fund-agent -- --agent=<agent id> --deposit=5 --daily-limit=5
+unset V2_FUND_MANAGER_PRIVATE_KEY
+```
+
+- Amounts are whole tokens (`5` = 5 USDC, `0.25` = 0.25 USDC); a deposit above 100 is refused as a likely typo.
+- The key's wallet needs `FUND_MANAGER_ROLE` on the vault, the USDC to deposit, and a little Base Sepolia ETH.
+- It reads everything first and sends nothing if any check fails: agent not on the Registry yet (run the backfill), agent revoked, asset not allowed, vault paused, too little USDC or ETH, or the vault's deposit cap.
+- It sends only what is missing (approve, deposit, set daily limit) and prints the transaction links and the balances after.
+- It refuses any chain other than 84532 and 31337. `V2_FUND_ASSET` overrides the token (default Base Sepolia USDC).
+
+**Not covered yet.** The app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`).
 
 ## Honesty
 
