@@ -139,6 +139,36 @@
         ]
       }
     },
+    "/v1/ops/status": {
+      "get": {
+        "operationId": "OpsController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsStatusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operational status for this workspace: dependencies, chain head, backend wallet balances (public addresses only), chain-sync jobs and 24h payment outcomes, with the issues to act on first. Chain reads are cached for 15s. Requires chain-sync:manage (OWNER, ADMIN).",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/v1/workspaces": {
       "post": {
         "operationId": "MembershipsController_createWorkspace",
@@ -2488,6 +2518,298 @@
           "txHash",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "OpsIssueDto": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "enum": [
+              "critical",
+              "warning"
+            ],
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "WALLET_LOW_GAS"
+          },
+          "title": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "description": "What to do about it"
+          }
+        },
+        "required": [
+          "severity",
+          "code",
+          "title",
+          "action"
+        ]
+      },
+      "OpsDependencyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "postgres"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "required",
+              "info"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "down",
+              "skipped"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "status"
+        ]
+      },
+      "OpsWalletDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "REGISTRAR",
+              "PAYMENT_AUTHORIZER",
+              "SETTLEMENT_SIGNER",
+              "FUND_MANAGER"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Public address only"
+          },
+          "nativeWei": {
+            "type": "string",
+            "description": "Gas balance in wei (integer string)"
+          },
+          "usdcBaseUnits": {
+            "type": "string",
+            "nullable": true,
+            "description": "USDC in base units; Fund Manager only"
+          }
+        },
+        "required": [
+          "role",
+          "address",
+          "nativeWei",
+          "usdcBaseUnits"
+        ]
+      },
+      "OpsChainDto": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "False when BLOCKCHAIN_RPC_URL is not set"
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the RPC is unreachable"
+          },
+          "chainId": {
+            "type": "number"
+          },
+          "blockNumber": {
+            "type": "number"
+          },
+          "blockAgeSeconds": {
+            "type": "number"
+          },
+          "wallets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpsWalletDto"
+            }
+          },
+          "autoFundCapBaseUnits": {
+            "type": "string",
+            "nullable": true,
+            "description": "Per-agent funding cap when automatic funding is on"
+          }
+        },
+        "required": [
+          "configured",
+          "reachable",
+          "wallets",
+          "autoFundCapBaseUnits"
+        ]
+      },
+      "OpsChainSyncDto": {
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "number"
+          },
+          "processing": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "stuck": {
+            "type": "number",
+            "description": "Open jobs untouched for over 5 minutes"
+          },
+          "oldestOpenCreatedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "pending",
+          "processing",
+          "failed",
+          "stuck",
+          "oldestOpenCreatedAt"
+        ]
+      },
+      "OpsPaymentCountsDto": {
+        "type": "object",
+        "properties": {
+          "CREATED": {
+            "type": "number"
+          },
+          "SUBMITTED": {
+            "type": "number"
+          },
+          "SETTLED": {
+            "type": "number"
+          },
+          "FAILED": {
+            "type": "number"
+          },
+          "UNCERTAIN": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "CREATED",
+          "SUBMITTED",
+          "SETTLED",
+          "FAILED",
+          "UNCERTAIN"
+        ]
+      },
+      "OpsUncertainPaymentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "paymentRequestId",
+          "amountBaseUnits",
+          "asset",
+          "createdAt"
+        ]
+      },
+      "OpsPaymentsDto": {
+        "type": "object",
+        "properties": {
+          "windowHours": {
+            "type": "number"
+          },
+          "byStatus": {
+            "$ref": "#/components/schemas/OpsPaymentCountsDto"
+          },
+          "uncertain": {
+            "description": "UNCERTAIN payments of any age, newest first (at most 10)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpsUncertainPaymentDto"
+            }
+          }
+        },
+        "required": [
+          "windowHours",
+          "byStatus",
+          "uncertain"
+        ]
+      },
+      "OpsStatusResponseDto": {
+        "type": "object",
+        "properties": {
+          "overall": {
+            "enum": [
+              "ok",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issues": {
+            "description": "Worst first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpsIssueDto"
+            }
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpsDependencyDto"
+            }
+          },
+          "chain": {
+            "$ref": "#/components/schemas/OpsChainDto"
+          },
+          "chainSync": {
+            "$ref": "#/components/schemas/OpsChainSyncDto"
+          },
+          "payments": {
+            "$ref": "#/components/schemas/OpsPaymentsDto"
+          }
+        },
+        "required": [
+          "overall",
+          "checkedAt",
+          "issues",
+          "dependencies",
+          "chain",
+          "chainSync",
+          "payments"
         ]
       },
       "CreateWorkspaceDto": {

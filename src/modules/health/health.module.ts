@@ -28,5 +28,6 @@ import { ReadinessService } from './readiness.service';
       ],
     },
   ],
+  exports: [ReadinessService],
 })
 export class HealthModule {}
