@@ -21,6 +21,8 @@ export type ChainSyncStoredJob = {
   attemptCount: number;
   lastError: string | null;
   txHash: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 export type CreateChainSyncJobInput = {
@@ -55,4 +57,21 @@ export type ChainSyncJobStore = {
   /** A retryable error with attempts left: back to PENDING, keeping the error. */
   markRetrying(id: string, error: string): Promise<void>;
   markSkipped(id: string, detail: string): Promise<void>;
+  /** The chain already holds something newer; nothing left to do. */
+  markSuperseded(id: string, detail: string): Promise<void>;
+  /** An operator retry: FAILED back to PENDING. False when the job is not FAILED. */
+  requeue(id: string): Promise<boolean>;
+  /** Marks a PENDING job as just dispatched, so the sweeper waits again before resending it. */
+  touchPending(id: string): Promise<void>;
+  /** PENDING jobs not touched since `before`, oldest first (lost dispatches). */
+  findStalePending(before: Date, limit: number): Promise<ChainSyncStoredJob[]>;
+  /**
+   * A workspace's jobs that need a person: every FAILED job, and PENDING or
+   * PROCESSING jobs not touched since `staleBefore`. Newest first.
+   */
+  listNeedingAttention(input: {
+    workspaceId: string;
+    staleBefore: Date;
+    limit: number;
+  }): Promise<ChainSyncStoredJob[]>;
 };

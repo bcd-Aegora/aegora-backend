@@ -1,3 +1,4 @@
+import { ChainRevertError } from '../../../infrastructure/blockchain/chain.errors';
 import type {
   ChainWriteResult,
   ManagedEntityStatus,
@@ -12,7 +13,7 @@ type Call = { method: string; input: Record<string, unknown> };
 /**
  * Test double for the V2 Registry: keeps state, is idempotent like the real
  * adapter, and refuses what the contract refuses (unknown agent, disallowed
- * asset, autonomous above hard). Records every write.
+ * asset, autonomous above hard) with the contract's error names. Records every write.
  */
 export class InMemoryRegistryV2Writer implements RegistryV2Writer {
   readonly calls: Call[] = [];
@@ -59,7 +60,8 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
   }) {
     const agent = this.agent(input.agentId);
     if (agent.status === input.status) return this.done();
-    if (agent.status === 'REVOKED') throw new Error('AgentRevokedTerminal');
+    if (agent.status === 'REVOKED')
+      throw revert('AgentRevokedTerminal(bytes32)');
     agent.status = input.status;
     return this.write('setAgentStatus', input);
   }
@@ -81,7 +83,7 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
       return this.done();
     }
     if (current && input.version <= current.version) {
-      throw new Error('PolicyVersionNotIncreasing');
+      throw revert('PolicyVersionNotIncreasing(uint64,uint64)');
     }
     this.policies.set(input.agentId, { ...input });
     return this.write('anchorPolicy', input);
@@ -95,9 +97,9 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
   }) {
     this.agent(input.agentId);
     if (!this.allowedAssets.has(input.asset.toLowerCase()))
-      throw new Error('AssetNotAllowed');
+      throw revert('AssetNotAllowed(address)');
     if (input.autonomousLimit > input.hardLimit)
-      throw new Error('AutonomousAboveHardLimit');
+      throw revert('AutonomousAboveHardLimit(uint256,uint256)');
     const key = limitKey(input.agentId, input.asset);
     const current = this.limits.get(key);
     if (
@@ -149,7 +151,7 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
     const provider = this.providers.get(
       `${input.workspaceId}:${input.providerId}`,
     );
-    if (!provider) throw new Error('UnknownProvider');
+    if (!provider) throw revert('UnknownProvider(bytes32)');
     if (provider.status === input.status) return this.done();
     provider.status = input.status;
     return this.write('setProviderStatus', input);
@@ -157,7 +159,7 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
 
   private agent(agentId: string) {
     const agent = this.agents.get(agentId);
-    if (!agent) throw new Error('UnknownAgent');
+    if (!agent) throw revert('UnknownAgent(bytes32)');
     return agent;
   }
 
@@ -181,4 +183,8 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
 
 function limitKey(agentId: string, asset: string): string {
   return `${agentId}:${asset.toLowerCase()}`;
+}
+
+function revert(reason: string): ChainRevertError {
+  return new ChainRevertError(reason, 'AegoraRegistry', 'write');
 }

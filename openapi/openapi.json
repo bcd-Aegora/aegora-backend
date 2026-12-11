@@ -1,6 +1,78 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/v1/chain-sync/jobs": {
+      "get": {
+        "operationId": "ChainSyncController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChainSyncJobResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "On-chain Registry sync jobs that need attention: every FAILED job, and PENDING or PROCESSING jobs stuck for over 5 minutes. Newest first, at most 200. Requires chain-sync:manage (OWNER, ADMIN).",
+        "tags": [
+          "chain-sync"
+        ]
+      }
+    },
+    "/v1/chain-sync/jobs/{id}/retry": {
+      "post": {
+        "operationId": "ChainSyncController_retry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainSyncJobResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retry a FAILED (or stuck) Registry sync job after fixing its cause. The job re-reads current state, so retrying is safe. 404 CHAIN_SYNC_JOB_NOT_FOUND, 409 CHAIN_SYNC_JOB_NOT_RETRYABLE. Requires chain-sync:manage (OWNER, ADMIN).",
+        "tags": [
+          "chain-sync"
+        ]
+      }
+    },
     "/health/live": {
       "get": {
         "operationId": "HealthController_live",
@@ -2160,6 +2232,76 @@
       }
     },
     "schemas": {
+      "ChainSyncJobResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "entityType": {
+            "enum": [
+              "AGENT",
+              "POLICY",
+              "PROVIDER"
+            ],
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string",
+            "description": "Agent id for AGENT and POLICY jobs; provider key for PROVIDER jobs"
+          },
+          "operation": {
+            "enum": [
+              "REGISTER_AGENT",
+              "SET_AGENT_STATUS",
+              "PUBLISH_POLICY",
+              "REGISTER_PROVIDER",
+              "SET_PROVIDER_STATUS"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "PROCESSING",
+              "SUCCEEDED",
+              "FAILED",
+              "SUPERSEDED",
+              "SKIPPED"
+            ],
+            "type": "string"
+          },
+          "attemptCount": {
+            "type": "number"
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "txHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "entityType",
+          "entityId",
+          "operation",
+          "status",
+          "attemptCount",
+          "lastError",
+          "txHash",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
       "CreateWorkspaceDto": {
         "type": "object",
         "properties": {

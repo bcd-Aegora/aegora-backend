@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ChainRevertError } from '../../../infrastructure/blockchain/chain.errors';
 import { FakeChainAdapter } from '../../../infrastructure/blockchain/fake-chain.adapter';
 import { InMemoryAgentStatusReader } from '../infrastructure/in-memory-agent-status.reader';
 import { InMemoryChainSyncJobStore } from '../infrastructure/in-memory-chain-sync-job.store';
@@ -257,7 +259,7 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
     ).rejects.toThrow('UnknownAgent');
     expect(await store.findById(created.id)).toMatchObject({
       status: 'PENDING',
-      lastError: 'UnknownAgent',
+      lastError: 'AegoraRegistry.write: UnknownAgent(bytes32)',
     });
 
     await expect(
@@ -274,7 +276,74 @@ describe('Registry V2 sync (PAYMENT_MANAGER_MODE=rpc-v2)', () => {
     ).rejects.toThrow('UnknownAgent');
     expect(store.list().at(-1)).toMatchObject({
       status: 'FAILED',
-      lastError: 'UnknownAgent',
+      lastError: 'AegoraRegistry.write: UnknownAgent(bytes32)',
+    });
+  });
+
+  describe('failure classification', () => {
+    let errors: jest.SpyInstance;
+
+    beforeEach(() => {
+      errors = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    });
+
+    afterEach(() => errors.mockRestore());
+
+    it('fails a final revert at once, without rethrowing for a retry', async () => {
+      await sync.enqueueRegisterAgent({ workspaceId, agentId });
+      registry.agents.get(agentId)!.status = 'REVOKED';
+      agents.set(agentId, 'ACTIVE');
+
+      const job = await sync.enqueueSetAgentStatus({
+        workspaceId,
+        agentId,
+        status: 'ACTIVE',
+      });
+
+      expect(job.status).toBe('FAILED');
+      expect(store.list().at(-1)?.lastError).toContain('AgentRevokedTerminal');
+      // Resuming is not a restriction: no alert.
+      expect(errors.mock.calls.flat().join(' ')).not.toContain('ALERT');
+    });
+
+    it('raises an alert when a pause cannot reach the chain', async () => {
+      await sync.enqueueRegisterAgent({ workspaceId, agentId });
+      jest
+        .spyOn(registry, 'setAgentStatus')
+        .mockRejectedValue(
+          new ChainRevertError(
+            'AccessControlUnauthorizedAccount(address,bytes32)',
+            'AegoraRegistry',
+            'setAgentStatus',
+          ),
+        );
+      agents.set(agentId, 'PAUSED');
+
+      const job = await sync.enqueueSetAgentStatus({
+        workspaceId,
+        agentId,
+        status: 'PAUSED',
+      });
+
+      expect(job.status).toBe('FAILED');
+      expect(errors.mock.calls.flat().join(' ')).toContain(
+        `ALERT chain-sync: a restriction did not reach the on-chain Registry (job ${job.id}, SET_AGENT_STATUS ${agentId})`,
+      );
+    });
+
+    it('marks a publish superseded when the chain holds a newer version', async () => {
+      await sync.enqueueRegisterAgent({ workspaceId, agentId });
+      registry.policies.set(agentId, {
+        policyHash: 'ff'.repeat(32),
+        version: 5n,
+        expiresAt: 0n,
+      });
+      policies.set(policy({ version: 2 }));
+
+      expect(await publish()).toBe('SUPERSEDED');
+      expect(store.list().at(-1)?.lastError).toContain(
+        'The chain already holds a newer write',
+      );
     });
   });
 

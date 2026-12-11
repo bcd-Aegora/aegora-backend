@@ -1,7 +1,8 @@
-import { InjectQueue } from '@nestjs/bullmq';
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Queue } from 'bullmq';
-import { CHAIN_SYNC_QUEUE } from '../chain-sync.constants';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  CHAIN_SYNC_DISPATCHER,
+  type ChainSyncDispatcher,
+} from '../ports/chain-sync-dispatcher.port';
 import {
   CHAIN_SYNC_JOB_STORE,
   type ChainSyncJobStore,
@@ -18,11 +19,10 @@ import type {
 
 @Injectable()
 export class BullmqChainSyncAdapter implements ChainSyncPort {
-  private readonly logger = new Logger(BullmqChainSyncAdapter.name);
-
   constructor(
     @Inject(CHAIN_SYNC_JOB_STORE) private readonly jobs: ChainSyncJobStore,
-    @InjectQueue(CHAIN_SYNC_QUEUE) private readonly queue: Queue,
+    @Inject(CHAIN_SYNC_DISPATCHER)
+    private readonly dispatcher: ChainSyncDispatcher,
   ) {}
 
   async enqueueRegisterAgent(
@@ -99,25 +99,7 @@ export class BullmqChainSyncAdapter implements ChainSyncPort {
   }
 
   private async dispatch(syncJobId: string): Promise<void> {
-    try {
-      await this.queue.add(
-        'apply',
-        { syncJobId },
-        {
-          jobId: syncJobId,
-          removeOnComplete: 100,
-          removeOnFail: 200,
-          attempts: 5,
-          backoff: { type: 'exponential', delay: 2_000 },
-        },
-      );
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'queue dispatch failed';
-      this.logger.warn(
-        `Chain sync job ${syncJobId} stored but queue dispatch failed: ${message}`,
-      );
-    }
+    await this.dispatcher.dispatch(syncJobId);
   }
 }
 

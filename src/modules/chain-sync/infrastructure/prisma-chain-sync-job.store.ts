@@ -126,6 +126,67 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
       },
     });
   }
+
+  async markSuperseded(id: string, detail: string): Promise<void> {
+    await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'PROCESSING' },
+      data: {
+        status: 'SUPERSEDED',
+        lastError: detail.slice(0, 2000),
+        processedAt: new Date(),
+      },
+    });
+  }
+
+  async requeue(id: string): Promise<boolean> {
+    // Conditional update: two concurrent retries requeue the job once.
+    const updated = await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'FAILED' },
+      data: { status: 'PENDING', processedAt: null },
+    });
+    return updated.count === 1;
+  }
+
+  async touchPending(id: string): Promise<void> {
+    await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { updatedAt: new Date() },
+    });
+  }
+
+  async findStalePending(
+    before: Date,
+    limit: number,
+  ): Promise<ChainSyncStoredJob[]> {
+    const rows = await this.prisma.chainSyncJob.findMany({
+      where: { status: 'PENDING', updatedAt: { lt: before } },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    return rows.map(toStored);
+  }
+
+  async listNeedingAttention(input: {
+    workspaceId: string;
+    staleBefore: Date;
+    limit: number;
+  }): Promise<ChainSyncStoredJob[]> {
+    const rows = await this.prisma.chainSyncJob.findMany({
+      where: {
+        workspaceId: input.workspaceId,
+        OR: [
+          { status: 'FAILED' },
+          {
+            status: { in: ['PENDING', 'PROCESSING'] },
+            updatedAt: { lt: input.staleBefore },
+          },
+        ],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: input.limit,
+    });
+    return rows.map(toStored);
+  }
 }
 
 function toStored(row: {
@@ -145,6 +206,8 @@ function toStored(row: {
   attemptCount: number;
   lastError: string | null;
   txHash: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }): ChainSyncStoredJob {
   const payload =
     row.payload &&
@@ -163,5 +226,7 @@ function toStored(row: {
     attemptCount: row.attemptCount,
     lastError: row.lastError,
     txHash: row.txHash,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }

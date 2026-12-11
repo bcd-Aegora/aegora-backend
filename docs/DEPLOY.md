@@ -69,6 +69,14 @@ npm run demo:smoke
 
 **Chain-sync (ADR-0017).** With `PAYMENT_MANAGER_MODE=rpc-v2`, agent, policy and service changes are written to the V2 Registry in the background: agents and providers in their workspace, the policy hash, version and expiry, and per-asset limits (hard = `perTransactionMaxBaseUnits`, autonomous = the approval threshold). Limits go only on assets in `AEGORA_ASSET_ADDRESS_MAP` for `eip155:<CHAIN_ID>`, which governance must have allowed on the Registry. Failed jobs stay in `chain_sync_jobs` with `last_error`.
 
+**When sync fails.**
+- A chain error is retried 5 times with backoff, and the job reads `PENDING` meanwhile.
+- Reverts that no retry can fix (for example a revoked agent, an asset governance has not allowed, or a registrar key without its role) fail at once.
+- A publish that the chain already holds a newer version of becomes `SUPERSEDED`.
+- Every failure is logged at error level. A failed pause, revoke or provider status change also logs a line starting `ALERT chain-sync:`; alert on it.
+- OWNER and ADMIN members (`chain-sync:manage`) can list jobs that need attention with `GET /v1/chain-sync/jobs`, and retry one after fixing its cause with `POST /v1/chain-sync/jobs/:id/retry`.
+- Every minute a sweeper re-dispatches `PENDING` jobs untouched for 5 minutes (lost queue entries).
+
 Settlement checks those jobs before any chain write: `409 CHAIN_SYNC_PENDING` while a required job is queued or retrying, `409 CHAIN_SYNC_FAILED` when one failed or never ran (the message names the job and its error).
 
 **Not covered yet.** Agents created before this release are not backfilled (plan step B4); the app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`); and vaults must be funded separately.
