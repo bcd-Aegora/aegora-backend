@@ -1,6 +1,6 @@
 export class ChainDisabledError extends Error {
-  constructor() {
-    super('Blockchain chain adapter is disabled');
+  constructor(message = 'Blockchain chain adapter is disabled') {
+    super(message);
     this.name = 'ChainDisabledError';
   }
 }

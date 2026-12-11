@@ -20,6 +20,7 @@ import { MembershipsModule } from './modules/memberships/memberships.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PoliciesModule } from './modules/policies/policies.module';
 import { PreflightModule } from './modules/preflight/preflight.module';
+import { ApproversModule } from './modules/approvers/approvers.module';
 import { ProvidersModule } from './modules/providers/providers.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { ReceiptsModule } from './modules/receipts/receipts.module';
@@ -49,6 +50,7 @@ import { RiskModule } from './modules/risk/risk.module';
     PreflightModule,
     ApprovalsModule,
     ProvidersModule,
+    ApproversModule,
     PaymentsModule,
     ReceiptsModule,
     AuditModule,

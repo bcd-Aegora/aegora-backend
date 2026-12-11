@@ -8,6 +8,7 @@ import type {
   EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
   EnqueueSetProviderStatusInput,
+  EnqueueSetWorkspaceApproversInput,
 } from '../ports/chain-sync.port';
 
 /** Test double that records enqueue calls without touching the chain. */
@@ -18,6 +19,7 @@ export class RecordingChainSyncAdapter implements ChainSyncPort {
   readonly publishPolicyCalls: EnqueuePublishPolicyInput[] = [];
   readonly registerProviderCalls: EnqueueRegisterProviderInput[] = [];
   readonly providerStatusCalls: EnqueueSetProviderStatusInput[] = [];
+  readonly approverCalls: EnqueueSetWorkspaceApproversInput[] = [];
 
   clear(): void {
     this.registerCalls.length = 0;
@@ -25,6 +27,7 @@ export class RecordingChainSyncAdapter implements ChainSyncPort {
     this.publishPolicyCalls.length = 0;
     this.registerProviderCalls.length = 0;
     this.providerStatusCalls.length = 0;
+    this.approverCalls.length = 0;
   }
 
   async enqueueRegisterAgent(
@@ -60,6 +63,17 @@ export class RecordingChainSyncAdapter implements ChainSyncPort {
   ): Promise<ChainSyncJobRecord> {
     this.providerStatusCalls.push(input);
     return pending('SET_PROVIDER_STATUS', input.workspaceId, input.providerKey);
+  }
+
+  async enqueueSetWorkspaceApprovers(
+    input: EnqueueSetWorkspaceApproversInput,
+  ): Promise<ChainSyncJobRecord> {
+    this.approverCalls.push(input);
+    return pending(
+      'SET_WORKSPACE_APPROVERS',
+      input.workspaceId,
+      input.workspaceId,
+    );
   }
 }
 

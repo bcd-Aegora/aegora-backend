@@ -23,6 +23,14 @@ import {
   PROVIDER_SNAPSHOT_READER,
   type ProviderSnapshotReader,
 } from '../ports/provider-snapshot.reader';
+import {
+  WORKSPACE_APPROVER_CHAIN_PORT,
+  type WorkspaceApproverChainPort,
+} from '../ports/workspace-approver-chain.port';
+import {
+  WORKSPACE_APPROVER_SNAPSHOT_READER,
+  type WorkspaceApproverSnapshotReader,
+} from '../ports/workspace-approver-snapshot.reader';
 
 const AGENT_METADATA_HASH = keccakId('aegora:agent-lifecycle');
 const PROVIDER_METADATA_HASH = keccakId('aegora:provider-lifecycle');
@@ -42,6 +50,10 @@ export class ApplyChainSyncService {
     private readonly policies: PolicySnapshotReader,
     @Inject(PROVIDER_SNAPSHOT_READER)
     private readonly providers: ProviderSnapshotReader,
+    @Inject(WORKSPACE_APPROVER_SNAPSHOT_READER)
+    private readonly approverSnapshots: WorkspaceApproverSnapshotReader,
+    @Inject(WORKSPACE_APPROVER_CHAIN_PORT)
+    private readonly approverChain: WorkspaceApproverChainPort,
     private readonly config: ConfigService,
   ) {}
 
@@ -51,8 +63,10 @@ export class ApplyChainSyncService {
       return;
     }
 
+    // CHAIN_ADAPTER gates the V1 Registry writes only. Approver writes target the V2
+    // Registry and decide for themselves (rpc-v2 or skip), so they must not be skipped here.
     const adapter = this.config.get<string>('CHAIN_ADAPTER') ?? 'disabled';
-    if (adapter === 'disabled') {
+    if (adapter === 'disabled' && job.operation !== 'SET_WORKSPACE_APPROVERS') {
       await this.jobs.markSkipped(
         job.id,
         'CHAIN_ADAPTER=disabled; Registry write not required',
@@ -88,6 +102,9 @@ export class ApplyChainSyncService {
             job.workspaceId,
             job.payload,
           );
+          return;
+        case 'SET_WORKSPACE_APPROVERS':
+          await this.applyWorkspaceApprovers(job.id, job.workspaceId);
           return;
         default:
           await this.jobs.markFailed(
@@ -256,6 +273,57 @@ export class ApplyChainSyncService {
       desiredProviderStatus(snapshot),
     );
     await this.jobs.markSucceeded(jobId, result.txHash);
+  }
+
+  /**
+   * Reconciles the on-chain approver set to Postgres. Order matters: activate new approvers,
+   * then set the threshold, then deactivate removed ones. Activating first means the on-chain
+   * approver count never drops below the threshold mid-run. Every write is idempotent (the
+   * adapter reads current state first), so a BullMQ retry is safe.
+   */
+  private async applyWorkspaceApprovers(
+    jobId: string,
+    workspaceId: string,
+  ): Promise<void> {
+    const snapshot = await this.approverSnapshots.getSnapshot(workspaceId);
+    let lastTx: string | null = null;
+
+    for (const approver of snapshot.approvers.filter((a) => a.active)) {
+      if (!(await this.stillClaimed(jobId))) {
+        return;
+      }
+      const result = await this.approverChain.setApprover({
+        workspaceId,
+        approver: approver.address,
+        active: true,
+      });
+      lastTx = result.txHash ?? lastTx;
+    }
+
+    if (snapshot.threshold !== null) {
+      if (!(await this.stillClaimed(jobId))) {
+        return;
+      }
+      const result = await this.approverChain.setThreshold({
+        workspaceId,
+        threshold: snapshot.threshold,
+      });
+      lastTx = result.txHash ?? lastTx;
+    }
+
+    for (const approver of snapshot.approvers.filter((a) => !a.active)) {
+      if (!(await this.stillClaimed(jobId))) {
+        return;
+      }
+      const result = await this.approverChain.setApprover({
+        workspaceId,
+        approver: approver.address,
+        active: false,
+      });
+      lastTx = result.txHash ?? lastTx;
+    }
+
+    await this.jobs.markSucceeded(jobId, lastTx);
   }
 
   private async stillClaimed(syncJobId: string): Promise<boolean> {

@@ -11,8 +11,7 @@ import type { ProtocolV2Writer } from './protocol-v2-writer';
 
 const CONTRACT = 'AegoraRegistry';
 
-/** Matches `AegoraPaymentManager.MAX_APPROVERS`. */
-const MAX_APPROVERS = 16;
+import { MAX_WORKSPACE_APPROVERS } from '../../../modules/approvers/domain/approver-set';
 
 /** On-chain `IAegoraRegistry.EntityStatus` values (`None` is 0 and is never a target state). */
 const STATUS_CODE: Record<ManagedEntityStatus, number> = {
@@ -394,10 +393,10 @@ export class RegistryV2Adapter {
     if (
       !Number.isInteger(input.threshold) ||
       input.threshold < 1 ||
-      input.threshold > MAX_APPROVERS
+      input.threshold > MAX_WORKSPACE_APPROVERS
     ) {
       throw new ChainConfigError(
-        `threshold must be an integer from 1 to ${MAX_APPROVERS}`,
+        `threshold must be an integer from 1 to ${MAX_WORKSPACE_APPROVERS}`,
       );
     }
     const current = Number(
