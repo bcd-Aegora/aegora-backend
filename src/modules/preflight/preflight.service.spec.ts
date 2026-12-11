@@ -146,6 +146,26 @@ describe('PreflightService', () => {
     expect(result.approvalId).toBeNull();
   });
 
+  it('refuses a preflight by a key bound to another agent', async () => {
+    await expect(
+      service.run({
+        workspaceId,
+        userSubject,
+        agentId,
+        apiKeyAgentId: 'agent_other',
+        idempotencyKey: 'idem-bound-001',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ACCESS_DENIED,
+      httpStatus: 403,
+    });
+  });
+
   it('returns REVIEW above approval threshold with an approvalId', async () => {
     const result = await service.run({
       workspaceId,

@@ -9,6 +9,7 @@ import {
 import { ApprovalStatuses } from '../approvals/domain/approval-status';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { apiKeyMayActForAgent } from '../identity/api-key-principal';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
 import {
@@ -82,6 +83,8 @@ export type SettlePaymentCommand = {
   workspaceId: string;
   userSubject: string;
   paymentRequestId: string;
+  /** Agent the caller's API key is bound to. Null when unbound or a human. */
+  apiKeyAgentId?: string | null;
   now?: Date;
 };
 
@@ -145,6 +148,18 @@ export class PaymentsService {
     const context = await this.settlementContexts.findByPaymentRequestId(
       command.paymentRequestId,
     );
+
+    // A key bound to one agent must not settle another agent's request. Answer
+    // 404 like a missing request, so the key learns nothing about it.
+    if (
+      !apiKeyMayActForAgent(command.apiKeyAgentId, context?.agentId ?? null)
+    ) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_REQUEST_NOT_FOUND,
+        'Payment request not found',
+        404,
+      );
+    }
 
     if (existing) {
       if (existing.workspaceId !== command.workspaceId) {

@@ -1283,7 +1283,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a scoped API key (secret returned once)",
+        "summary": "Create an API key with explicit scopes (secret returned once). Callers must hold every scope.",
         "tags": [
           "api-keys"
         ]
@@ -3806,11 +3806,35 @@
           "agentId": {
             "type": "string",
             "nullable": true,
-            "example": "agent_123"
+            "example": "agent_123",
+            "description": "When set, the key may only preflight and settle for this agent."
+          },
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "enum": [
+                "preflight:run",
+                "payments:execute",
+                "payments:read",
+                "agents:read",
+                "policies:read",
+                "approvals:read"
+              ]
+            },
+            "example": [
+              "preflight:run",
+              "payments:execute"
+            ],
+            "description": "Permissions the key carries. The creator must hold each one. Human-only permissions cannot be granted."
           }
         },
         "required": [
-          "name"
+          "name",
+          "scopes"
         ]
       },
       "CreatedApiKeyDto": {
@@ -3825,6 +3849,20 @@
           "agentId": {
             "type": "string",
             "nullable": true
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "preflight:run",
+                "payments:execute",
+                "payments:read",
+                "agents:read",
+                "policies:read",
+                "approvals:read"
+              ]
+            }
           },
           "keyPrefix": {
             "type": "string",
@@ -3850,6 +3888,7 @@
           "id",
           "name",
           "agentId",
+          "scopes",
           "keyPrefix",
           "createdAt",
           "lastUsedAt",
@@ -3869,6 +3908,20 @@
           "agentId": {
             "type": "string",
             "nullable": true
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "preflight:run",
+                "payments:execute",
+                "payments:read",
+                "agents:read",
+                "policies:read",
+                "approvals:read"
+              ]
+            }
           },
           "keyPrefix": {
             "type": "string",
@@ -3890,6 +3943,7 @@
           "id",
           "name",
           "agentId",
+          "scopes",
           "keyPrefix",
           "createdAt",
           "lastUsedAt",

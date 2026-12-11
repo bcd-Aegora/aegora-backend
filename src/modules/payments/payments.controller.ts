@@ -11,6 +11,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import { SettlePaymentDto } from './dto/settle-payment.dto';
 import {
   TransactionResponseDto,
@@ -26,6 +27,7 @@ export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
   @Post('settle')
+  @AllowApiKeys()
   @ApiOperation({
     summary:
       'Settle a payment request after ALLOW (or approved REVIEW). With PAYMENT_MANAGER_MODE=rpc-v2, 409 CHAIN_SYNC_PENDING while the agent, policy or provider is still syncing to the on-chain Registry (retry shortly), and 409 CHAIN_SYNC_FAILED when that sync failed or never ran.',
@@ -39,6 +41,7 @@ export class PaymentsController {
       workspaceId: workspace.workspaceId,
       userSubject: workspace.userSubject,
       paymentRequestId: body.paymentRequestId,
+      apiKeyAgentId: workspace.apiKeyAgentId ?? null,
     });
     return toTransactionResponse(row);
   }
@@ -63,6 +66,7 @@ export class PaymentsController {
   }
 
   @Get('transactions')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'List settlement transactions in the workspace' })
   @ApiOkResponse({ type: TransactionResponseDto, isArray: true })
   async list(
@@ -76,6 +80,7 @@ export class PaymentsController {
   }
 
   @Get('transactions/:id')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'Get one settlement transaction by id' })
   @ApiOkResponse({ type: TransactionResponseDto })
   async get(

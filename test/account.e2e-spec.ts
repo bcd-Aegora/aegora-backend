@@ -137,7 +137,7 @@ describe('GET /v1/me (e2e)', () => {
       .set('Authorization', 'Bearer agk_live_abc')
       .expect(403);
 
-    expect(response.body.error.code).toBe(ErrorCodes.FORBIDDEN);
+    expect(response.body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
   });
 
   it('answers 503 when the IdP cannot confirm the account, never "unverified"', async () => {

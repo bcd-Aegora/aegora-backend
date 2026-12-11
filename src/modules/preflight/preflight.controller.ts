@@ -12,6 +12,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import { CreatePreflightDto } from './dto/create-preflight.dto';
 import {
   DecisionCountsQueryDto,
@@ -49,6 +50,7 @@ export class PreflightController {
   }
 
   @Post()
+  @AllowApiKeys()
   @ApiOperation({
     summary: 'Evaluate a payment intent before settlement',
   })
@@ -62,6 +64,7 @@ export class PreflightController {
       workspaceId: workspace.workspaceId,
       userSubject: workspace.userSubject,
       agentId: body.agentId,
+      apiKeyAgentId: workspace.apiKeyAgentId ?? null,
       idempotencyKey: body.idempotencyKey,
       amountBaseUnits: body.amountBaseUnits,
       asset: body.asset,

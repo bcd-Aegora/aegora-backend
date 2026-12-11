@@ -1,5 +1,7 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ErrorCodes } from '../../app/errors/error-codes';
+import { ALLOW_API_KEYS_KEY } from './allow-api-keys.decorator';
 import { OidcAuthGuard } from './oidc-auth.guard';
 import { IS_PUBLIC_KEY } from './public.decorator';
 
@@ -80,7 +82,9 @@ describe('OidcAuthGuard', () => {
   });
 
   it('records an API key as the auth method, not a user token', async () => {
-    getAllAndOverride.mockReturnValue(false);
+    getAllAndOverride.mockImplementation(
+      (metadataKey: string) => metadataKey === ALLOW_API_KEYS_KEY,
+    );
     const apiKeyVerify = jest.fn().mockResolvedValue({ subject: 'creator-1' });
     const keyGuard = new OidcAuthGuard(
       reflector,
@@ -107,6 +111,90 @@ describe('OidcAuthGuard', () => {
     await expect(guard.canActivate(httpContext(request))).rejects.toThrow();
     expect(request.authMethod).toBeUndefined();
     expect(request.bearerToken).toBeUndefined();
+  });
+
+  it('refuses an identity token that claims the reserved apikey: subject', async () => {
+    getAllAndOverride.mockReturnValue(false);
+    verify.mockResolvedValue({ subject: 'apikey:key_1' });
+
+    await expect(
+      guard.canActivate(
+        httpContext({ headers: { authorization: 'Bearer identity-token' } }),
+      ),
+    ).rejects.toThrow('Invalid bearer token');
+  });
+});
+
+describe('OidcAuthGuard with API key principals', () => {
+  const reflectorMock = { getAllAndOverride: jest.fn() };
+  const tokenVerify = jest.fn();
+  const keyVerify = jest.fn();
+  const guard = new OidcAuthGuard(
+    reflectorMock as unknown as Reflector,
+    { verify: tokenVerify },
+    { verify: keyVerify },
+  );
+
+  const keyClaims = {
+    subject: 'apikey:key_1',
+    workspaceId: 'ws_1',
+    apiKey: { id: 'key_1', agentId: null },
+  };
+
+  /** Public routes are off; @AllowApiKeys() is set to `allowed`. */
+  function routeAllowsKeys(allowed: boolean) {
+    reflectorMock.getAllAndOverride.mockImplementation((metadataKey: string) =>
+      metadataKey === ALLOW_API_KEYS_KEY ? allowed : false,
+    );
+  }
+
+  beforeEach(() => {
+    reflectorMock.getAllAndOverride.mockReset();
+    tokenVerify.mockReset();
+    keyVerify.mockReset();
+  });
+
+  it('lets a key reach a handler marked @AllowApiKeys()', async () => {
+    routeAllowsKeys(true);
+    keyVerify.mockResolvedValue(keyClaims);
+    const request: { headers: Record<string, string>; user?: unknown } = {
+      headers: {
+        authorization: 'Bearer agk_live_abc',
+        'x-workspace-id': 'ws_1',
+      },
+    };
+
+    await expect(guard.canActivate(httpContext(request))).resolves.toBe(true);
+    expect(keyVerify).toHaveBeenCalledWith('agk_live_abc', 'ws_1');
+    expect(request.user).toEqual(keyClaims);
+    expect(tokenVerify).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key on a handler without @AllowApiKeys()', async () => {
+    routeAllowsKeys(false);
+    keyVerify.mockResolvedValue(keyClaims);
+
+    await expect(
+      guard.canActivate(
+        httpContext({
+          headers: { authorization: 'Bearer agk_live_abc' },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
+      httpStatus: 403,
+    });
+  });
+
+  it('refuses a revoked or unknown key with 401', async () => {
+    routeAllowsKeys(true);
+    keyVerify.mockRejectedValue(new Error('revoked'));
+
+    await expect(
+      guard.canActivate(
+        httpContext({ headers: { authorization: 'Bearer agk_live_dead' } }),
+      ),
+    ).rejects.toThrow('Invalid or revoked API key');
   });
 });
 

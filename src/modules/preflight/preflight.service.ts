@@ -5,6 +5,7 @@ import { formatGovernanceEvent } from '../../app/observability/governance-event-
 import { AgentsService } from '../agents/agents.service';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
+import { apiKeyMayActForAgent } from '../identity/api-key-principal';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { Decisions } from '../policies/domain/decision';
 import { evaluatePolicy } from '../policies/domain/evaluate-policy';
@@ -40,6 +41,8 @@ export type RunPreflightCommand = {
   category?: string | null;
   orderId?: string | null;
   correlationId?: string | null;
+  /** Agent the caller's API key is bound to. Null when unbound or a human. */
+  apiKeyAgentId?: string | null;
   now?: Date;
 };
 
@@ -92,6 +95,13 @@ export class PreflightService {
       command.workspaceId,
       WorkspacePermissions.PREFLIGHT_RUN,
     );
+    if (!apiKeyMayActForAgent(command.apiKeyAgentId, command.agentId)) {
+      throw new AppError(
+        ErrorCodes.WORKSPACE_ACCESS_DENIED,
+        'API key is bound to a different agent',
+        403,
+      );
+    }
 
     const agent = await this.agentsService.get({
       workspaceId: command.workspaceId,

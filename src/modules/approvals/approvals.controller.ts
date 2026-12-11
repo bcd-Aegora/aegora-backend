@@ -11,6 +11,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import { ApprovalsService } from './approvals.service';
 import {
   ApprovalResponseDto,
@@ -31,6 +32,7 @@ export class ApprovalsController {
   constructor(private readonly approvalsService: ApprovalsService) {}
 
   @Get()
+  @AllowApiKeys()
   @ApiOperation({ summary: 'List approvals in the current workspace' })
   @ApiQuery({
     name: 'status',
@@ -51,6 +53,7 @@ export class ApprovalsController {
   }
 
   @Get(':id')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'Get one approval' })
   @ApiOkResponse({ type: ApprovalResponseDto })
   async get(

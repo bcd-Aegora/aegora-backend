@@ -297,6 +297,73 @@ describe('PaymentsService', () => {
     expect(second.settlementReference).toBe(first.settlementReference);
   });
 
+  it('refuses a settle by a key bound to another agent, as if the request were missing', async () => {
+    contexts.seed({
+      paymentRequestId: 'prq_bound',
+      workspaceId,
+      agentId: 'agt_1',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
+      requestFingerprint: 'fp_bound',
+      decision: Decisions.ALLOW,
+      reasonCodes: [],
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    await expect(
+      service.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId: 'prq_bound',
+        apiKeyAgentId: 'agt_other',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.PAYMENT_REQUEST_NOT_FOUND,
+      httpStatus: 404,
+    });
+  });
+
+  it('settles for a key bound to the request agent', async () => {
+    contexts.seed({
+      paymentRequestId: 'prq_bound_ok',
+      workspaceId,
+      agentId: 'agt_1',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
+      requestFingerprint: 'fp_bound_ok',
+      decision: Decisions.ALLOW,
+      reasonCodes: [],
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    const row = await service.settle({
+      workspaceId,
+      userSubject,
+      paymentRequestId: 'prq_bound_ok',
+      apiKeyAgentId: 'agt_1',
+      now,
+    });
+
+    expect(row.id).toEqual(expect.any(String));
+  });
+
   it('refuses to settle BLOCK decisions and never authorizes', async () => {
     contexts.seed({
       paymentRequestId: 'prq_block',

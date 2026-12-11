@@ -32,6 +32,7 @@ function toDto(row: ApiKeySummary): ApiKeySummaryDto {
     id: row.id,
     name: row.name,
     agentId: row.agentId,
+    scopes: row.scopes,
     keyPrefix: row.keyPrefix,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
@@ -47,7 +48,10 @@ export class ApiKeysController {
   constructor(private readonly apiKeys: ApiKeysService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create a scoped API key (secret returned once)' })
+  @ApiOperation({
+    summary:
+      'Create an API key with explicit scopes (secret returned once). Callers must hold every scope.',
+  })
   @ApiCreatedResponse({ type: CreatedApiKeyDto })
   async create(
     @CurrentWorkspace() workspace: WorkspaceContext,
@@ -58,6 +62,7 @@ export class ApiKeysController {
       actorSubject: workspace.userSubject,
       name: body.name,
       agentId: body.agentId ?? null,
+      scopes: body.scopes,
     });
     return {
       ...toDto(created),

@@ -7,6 +7,8 @@ import type { AuthenticatedRequest } from './oidc-auth.guard';
 export type WorkspaceContext = {
   workspaceId: string;
   userSubject: string;
+  /** Agent the caller's API key is bound to. Null when unbound or a human. */
+  apiKeyAgentId?: string | null;
 };
 
 export const WORKSPACE_HEADER = 'x-workspace-id';
@@ -47,6 +49,7 @@ export const CurrentWorkspace = createParamDecorator(
     return {
       workspaceId,
       userSubject,
+      apiKeyAgentId: request.user?.apiKey?.agentId ?? null,
     };
   },
 );

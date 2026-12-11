@@ -10,6 +10,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import {
   ReceiptResponseDto,
   toReceiptResponse,
@@ -24,6 +25,7 @@ export class ReceiptsController {
   constructor(private readonly receiptsService: ReceiptsService) {}
 
   @Get()
+  @AllowApiKeys()
   @ApiOperation({ summary: 'List settlement receipts in the workspace' })
   @ApiOkResponse({ type: ReceiptResponseDto, isArray: true })
   async list(
@@ -37,6 +39,7 @@ export class ReceiptsController {
   }
 
   @Get('by-payment-request/:paymentRequestId')
+  @AllowApiKeys()
   @ApiOperation({
     summary: 'Get the receipt for a payment request (if settle produced one)',
   })
@@ -54,6 +57,7 @@ export class ReceiptsController {
   }
 
   @Get(':id')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'Get a settlement receipt by id' })
   @ApiOkResponse({ type: ReceiptResponseDto })
   async getById(

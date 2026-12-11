@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import {
+  apiKeyIdFromSubject,
+  assertApiKeyBound,
+  assertApiKeyCan,
+  type ApiKeyGrant,
+} from './api-key-principal';
 import type { WorkspaceAccess } from './ports/workspace-access.port';
 import {
   roleAllows,
@@ -14,6 +20,12 @@ export class PrismaWorkspaceAccess implements WorkspaceAccess {
   constructor(private readonly prisma: PrismaService) {}
 
   async assertMember(userSubject: string, workspaceId: string): Promise<void> {
+    const apiKeyId = apiKeyIdFromSubject(userSubject);
+    if (apiKeyId !== null) {
+      assertApiKeyBound(await this.findApiKeyGrant(apiKeyId), workspaceId);
+      return;
+    }
+
     const membership = await this.prisma.workspaceMembership.findUnique({
       where: {
         workspaceId_userSubject: {
@@ -38,6 +50,16 @@ export class PrismaWorkspaceAccess implements WorkspaceAccess {
     workspaceId: string,
     permission: WorkspacePermission,
   ): Promise<void> {
+    const apiKeyId = apiKeyIdFromSubject(userSubject);
+    if (apiKeyId !== null) {
+      assertApiKeyCan(
+        await this.findApiKeyGrant(apiKeyId),
+        workspaceId,
+        permission,
+      );
+      return;
+    }
+
     const membership = await this.prisma.workspaceMembership.findUnique({
       where: {
         workspaceId_userSubject: {
@@ -64,5 +86,13 @@ export class PrismaWorkspaceAccess implements WorkspaceAccess {
         403,
       );
     }
+  }
+
+  /** Read per check, so a revoked or re-scoped key takes effect immediately. */
+  private findApiKeyGrant(id: string): Promise<ApiKeyGrant | null> {
+    return this.prisma.workspaceApiKey.findUnique({
+      where: { id },
+      select: { workspaceId: true, scopes: true, revokedAt: true },
+    });
   }
 }

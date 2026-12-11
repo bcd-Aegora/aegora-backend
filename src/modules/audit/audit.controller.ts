@@ -10,6 +10,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import {
   AuditTimelineResponseDto,
   toAuditTimelineResponse,
@@ -24,6 +25,7 @@ export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get('timeline/:paymentRequestId')
+  @AllowApiKeys()
   @ApiOperation({
     summary:
       'Reconstruct request → preflight → approval → payment → receipt for a payment request',

@@ -11,6 +11,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import { CreatePolicyDto } from './dto/create-policy.dto';
 import { PolicyResponseDto, toPolicyResponse } from './dto/policy-response.dto';
 import {
@@ -59,6 +60,7 @@ export class PoliciesController {
   }
 
   @Get('agents/:agentId/policies')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'List policy versions for an agent (newest first)' })
   @ApiOkResponse({ type: PolicyResponseDto, isArray: true })
   async list(
@@ -121,6 +123,7 @@ export class PoliciesController {
   }
 
   @Get('policies/:id')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'Get one policy version by id' })
   @ApiOkResponse({ type: PolicyResponseDto })
   async get(
