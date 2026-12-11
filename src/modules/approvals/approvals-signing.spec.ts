@@ -1,4 +1,10 @@
-import { Wallet } from 'ethers';
+import {
+  BaseWallet,
+  TypedDataEncoder,
+  Wallet,
+  concat,
+  keccak256,
+} from 'ethers';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { paymentApprovalDomain } from '../../infrastructure/blockchain/v2/payment-approval-typed-data';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
@@ -10,6 +16,34 @@ import type { ApprovalSigningContextPort } from './ports/approval-signing.port';
 const PAYMENT_MANAGER_ADDR = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
 const PAY_TO = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const USDC_ADDR = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+
+/**
+ * Signs an API signing payload the way a browser wallet does (eth_signTypedData_v4): the domain
+ * is hashed with the payload's own `types.EIP712Domain`, so a missing or wrong entry fails here.
+ */
+async function signLikeWallet(
+  wallet: BaseWallet,
+  payload: {
+    domain: Record<string, unknown>;
+    types: Record<string, Array<{ name: string; type: string }>>;
+    message: Record<string, unknown>;
+  },
+): Promise<string> {
+  const { EIP712Domain: domainType, ...messageTypes } = payload.types;
+  if (!domainType) throw new Error('signing payload has no EIP712Domain type');
+  const digest = keccak256(
+    concat([
+      '0x1901',
+      TypedDataEncoder.hashStruct(
+        'EIP712Domain',
+        { EIP712Domain: domainType },
+        payload.domain,
+      ),
+      TypedDataEncoder.from(messageTypes).hash(payload.message),
+    ]),
+  );
+  return wallet.signingKey.sign(digest).serialized;
+}
 
 describe('Signed approvals (ADR-0018 B7)', () => {
   const workspaceAccess: WorkspaceAccess = {
@@ -100,11 +134,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
     );
     expect(payload.message.expiresAt).toBe(String(expectedExpirySec));
 
-    const sig = await approverWallet.signTypedData(
-      payload.domain,
-      payload.types,
-      payload.message,
-    );
+    const sig = await signLikeWallet(approverWallet, payload);
 
     const approved = await service.approve({
       workspaceId: 'ws_1',
@@ -151,11 +181,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
     });
 
     const otherWallet = Wallet.createRandom();
-    const wrongSig = await otherWallet.signTypedData(
-      payload.domain,
-      payload.types,
-      payload.message,
-    );
+    const wrongSig = await signLikeWallet(otherWallet, payload);
 
     await expect(
       service.approve({
@@ -183,11 +209,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
       approvalId: 'appr_1',
       now,
     });
-    const sig = await approverWallet.signTypedData(
-      payload.domain,
-      payload.types,
-      payload.message,
-    );
+    const sig = await signLikeWallet(approverWallet, payload);
 
     await expect(
       service.approve({
@@ -226,11 +248,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
       approvalId: 'appr_1',
       now,
     });
-    return approverWallet.signTypedData(
-      payload.domain,
-      payload.types,
-      payload.message,
-    );
+    return signLikeWallet(approverWallet, payload);
   }
 
   it('rejects a signature over a different amount than the payment (tampered amount)', async () => {

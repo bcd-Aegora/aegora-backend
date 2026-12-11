@@ -18,7 +18,16 @@ jest.mock('../../database/prisma.service', () => ({
 }));
 
 import { ConfigService } from '@nestjs/config';
-import { BaseWallet, Contract, JsonRpcProvider, Wallet, ethers } from 'ethers';
+import {
+  BaseWallet,
+  Contract,
+  JsonRpcProvider,
+  TypedDataEncoder,
+  Wallet,
+  concat,
+  ethers,
+  keccak256,
+} from 'ethers';
 import path from 'node:path';
 import { ErrorCodes } from '../../../app/errors/error-codes';
 import { ApplyChainSyncService } from '../../../modules/chain-sync/application/apply-chain-sync.service';
@@ -134,6 +143,34 @@ function paymentV2Config(
     fromBlock: 0,
     ...overrides,
   };
+}
+
+/**
+ * Signs an API signing payload the way a browser wallet does (eth_signTypedData_v4): the domain
+ * is hashed with the payload's own `types.EIP712Domain`, so a missing or wrong entry fails here.
+ */
+async function signLikeWallet(
+  wallet: BaseWallet,
+  payload: {
+    domain: Record<string, unknown>;
+    types: Record<string, Array<{ name: string; type: string }>>;
+    message: Record<string, unknown>;
+  },
+): Promise<string> {
+  const { EIP712Domain: domainType, ...messageTypes } = payload.types;
+  if (!domainType) throw new Error('signing payload has no EIP712Domain type');
+  const digest = keccak256(
+    concat([
+      '0x1901',
+      TypedDataEncoder.hashStruct(
+        'EIP712Domain',
+        { EIP712Domain: domainType },
+        payload.domain,
+      ),
+      TypedDataEncoder.from(messageTypes).hash(payload.message),
+    ]),
+  );
+  return wallet.signingKey.sign(digest).serialized;
 }
 
 describe('Protocol V2 wiring against Anvil', () => {
@@ -1376,11 +1413,7 @@ describe('Signed REVIEW approvals (ADR-0018 B7) against Anvil', () => {
       approvalId: flow.approvalId,
       now,
     });
-    const signature = await harness().approver.signTypedData(
-      payload.domain,
-      payload.types,
-      payload.message,
-    );
+    const signature = await signLikeWallet(harness().approver, payload);
     await flow.service.approve({
       workspaceId: f.workspaceId,
       userSubject: APPROVER_SUBJECT,
@@ -1558,11 +1591,7 @@ describe('Signed REVIEW approvals (ADR-0018 B7) against Anvil', () => {
         userSubject: APPROVER_SUBJECT,
         approvalId: flow.approvalId,
       });
-      const signature = await h.approver.signTypedData(
-        payload.domain,
-        payload.types,
-        payload.message,
-      );
+      const signature = await signLikeWallet(h.approver, payload);
       await expect(
         flow.service.approve({
           workspaceId: f.workspaceId,

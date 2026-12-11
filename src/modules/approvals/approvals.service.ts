@@ -51,6 +51,14 @@ export type ApprovalSigningPayload = {
   message: Record<string, string>;
 };
 
+/** The domain fields of `paymentApprovalDomain`, in EIP-712 order, as wallets expect them. */
+const EIP712_DOMAIN_TYPE = [
+  { name: 'name', type: 'string' },
+  { name: 'version', type: 'string' },
+  { name: 'chainId', type: 'uint256' },
+  { name: 'verifyingContract', type: 'address' },
+] as const;
+
 @Injectable()
 export class ApprovalsService {
   constructor(
@@ -167,6 +175,9 @@ export class ApprovalsService {
         verifyingContract: String(ctx.domain.verifyingContract),
       },
       types: {
+        // Wallets (eth_signTypedData_v4) hash the domain from this entry; without it MetaMask
+        // signs an empty domain and the signature recovers to a different address.
+        EIP712Domain: EIP712_DOMAIN_TYPE.map((f) => ({ ...f })),
         PaymentApproval: PAYMENT_APPROVAL_TYPES.PaymentApproval.map((f) => ({
           name: f.name,
           type: f.type,
