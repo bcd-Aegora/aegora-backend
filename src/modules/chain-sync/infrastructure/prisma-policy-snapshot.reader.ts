@@ -40,15 +40,27 @@ function toSnapshot(row: {
     !Array.isArray(row.policyJson)
       ? (row.policyJson as Record<string, unknown>)
       : {};
-  const perTx = rules.perTransactionMaxBaseUnits;
+  // Missing or malformed fields read as the most restrictive value.
   return {
     id: row.id,
     agentId: row.agentId,
     workspaceId: row.workspaceId,
     version: row.version,
     policyHash: row.policyHash,
-    perTransactionMaxBaseUnits:
-      typeof perTx === 'string' && perTx.length > 0 ? perTx : '0',
+    perTransactionMaxBaseUnits: amountOrZero(rules.perTransactionMaxBaseUnits),
+    approvalThresholdBaseUnits: amountOrZero(rules.approvalThresholdBaseUnits),
+    allowedAssets: stringList(rules.allowedAssets),
+    allowedNetworks: stringList(rules.allowedNetworks),
     expiresAt: row.expiresAt,
   };
+}
+
+function amountOrZero(value: unknown): string {
+  return typeof value === 'string' && /^\d+$/.test(value) ? value : '0';
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
 }

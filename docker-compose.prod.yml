@@ -94,6 +94,8 @@ services:
       PAYMENT_AUTHORIZER_PRIVATE_KEY: "${PAYMENT_AUTHORIZER_PRIVATE_KEY:-}"
       SETTLEMENT_SIGNER_PRIVATE_KEY: "${SETTLEMENT_SIGNER_PRIVATE_KEY:-}"
       EVIDENCE_ANCHOR_PRIVATE_KEY: "${EVIDENCE_ANCHOR_PRIVATE_KEY:-}"
+      REGISTRAR_PRIVATE_KEY: "${REGISTRAR_PRIVATE_KEY:-}"
+      AEGORA_ASSET_ADDRESS_MAP: "${AEGORA_ASSET_ADDRESS_MAP:-}"
       INVITE_EMAIL_ADAPTER: "${INVITE_EMAIL_ADAPTER:-disabled}"
       # Required when INVITE_EMAIL_ADAPTER=mailgun (validateEnv fails startup if missing).
       # MAILGUN_API_KEY is a secret: keep it only in the git-ignored .env.production / secret store.

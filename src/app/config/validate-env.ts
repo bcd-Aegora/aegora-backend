@@ -259,7 +259,15 @@ function validateProtocolV2(
     'CHAIN_ID',
     'AEGORA_DEPLOYMENT_MANIFEST_PATH',
     ...(modes.paymentsOnChain
-      ? ['PAYMENT_AUTHORIZER_PRIVATE_KEY', 'SETTLEMENT_SIGNER_PRIVATE_KEY']
+      ? [
+          'PAYMENT_AUTHORIZER_PRIVATE_KEY',
+          'SETTLEMENT_SIGNER_PRIVATE_KEY',
+          // Registry sync (ADR-0017): V2 payments need agents, policies and
+          // providers on chain, written by their own REGISTRAR_ROLE key.
+          'REGISTRAR_PRIVATE_KEY',
+          // Settlement and Registry sync must agree on each asset's address.
+          'AEGORA_ASSET_ADDRESS_MAP',
+        ]
       : []),
     ...(modes.evidenceOnChain ? ['EVIDENCE_ANCHOR_PRIVATE_KEY'] : []),
   ];
@@ -278,6 +286,10 @@ function validateProtocolV2(
     throw new Error(
       'Invalid environment: AEGORA_V2_DEPLOYMENT_BLOCK must be a non-negative integer',
     );
+  }
+
+  if (modes.paymentsOnChain) {
+    validateAssetAddressMap(value('AEGORA_ASSET_ADDRESS_MAP'));
   }
 
   // Each on-chain role has its own key, as the V2 deploy requires. The adapters
@@ -299,6 +311,40 @@ function validateProtocolV2(
           `Invalid environment: ${keyNames[i]} and ${keyNames[j]} must be different keys`,
         );
       }
+    }
+  }
+}
+
+/**
+ * The asset map is JSON such as {"eip155:84532:USDC":"0x036C..."}. Every value
+ * must be an address: an entry that is silently dropped would leave its asset
+ * without on-chain limits.
+ */
+function validateAssetAddressMap(raw: string): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      'Invalid environment: AEGORA_ASSET_ADDRESS_MAP must be a JSON object',
+    );
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(
+      'Invalid environment: AEGORA_ASSET_ADDRESS_MAP must be a JSON object',
+    );
+  }
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  if (entries.length === 0) {
+    throw new Error(
+      'Invalid environment: AEGORA_ASSET_ADDRESS_MAP must map at least one asset',
+    );
+  }
+  for (const [key, address] of entries) {
+    if (typeof address !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      throw new Error(
+        `Invalid environment: AEGORA_ASSET_ADDRESS_MAP entry "${key}" must be a 0x-prefixed 20-byte address`,
+      );
     }
   }
 }
