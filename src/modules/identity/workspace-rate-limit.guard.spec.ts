@@ -7,6 +7,7 @@ import {
 } from '@nestjs/throttler';
 import type { AuthenticatedRequest } from './oidc-auth.guard';
 import type { WorkspaceAccess } from './ports/workspace-access.port';
+import { workspaceRateLimitOptions } from './workspace-rate-limit.config';
 import { WorkspaceRateLimitGuard } from './workspace-rate-limit.guard';
 
 const LIMIT = 2;
@@ -35,11 +36,14 @@ function membership(members: Record<string, string[]>): WorkspaceAccess {
   };
 }
 
-function createGuard(members: Record<string, string[]>) {
+function createGuard(
+  members: Record<string, string[]>,
+  guardOptions: ThrottlerModuleOptions = options,
+) {
   const storage = new ThrottlerStorageService();
   storages.push(storage);
   return new WorkspaceRateLimitGuard(
-    options,
+    guardOptions,
     storage,
     new Reflector(),
     membership(members),
@@ -49,9 +53,10 @@ function createGuard(members: Record<string, string[]>) {
 function callFrom(
   subject: string | null,
   workspaceId: string | null,
+  method = 'POST',
 ): { context: ExecutionContext; res: FakeResponse } {
   const req = {
-    method: 'POST',
+    method,
     url: '/preflight',
     headers: workspaceId ? { 'x-workspace-id': workspaceId } : {},
     user: subject ? { subject } : undefined,
@@ -128,5 +133,66 @@ describe('WorkspaceRateLimitGuard', () => {
         guard.canActivate(callFrom(null, null).context),
       ).resolves.toBe(true);
     }
+  });
+
+  describe('separate read and write allowances', () => {
+    const split = workspaceRateLimitOptions({
+      readsPerMinute: '3',
+      writesPerMinute: '2',
+    });
+
+    it('does not let reads use up the write allowance', async () => {
+      const guard = createGuard({ alice: ['ws-1'] }, split);
+
+      for (let i = 0; i < 3; i += 1) {
+        await expect(
+          guard.canActivate(callFrom('alice', 'ws-1', 'GET').context),
+        ).resolves.toBe(true);
+      }
+      await expect(
+        guard.canActivate(callFrom('alice', 'ws-1', 'GET').context),
+      ).rejects.toBeInstanceOf(ThrottlerException);
+
+      await expect(
+        guard.canActivate(callFrom('alice', 'ws-1', 'POST').context),
+      ).resolves.toBe(true);
+    });
+
+    it('still caps writes at their own limit, with the standard Retry-After', async () => {
+      const guard = createGuard({ alice: ['ws-1'] }, split);
+
+      for (let i = 0; i < 2; i += 1) {
+        await expect(
+          guard.canActivate(callFrom('alice', 'ws-1', 'PATCH').context),
+        ).resolves.toBe(true);
+      }
+      const blocked = callFrom('alice', 'ws-1', 'DELETE');
+      await expect(guard.canActivate(blocked.context)).rejects.toBeInstanceOf(
+        ThrottlerException,
+      );
+      const headers = [
+        ...blocked.res.header.mock.calls,
+        ...blocked.res.setHeader.mock.calls,
+      ].map(([name]) => name);
+      expect(headers).toContain('Retry-After');
+
+      await expect(
+        guard.canActivate(callFrom('alice', 'ws-1', 'GET').context),
+      ).resolves.toBe(true);
+    });
+
+    it('shares each allowance across everyone in the workspace', async () => {
+      const guard = createGuard({ alice: ['ws-1'], bob: ['ws-1'] }, split);
+
+      await expect(
+        guard.canActivate(callFrom('alice', 'ws-1', 'POST').context),
+      ).resolves.toBe(true);
+      await expect(
+        guard.canActivate(callFrom('bob', 'ws-1', 'POST').context),
+      ).resolves.toBe(true);
+      await expect(
+        guard.canActivate(callFrom('alice', 'ws-1', 'POST').context),
+      ).rejects.toBeInstanceOf(ThrottlerException);
+    });
   });
 });

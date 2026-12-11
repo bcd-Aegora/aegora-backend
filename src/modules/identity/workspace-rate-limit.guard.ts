@@ -13,9 +13,11 @@ import {
   type WorkspaceAccess,
 } from './ports/workspace-access.port';
 import { readWorkspaceId } from './workspace-context';
+import { rateLimitClass } from './workspace-rate-limit.config';
 
 /**
- * Limits authenticated requests per workspace. Must run after OidcAuthGuard.
+ * Limits authenticated requests per workspace, with separate allowances for
+ * reads and writes. Must run after OidcAuthGuard.
  *
  * The workspace header is set by the caller, so it is trusted only after
  * membership is confirmed. Any other request counts against the caller's own
@@ -56,12 +58,15 @@ export class WorkspaceRateLimitGuard extends ThrottlerGuard {
     return `user:${subject}`;
   }
 
-  /** One bucket per tracker across all routes, not one per route. */
+  /**
+   * One bucket per tracker across all routes, not one per route, and separate
+   * buckets for reads and writes (see workspace-rate-limit.config.ts).
+   */
   protected override generateKey(
-    _context: ExecutionContext,
+    context: ExecutionContext,
     tracker: string,
     name: string,
   ): string {
-    return `${name}:${tracker}`;
+    return `${name}:${tracker}:${rateLimitClass(context)}`;
   }
 }
