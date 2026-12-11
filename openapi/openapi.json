@@ -159,6 +159,85 @@
         ]
       }
     },
+    "/v1/workspaces/{workspaceId}": {
+      "patch": {
+        "operationId": "MembershipsController_renameWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Rename a workspace (OWNER only)",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "delete": {
+        "operationId": "MembershipsController_deleteWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Delete an empty workspace (OWNER only)",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/workspaces/{workspaceId}/members": {
       "get": {
         "operationId": "MembershipsController_listMembers",
@@ -340,6 +419,259 @@
         "summary": "Remove a member",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspaceId}/members/{membershipId}/resend-invite": {
+      "post": {
+        "operationId": "MembershipsController_resendInvite",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "membershipId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "workspace-id": []
+          }
+        ],
+        "summary": "Resend an invite email for a pending membership",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/api-keys": {
+      "post": {
+        "operationId": "ApiKeysController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiKeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedApiKeyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a scoped API key (secret returned once)",
+        "tags": [
+          "api-keys"
+        ]
+      },
+      "get": {
+        "operationId": "ApiKeysController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKeySummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List API keys in the workspace",
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/v1/api-keys/{id}": {
+      "delete": {
+        "operationId": "ApiKeysController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke an API key",
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/v1/webhooks": {
+      "post": {
+        "operationId": "WebhooksController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedWebhookDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register an outbound webhook endpoint (signing secret returned once)",
+        "tags": [
+          "webhooks"
+        ]
+      },
+      "get": {
+        "operationId": "WebhooksController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List registered webhooks in the workspace",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/v1/webhooks/{id}": {
+      "delete": {
+        "operationId": "WebhooksController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a webhook subscription",
+        "tags": [
+          "webhooks"
         ]
       }
     },
@@ -701,6 +1033,46 @@
           }
         ],
         "summary": "List policy versions for an agent (newest first)",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/policies/simulate": {
+      "post": {
+        "operationId": "PoliciesController_simulate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulatePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatePolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dry-run draft policy rules against a sample payment request (no side effects)",
         "tags": [
           "policies"
         ]
@@ -1441,6 +1813,74 @@
         ]
       }
     },
+    "/v1/approvers": {
+      "get": {
+        "operationId": "ApproversController_getApprovers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproverSetResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the REVIEW approver set and threshold (owner only)",
+        "tags": [
+          "approvers"
+        ]
+      },
+      "put": {
+        "operationId": "ApproversController_replaceApprovers",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceApproversDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplaceApproversResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the REVIEW approver set and threshold; the Registry is reconciled asynchronously (owner only)",
+        "tags": [
+          "approvers"
+        ]
+      }
+    },
     "/v1/payments/settle": {
       "post": {
         "operationId": "PaymentsController_settle",
@@ -1997,6 +2437,211 @@
           "role"
         ]
       },
+      "CreateApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Trading bot production key"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "agent_123"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CreatedApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPrefix": {
+            "type": "string",
+            "example": "agk_live_a1b2c3d"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "secretKey": {
+            "type": "string",
+            "description": "Full secret key. Shown once at creation and never persisted in plaintext."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agentId",
+          "keyPrefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt",
+          "secretKey"
+        ]
+      },
+      "ApiKeySummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPrefix": {
+            "type": "string",
+            "example": "agk_live_a1b2c3d"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agentId",
+          "keyPrefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt"
+        ]
+      },
+      "CreateWebhookDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://api.example.com/webhooks/aegora"
+          },
+          "events": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "approval.approved",
+                "approval.rejected",
+                "payment.settled"
+              ]
+            },
+            "example": [
+              "approval.approved",
+              "payment.settled"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "events"
+        ]
+      },
+      "CreatedWebhookDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "secretPrefix": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "signingSecret": {
+            "type": "string",
+            "description": "HMAC-SHA256 signing secret. Shown once at creation."
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "events",
+          "secretPrefix",
+          "active",
+          "createdAt",
+          "signingSecret"
+        ]
+      },
+      "WebhookSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "secretPrefix": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "events",
+          "secretPrefix",
+          "active",
+          "createdAt"
+        ]
+      },
       "CreateAgentDto": {
         "type": "object",
         "properties": {
@@ -2321,6 +2966,102 @@
           "expiresAt",
           "createdBySubject",
           "createdAt"
+        ]
+      },
+      "SimulatePolicyRequestDto": {
+        "type": "object",
+        "properties": {
+          "amountBaseUnits": {
+            "type": "string",
+            "example": "150000",
+            "description": "Integer base units as string"
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDC"
+          },
+          "network": {
+            "type": "string",
+            "example": "eip155:84532"
+          },
+          "providerId": {
+            "type": "string",
+            "example": "prov_demo"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "example": "market-data"
+          }
+        },
+        "required": [
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "providerId"
+        ]
+      },
+      "SimulatePolicyDto": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/PolicyRulesDto"
+          },
+          "request": {
+            "$ref": "#/components/schemas/SimulatePolicyRequestDto"
+          },
+          "spentTodayBaseUnits": {
+            "type": "string",
+            "example": "0"
+          },
+          "spentMonthBaseUnits": {
+            "type": "string",
+            "example": "0"
+          },
+          "requestsInLastHour": {
+            "type": "number",
+            "minimum": 0,
+            "example": 0
+          },
+          "providerVerified": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "rules",
+          "request"
+        ]
+      },
+      "SimulatePolicyResponseDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "ALLOW",
+              "REVIEW",
+              "BLOCK"
+            ]
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policyHash": {
+            "type": "string"
+          },
+          "evaluatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reasonCodes",
+          "policyHash",
+          "evaluatedAt"
         ]
       },
       "DecisionCountsResponseDto": {
@@ -2883,6 +3624,124 @@
             "description": "Optional note recorded with the human decision"
           }
         }
+      },
+      "ApproverSetResponseDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "example": "ws_123"
+          },
+          "threshold": {
+            "type": "number",
+            "nullable": true,
+            "example": 1,
+            "description": "Null until a threshold has been set."
+          },
+          "approvers": {
+            "example": [
+              "0x1111111111111111111111111111111111111111"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "threshold",
+          "approvers"
+        ]
+      },
+      "ReplaceApproversDto": {
+        "type": "object",
+        "properties": {
+          "approvers": {
+            "minItems": 1,
+            "maxItems": 16,
+            "example": [
+              "0x1111111111111111111111111111111111111111"
+            ],
+            "description": "The complete desired approver set. Addresses not listed are deactivated.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 16,
+            "example": 1,
+            "description": "Signatures required for a REVIEW approval. Must not exceed the number of approvers."
+          }
+        },
+        "required": [
+          "approvers",
+          "threshold"
+        ]
+      },
+      "ChainSyncStatusResponseDto": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "example": "b1f0c0de-3a7e-4f8e-9d0b-6f2a1c9e7d10"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PROCESSING",
+              "SUCCEEDED",
+              "FAILED",
+              "SUPERSEDED",
+              "SKIPPED"
+            ]
+          }
+        },
+        "required": [
+          "jobId",
+          "status"
+        ]
+      },
+      "ReplaceApproversResponseDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "example": "ws_123"
+          },
+          "threshold": {
+            "type": "number",
+            "nullable": true,
+            "example": 1,
+            "description": "Null until a threshold has been set."
+          },
+          "approvers": {
+            "example": [
+              "0x1111111111111111111111111111111111111111"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chainSync": {
+            "description": "Registry reconcile job. PENDING until the worker applies it; SKIPPED when PAYMENT_MANAGER_MODE is not rpc-v2.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChainSyncStatusResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "workspaceId",
+          "threshold",
+          "approvers"
+        ]
       },
       "SettlePaymentDto": {
         "type": "object",

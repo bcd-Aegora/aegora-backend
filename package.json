@@ -24,7 +24,7 @@
     "test:debug": "node --inspect-brk --experimental-vm-modules -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand",
     "test:integration": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand src/infrastructure/blockchain/chain.integration.spec.ts",
-    "test:integration:v2": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand src/infrastructure/blockchain/v2/protocol-v2.integration.spec.ts",
+    "test:integration:v2": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand src/infrastructure/blockchain/v2/protocol-v2.integration.spec.ts src/infrastructure/blockchain/v2/registry-v2-approvers.integration.spec.ts",
     "test:db": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-db.json --runInBand",
     "test:ci": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --ci --runInBand",
     "test:sdk": "npm --prefix packages/aegora-agent-sdk test",
