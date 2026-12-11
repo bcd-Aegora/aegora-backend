@@ -56,6 +56,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
   let isRpcV2: boolean;
   let isActiveOnChain: boolean;
   let syncPending: boolean;
+  let linkedWallet: string | null;
   let signingContext: ApprovalSigningContextPort;
   let service: ApprovalsService;
 
@@ -65,6 +66,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
     isRpcV2 = true;
     isActiveOnChain = true;
     syncPending = false;
+    linkedWallet = approverWallet.address;
 
     signingContext = {
       isRpcV2Mode: () => isRpcV2,
@@ -81,7 +83,7 @@ describe('Signed approvals (ADR-0018 B7)', () => {
         requestFingerprint: `0x${'cd'.repeat(32)}`,
         domain: paymentApprovalDomain(84532, PAYMENT_MANAGER_ADDR),
       }),
-      getCallerLinkedWallet: async () => approverWallet.address,
+      getCallerLinkedWallet: async () => linkedWallet,
       checkOnChainApprover: async () => ({
         isActiveOnChain,
         syncPending,
@@ -195,6 +197,55 @@ describe('Signed approvals (ADR-0018 B7)', () => {
       code: ErrorCodes.APPROVAL_SIGNATURE_INVALID,
       httpStatus: 400,
     });
+  });
+
+  it('refuses a signing payload with 400 APPROVAL_WALLET_NOT_LINKED when the caller has no linked wallet', async () => {
+    const now = new Date('2026-12-11T12:00:00.000Z');
+    await seedPendingApproval(now);
+    linkedWallet = null;
+
+    await expect(
+      service.getSigningPayload({
+        workspaceId: 'ws_1',
+        userSubject: 'auth0|owner',
+        approvalId: 'appr_1',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.APPROVAL_WALLET_NOT_LINKED,
+      httpStatus: 400,
+    });
+    // No payload was issued, so the approval's authorization window was not started.
+    expect(
+      (await repo.findById('appr_1'))?.authorizationExpiresAt ?? null,
+    ).toBeNull();
+  });
+
+  it('refuses approval with 400 APPROVAL_WALLET_NOT_LINKED, not APPROVAL_SIGNATURE_INVALID, when the wallet was unlinked after signing', async () => {
+    const now = new Date('2026-12-11T12:00:00.000Z');
+    await seedPendingApproval(now);
+    const payload = await service.getSigningPayload({
+      workspaceId: 'ws_1',
+      userSubject: 'auth0|owner',
+      approvalId: 'appr_1',
+      now,
+    });
+    const sig = await signLikeWallet(approverWallet, payload);
+    linkedWallet = null;
+
+    await expect(
+      service.approve({
+        workspaceId: 'ws_1',
+        userSubject: 'auth0|owner',
+        approvalId: 'appr_1',
+        signature: sig,
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.APPROVAL_WALLET_NOT_LINKED,
+      httpStatus: 400,
+    });
+    expect((await repo.findById('appr_1'))?.status).toBe('PENDING');
   });
 
   it('rejects unregistered on-chain approver with 409 APPROVER_NOT_REGISTERED and retry hint when sync is pending', async () => {
