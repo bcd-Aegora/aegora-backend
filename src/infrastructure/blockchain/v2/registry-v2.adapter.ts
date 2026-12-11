@@ -14,6 +14,19 @@ const CONTRACT = 'AegoraRegistry';
 /** Matches `AegoraPaymentManager.MAX_APPROVERS`. */
 const MAX_APPROVERS = 16;
 
+/**
+ * The chain already holds the requested state, which is what makes these
+ * writes idempotent. The original transaction is not looked up: that needs a
+ * log scan from the deployment block, which public RPCs refuse or make slow
+ * (Base Sepolia's allows 200 blocks per request), and its hash is only
+ * informational here.
+ */
+const ALREADY_ON_CHAIN: ChainWriteResult = Object.freeze({
+  txHash: null,
+  blockNumber: 0,
+  alreadyDone: true,
+});
+
 /** On-chain `IAegoraRegistry.EntityStatus` values (`None` is 0 and is never a target state). */
 const STATUS_CODE: Record<ManagedEntityStatus, number> = {
   ACTIVE: 1,
@@ -71,12 +84,7 @@ export class RegistryV2Adapter {
           'registerAgent',
         );
       }
-      return this.writer.findEvent(
-        this.registry,
-        'AgentRegistered',
-        [agentId],
-        (args) => String(args.metadataHash).toLowerCase() === metadataHash,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'registerAgent', [
       workspaceId,
@@ -93,12 +101,7 @@ export class RegistryV2Adapter {
     const desired = STATUS_CODE[input.status];
     const agent = await this.registry.getAgent(agentId);
     if (Number(agent.status) === desired) {
-      return this.writer.findEvent(
-        this.registry,
-        'AgentStatusChanged',
-        [agentId],
-        (args) => Number(args.to) === desired,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setAgentStatus', [
       agentId,
@@ -124,14 +127,7 @@ export class RegistryV2Adapter {
       current.autonomousLimitBaseUnits === input.autonomousLimit
     ) {
       // `asset` is an indexed address, so the topic is the zero-padded word, not the address string.
-      return this.writer.findEvent(
-        this.registry,
-        'AgentAssetLimitsSet',
-        [agentId, ethers.zeroPadValue(asset, 32)],
-        (args) =>
-          BigInt(args.hardLimitBaseUnits) === input.hardLimit &&
-          BigInt(args.autonomousLimitBaseUnits) === input.autonomousLimit,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setAgentAssetLimits', [
       agentId,
@@ -184,14 +180,7 @@ export class RegistryV2Adapter {
           'registerProvider',
         );
       }
-      return this.writer.findEvent(
-        this.registry,
-        'ProviderRegistered',
-        [workspaceId, providerId],
-        (args) =>
-          String(args.payTo).toLowerCase() === payTo.toLowerCase() &&
-          String(args.metadataHash).toLowerCase() === metadataHash,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'registerProvider', [
       workspaceId,
@@ -214,12 +203,7 @@ export class RegistryV2Adapter {
       providerId: input.providerId,
     });
     if (provider.status === desired) {
-      return this.writer.findEvent(
-        this.registry,
-        'ProviderStatusChanged',
-        [workspaceId, providerId],
-        (args) => Number(args.to) === desired,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setProviderStatus', [
       workspaceId,
@@ -248,12 +232,7 @@ export class RegistryV2Adapter {
       );
     }
     if (provider.payTo.toLowerCase() === payTo.toLowerCase()) {
-      return this.writer.findEvent(
-        this.registry,
-        'ProviderPayToUpdated',
-        [workspaceId, providerId],
-        (args) => String(args.newPayTo).toLowerCase() === payTo.toLowerCase(),
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setProviderPayTo', [
       workspaceId,
@@ -294,14 +273,7 @@ export class RegistryV2Adapter {
       BigInt(policy.version) === input.version &&
       BigInt(policy.expiresAt) === input.expiresAt
     ) {
-      return this.writer.findEvent(
-        this.registry,
-        'PolicyAnchored',
-        [agentId],
-        (args) =>
-          String(args.policyHash).toLowerCase() === policyHash &&
-          BigInt(args.version) === input.version,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'anchorPolicy', [
       agentId,
@@ -322,12 +294,7 @@ export class RegistryV2Adapter {
       !policy.revoked &&
       BigInt(policy.expiresAt) === input.expiresAt
     ) {
-      return this.writer.findEvent(
-        this.registry,
-        'PolicyExpiryChanged',
-        [agentId],
-        (args) => BigInt(args.expiresAt) === input.expiresAt,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setPolicyExpiry', [
       agentId,
@@ -339,12 +306,7 @@ export class RegistryV2Adapter {
     const agentId = toAgentBytes32(input.agentId);
     const policy = await this.registry.getPolicy(agentId);
     if (policy.exists && policy.revoked) {
-      return this.writer.findEvent(
-        this.registry,
-        'PolicyRevoked',
-        [agentId],
-        () => true,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'revokePolicy', [agentId]);
   }
@@ -371,12 +333,7 @@ export class RegistryV2Adapter {
     );
     if (current === input.active) {
       // `approver` is indexed, so the topic is the zero-padded word.
-      return this.writer.findEvent(
-        this.registry,
-        'WorkspaceApproverSet',
-        [workspaceId, ethers.zeroPadValue(approver, 32)],
-        (args) => Boolean(args.active) === input.active,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setWorkspaceApprover', [
       workspaceId,
@@ -404,12 +361,7 @@ export class RegistryV2Adapter {
       await this.registry.getWorkspaceApprovalThreshold(workspaceId),
     );
     if (current === input.threshold) {
-      return this.writer.findEvent(
-        this.registry,
-        'WorkspaceApprovalThresholdSet',
-        [workspaceId],
-        (args) => Number(args.threshold) === input.threshold,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(
       this.registry,
@@ -430,12 +382,7 @@ export class RegistryV2Adapter {
     const asset = ethers.getAddress(input.asset);
     const current = Boolean(await this.registry.isAssetAllowed(asset));
     if (current === input.allowed) {
-      return this.writer.findEvent(
-        this.registry,
-        'AssetAllowlistUpdated',
-        [ethers.zeroPadValue(asset, 32)],
-        (args) => Boolean(args.allowed) === input.allowed,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setAssetAllowed', [
       asset,
@@ -451,12 +398,7 @@ export class RegistryV2Adapter {
     const hook = ethers.getAddress(input.hook);
     const current = Boolean(await this.registry.isHookAllowed(hook));
     if (current === input.allowed) {
-      return this.writer.findEvent(
-        this.registry,
-        'HookAllowlistUpdated',
-        [ethers.zeroPadValue(hook, 32)],
-        (args) => Boolean(args.allowed) === input.allowed,
-      );
+      return ALREADY_ON_CHAIN;
     }
     return this.writer.send(this.registry, CONTRACT, 'setHookAllowed', [
       hook,

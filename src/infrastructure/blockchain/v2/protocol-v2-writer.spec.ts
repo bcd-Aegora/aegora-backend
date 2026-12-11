@@ -189,6 +189,7 @@ describe('ProtocolV2Writer', () => {
       metadataHash,
     ]);
     const provider = {
+      getBlockNumber: jest.fn(async () => 150),
       getLogs: jest.fn(async () => [
         {
           topics: encoded.topics,
@@ -213,13 +214,91 @@ describe('ProtocolV2Writer', () => {
       blockNumber: 5,
       alreadyDone: true,
     });
-    expect(provider.getLogs).toHaveBeenCalledWith(
-      expect.objectContaining({
-        address: REGISTRY,
-        fromBlock: 0,
-        topics: [event.topicHash, workspaceId, providerId],
-      }),
+    expect(provider.getLogs).toHaveBeenCalledWith({
+      address: REGISTRY,
+      fromBlock: 0,
+      toBlock: 150,
+      topics: [event.topicHash, workspaceId, providerId],
+    });
+  });
+
+  it('pages log lookups newest first in ranges the RPC accepts, and stops at the first match', async () => {
+    const event = iface.getEvent('ProviderRegistered');
+    if (!event) throw new Error('fixture: ProviderRegistered missing');
+    const encoded = iface.encodeEventLog(event, [
+      ethers.id('ws_1'),
+      ethers.id('prov_1'),
+      '0x4444444444444444444444444444444444444444',
+      ethers.id('meta'),
+    ]);
+    const windows: Array<[number, number]> = [];
+    const provider = {
+      getBlockNumber: jest.fn(async () => 1_000),
+      getLogs: jest.fn(
+        async (filter: { fromBlock: number; toBlock: number }) => {
+          windows.push([filter.fromBlock, filter.toBlock]);
+          return filter.fromBlock <= 550 && 550 <= filter.toBlock
+            ? [{ ...encoded, transactionHash: '0xfound', blockNumber: 550 }]
+            : [];
+        },
+      ),
+    };
+    const writer = new ProtocolV2Writer({
+      provider: provider as unknown as JsonRpcProvider,
+      signer: { getAddress: async () => SIGNER } as unknown as Wallet,
+      fromBlock: 100,
+      logRangeBlocks: 200,
+    });
+
+    const result = await writer.findEvent(
+      registryWith({}),
+      'ProviderRegistered',
+      [],
+      () => true,
     );
+
+    expect(result).toEqual({
+      txHash: '0xfound',
+      blockNumber: 550,
+      alreadyDone: true,
+    });
+    expect(windows).toEqual([
+      [801, 1_000],
+      [601, 800],
+      [401, 600],
+    ]);
+  });
+
+  it('scans back to the deployment block and returns no hash when nothing matches', async () => {
+    const windows: Array<[number, number]> = [];
+    const provider = {
+      getBlockNumber: jest.fn(async () => 450),
+      getLogs: jest.fn(
+        async (filter: { fromBlock: number; toBlock: number }) => {
+          windows.push([filter.fromBlock, filter.toBlock]);
+          return [];
+        },
+      ),
+    };
+    const writer = new ProtocolV2Writer({
+      provider: provider as unknown as JsonRpcProvider,
+      signer: { getAddress: async () => SIGNER } as unknown as Wallet,
+      fromBlock: 100,
+      logRangeBlocks: 200,
+    });
+
+    expect(
+      await writer.findEvent(
+        registryWith({}),
+        'ProviderRegistered',
+        [],
+        () => true,
+      ),
+    ).toEqual({ txHash: null, blockNumber: 0, alreadyDone: true });
+    expect(windows).toEqual([
+      [251, 450],
+      [100, 250],
+    ]);
   });
 
   it('rejects an invalid fromBlock', () => {
