@@ -65,6 +65,49 @@ describe('OidcAuthGuard', () => {
     });
     expect(JSON.stringify(request.user)).not.toContain('secret-token');
   });
+
+  it('records a user token as the auth method', async () => {
+    getAllAndOverride.mockReturnValue(false);
+    verify.mockResolvedValue({ subject: 'user-1' });
+    const request: Record<string, unknown> = {
+      headers: { authorization: 'Bearer user-token' },
+    };
+
+    await guard.canActivate(httpContext(request));
+
+    expect(request.authMethod).toBe('user_token');
+    expect(request.bearerToken).toBe('user-token');
+  });
+
+  it('records an API key as the auth method, not a user token', async () => {
+    getAllAndOverride.mockReturnValue(false);
+    const apiKeyVerify = jest.fn().mockResolvedValue({ subject: 'creator-1' });
+    const keyGuard = new OidcAuthGuard(
+      reflector,
+      { verify },
+      { verify: apiKeyVerify },
+    );
+    const request: Record<string, unknown> = {
+      headers: { authorization: 'Bearer agk_live_abc' },
+    };
+
+    await keyGuard.canActivate(httpContext(request));
+
+    expect(request.authMethod).toBe('api_key');
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('records no auth method when the token is rejected', async () => {
+    getAllAndOverride.mockReturnValue(false);
+    verify.mockRejectedValue(new Error('bad signature'));
+    const request: Record<string, unknown> = {
+      headers: { authorization: 'Bearer bad' },
+    };
+
+    await expect(guard.canActivate(httpContext(request))).rejects.toThrow();
+    expect(request.authMethod).toBeUndefined();
+    expect(request.bearerToken).toBeUndefined();
+  });
 });
 
 function httpContext(request: object): ExecutionContext {

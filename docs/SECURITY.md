@@ -7,6 +7,7 @@
 | `NODE_ENV=production` | Requires `DATABASE_URL`, `REDIS_URL`, `JWT_ISSUER`, `JWT_AUDIENCE` |
 | Token verifier | Always OIDC when production **or** `JWT_ISSUER` is set — never `Bearer dev` |
 | Email claim | Trusted only when the access token carries `email_verified: true` (plain, un-namespaced claim names `email` / `email_verified`). Otherwise the email is dropped, so pending email invites cannot bind. The IdP (e.g. an Auth0 post-login Action) must add both claims to the **access token** |
+| `GET /v1/me` email status | The access token's `email_verified` is frozen at sign-in. When the token has no verified email, `/v1/me` reads the caller's live profile from the IdP's OIDC userinfo endpoint with the caller's own token, rejects a response whose `sub` differs from the token, and binds invites only to an address userinfo reports as verified. Any IdP failure (timeout, 401, 429, bad body) is a 503 `IDENTITY_PROVIDER_UNAVAILABLE`, never "unverified". Answers are cached per subject for 15s to stay inside the IdP's per-user userinfo rate limit. API keys get 403. Requires the console to request the `openid` scope (Auth0 then issues an access token valid for userinfo; the API must sign with RS256) |
 | `POST /v1/dev/bootstrap` | Returns 403 in production |
 | `/docs` (Swagger UI) | Not mounted in production |
 
