@@ -7,7 +7,9 @@ export type ChainSyncOperation =
   | 'SET_AGENT_STATUS'
   | 'PUBLISH_POLICY'
   | 'REGISTER_PROVIDER'
-  | 'SET_PROVIDER_STATUS';
+  | 'SET_PROVIDER_STATUS'
+  | 'SET_WORKSPACE_APPROVER'
+  | 'SET_APPROVAL_THRESHOLD';
 
 export type EnqueueRegisterAgentInput = {
   workspaceId: string;
@@ -37,6 +39,18 @@ export type EnqueueSetProviderStatusInput = {
   workspaceId: string;
   providerKey: string;
   serviceId: string;
+};
+
+export type EnqueueSetWorkspaceApproverInput = {
+  workspaceId: string;
+  userSubject: string;
+  approverAddress: string;
+  /** Hint for restriction alerting if the job fails; the applier always computes desired state from DB. */
+  intendedActive: boolean;
+};
+
+export type EnqueueSetApprovalThresholdInput = {
+  workspaceId: string;
 };
 
 export type ChainSyncJobRecord = {
@@ -72,5 +86,11 @@ export type ChainSyncPort = {
   ): Promise<ChainSyncJobRecord>;
   enqueueSetProviderStatus(
     input: EnqueueSetProviderStatusInput,
+  ): Promise<ChainSyncJobRecord>;
+  enqueueSetWorkspaceApprover(
+    input: EnqueueSetWorkspaceApproverInput,
+  ): Promise<ChainSyncJobRecord>;
+  enqueueSetApprovalThreshold(
+    input: EnqueueSetApprovalThresholdInput,
   ): Promise<ChainSyncJobRecord>;
 };

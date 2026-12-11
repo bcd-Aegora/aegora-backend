@@ -157,6 +157,31 @@ export class InMemoryRegistryV2Writer implements RegistryV2Writer {
     return this.write('setProviderStatus', input);
   }
 
+  private readonly approvers = new Map<string, boolean>();
+  private readonly approvalThresholds = new Map<string, number>();
+
+  async setWorkspaceApprover(input: {
+    workspaceId: string;
+    approver: string;
+    active: boolean;
+  }) {
+    const key = `${input.workspaceId}:${input.approver.toLowerCase()}`;
+    const current = this.approvers.get(key) ?? false;
+    if (current === input.active) return this.done();
+    this.approvers.set(key, input.active);
+    return this.write('setWorkspaceApprover', input);
+  }
+
+  async setWorkspaceApprovalThreshold(input: {
+    workspaceId: string;
+    threshold: number;
+  }) {
+    const current = this.approvalThresholds.get(input.workspaceId) ?? 0;
+    if (current === input.threshold) return this.done();
+    this.approvalThresholds.set(input.workspaceId, input.threshold);
+    return this.write('setWorkspaceApprovalThreshold', input);
+  }
+
   private agent(agentId: string) {
     const agent = this.agents.get(agentId);
     if (!agent) throw revert('UnknownAgent(bytes32)');

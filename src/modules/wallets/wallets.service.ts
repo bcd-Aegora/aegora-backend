@@ -4,7 +4,16 @@ import { ConfigService } from '@nestjs/config';
 import { getAddress, verifyMessage } from 'ethers';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import {
+  CHAIN_SYNC_PORT,
+  type ChainSyncPort,
+} from '../chain-sync/ports/chain-sync.port';
 import type { CurrentAuthContext } from '../identity/current-auth';
+import {
+  WorkspacePermissions,
+  roleAllows,
+  type WorkspaceRoleName,
+} from '../identity/workspace-permissions';
 import { buildEip4361Message } from './domain/eip4361-message';
 import {
   APPROVER_STATUS_READER,
@@ -37,6 +46,9 @@ export class WalletsService {
     private readonly approverStatusReader?: ApproverStatusReader,
     @Optional()
     private readonly config?: ConfigService,
+    @Optional()
+    @Inject(CHAIN_SYNC_PORT)
+    private readonly chainSync?: ChainSyncPort,
   ) {}
 
   async createChallenge(input: {
@@ -182,9 +194,18 @@ export class WalletsService {
       );
     }
 
-    const { wallet } = await this.repo.upsertUserWallet({
+    const { wallet, previousAddress } = await this.repo.upsertUserWallet({
       userSubject: input.userSubject,
       address: recoveredAddress,
+    });
+
+    await this.syncApproverForUser({
+      userSubject: input.userSubject,
+      activateAddress: wallet.address,
+      deactivateAddress:
+        previousAddress && previousAddress !== wallet.address
+          ? previousAddress
+          : null,
     });
 
     const approverStatus = await this.readApproverStatus(
@@ -204,6 +225,13 @@ export class WalletsService {
   }): Promise<{ unlinked: boolean }> {
     this.assertUserToken(input.auth);
     const removed = await this.repo.deleteByUserSubject(input.userSubject);
+    if (removed) {
+      await this.syncApproverForUser({
+        userSubject: input.userSubject,
+        activateAddress: null,
+        deactivateAddress: removed.address,
+      });
+    }
     return { unlinked: removed !== null };
   }
 
@@ -235,6 +263,43 @@ export class WalletsService {
       userSubject,
       address,
     });
+  }
+
+  private async syncApproverForUser(input: {
+    userSubject: string;
+    activateAddress: string | null;
+    deactivateAddress: string | null;
+  }): Promise<void> {
+    if (!this.chainSync || !this.repo.listUserWorkspaceRoles) {
+      return;
+    }
+    const memberships = await this.repo.listUserWorkspaceRoles(
+      input.userSubject,
+    );
+    for (const m of memberships) {
+      if (input.deactivateAddress) {
+        await this.chainSync.enqueueSetWorkspaceApprover({
+          workspaceId: m.workspaceId,
+          userSubject: input.userSubject,
+          approverAddress: input.deactivateAddress,
+          intendedActive: false,
+        });
+      }
+      if (
+        input.activateAddress &&
+        roleAllows(
+          m.role as WorkspaceRoleName,
+          WorkspacePermissions.APPROVALS_DECIDE,
+        )
+      ) {
+        await this.chainSync.enqueueSetWorkspaceApprover({
+          workspaceId: m.workspaceId,
+          userSubject: input.userSubject,
+          approverAddress: input.activateAddress,
+          intendedActive: true,
+        });
+      }
+    }
   }
 
   private assertUserToken(auth: CurrentAuthContext): void {

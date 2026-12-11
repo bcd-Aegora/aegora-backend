@@ -109,6 +109,13 @@ export class ApplyChainSyncService {
             job.payload,
           );
           return;
+        case 'SET_WORKSPACE_APPROVER':
+        case 'SET_APPROVAL_THRESHOLD':
+          await this.jobs.markSkipped(
+            job.id,
+            'Approver sync is Protocol V2 only; skipped outside rpc-v2',
+          );
+          return;
         default:
           await this.jobs.markFailed(
             job.id,
@@ -360,9 +367,15 @@ export class ApplyChainSyncService {
   }
 }
 
-/** Status changes that restrict payments: pausing or revoking an agent, any provider status change. */
+/** Status changes that restrict payments: pausing or revoking an agent, any provider status change, or deactivating an approver. */
 function isRestriction(job: ChainSyncStoredJob): boolean {
   if (job.operation === 'SET_PROVIDER_STATUS') return true;
+  if (
+    job.operation === 'SET_WORKSPACE_APPROVER' &&
+    job.payload.intendedActive === false
+  ) {
+    return true;
+  }
   return (
     job.operation === 'SET_AGENT_STATUS' &&
     (job.payload.status === 'PAUSED' || job.payload.status === 'REVOKED')

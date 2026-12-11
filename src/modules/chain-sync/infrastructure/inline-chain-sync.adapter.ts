@@ -11,7 +11,9 @@ import type {
   EnqueueRegisterAgentInput,
   EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
+  EnqueueSetApprovalThresholdInput,
   EnqueueSetProviderStatusInput,
+  EnqueueSetWorkspaceApproverInput,
 } from '../ports/chain-sync.port';
 
 /** Stores the outbox row and applies it in-process (unit tests / no Redis worker). */
@@ -89,6 +91,40 @@ export class InlineChainSyncAdapter implements ChainSyncPort {
       entityId: input.providerKey,
       operation: 'SET_PROVIDER_STATUS',
       payload: { serviceId: input.serviceId },
+      supersedeSameOperation: true,
+    });
+    await this.applier.apply(job.id);
+    return this.toRecord(job.id, job);
+  }
+
+  async enqueueSetWorkspaceApprover(
+    input: EnqueueSetWorkspaceApproverInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'APPROVER',
+      entityId: input.approverAddress,
+      operation: 'SET_WORKSPACE_APPROVER',
+      payload: {
+        userSubject: input.userSubject,
+        approverAddress: input.approverAddress,
+        intendedActive: input.intendedActive,
+      },
+      supersedeSameOperation: true,
+    });
+    await this.applier.apply(job.id);
+    return this.toRecord(job.id, job);
+  }
+
+  async enqueueSetApprovalThreshold(
+    input: EnqueueSetApprovalThresholdInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'WORKSPACE',
+      entityId: input.workspaceId,
+      operation: 'SET_APPROVAL_THRESHOLD',
+      payload: {},
       supersedeSameOperation: true,
     });
     await this.applier.apply(job.id);

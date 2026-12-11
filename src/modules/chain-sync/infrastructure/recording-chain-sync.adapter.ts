@@ -7,7 +7,9 @@ import type {
   EnqueueRegisterAgentInput,
   EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
+  EnqueueSetApprovalThresholdInput,
   EnqueueSetProviderStatusInput,
+  EnqueueSetWorkspaceApproverInput,
 } from '../ports/chain-sync.port';
 
 /** Test double that records enqueue calls without touching the chain. */
@@ -18,6 +20,8 @@ export class RecordingChainSyncAdapter implements ChainSyncPort {
   readonly publishPolicyCalls: EnqueuePublishPolicyInput[] = [];
   readonly registerProviderCalls: EnqueueRegisterProviderInput[] = [];
   readonly providerStatusCalls: EnqueueSetProviderStatusInput[] = [];
+  readonly workspaceApproverCalls: EnqueueSetWorkspaceApproverInput[] = [];
+  readonly approvalThresholdCalls: EnqueueSetApprovalThresholdInput[] = [];
 
   clear(): void {
     this.registerCalls.length = 0;
@@ -25,6 +29,8 @@ export class RecordingChainSyncAdapter implements ChainSyncPort {
     this.publishPolicyCalls.length = 0;
     this.registerProviderCalls.length = 0;
     this.providerStatusCalls.length = 0;
+    this.workspaceApproverCalls.length = 0;
+    this.approvalThresholdCalls.length = 0;
   }
 
   async enqueueRegisterAgent(
@@ -60,6 +66,28 @@ export class RecordingChainSyncAdapter implements ChainSyncPort {
   ): Promise<ChainSyncJobRecord> {
     this.providerStatusCalls.push(input);
     return pending('SET_PROVIDER_STATUS', input.workspaceId, input.providerKey);
+  }
+
+  async enqueueSetWorkspaceApprover(
+    input: EnqueueSetWorkspaceApproverInput,
+  ): Promise<ChainSyncJobRecord> {
+    this.workspaceApproverCalls.push(input);
+    return pending(
+      'SET_WORKSPACE_APPROVER',
+      input.workspaceId,
+      input.approverAddress,
+    );
+  }
+
+  async enqueueSetApprovalThreshold(
+    input: EnqueueSetApprovalThresholdInput,
+  ): Promise<ChainSyncJobRecord> {
+    this.approvalThresholdCalls.push(input);
+    return pending(
+      'SET_APPROVAL_THRESHOLD',
+      input.workspaceId,
+      input.workspaceId,
+    );
   }
 }
 

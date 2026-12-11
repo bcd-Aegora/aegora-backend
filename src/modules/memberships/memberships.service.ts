@@ -3,12 +3,17 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import {
+  CHAIN_SYNC_PORT,
+  type ChainSyncPort,
+} from '../chain-sync/ports/chain-sync.port';
+import {
   WORKSPACE_ACCESS,
   type WorkspaceAccess,
 } from '../identity/ports/workspace-access.port';
 import {
   WorkspacePermissions,
   WorkspaceRoles,
+  roleAllows,
   type WorkspaceRoleName,
 } from '../identity/workspace-permissions';
 import {
@@ -93,6 +98,9 @@ export class MembershipsService {
     @Optional()
     @Inject(WORKSPACE_LIMIT_PER_OWNER)
     private readonly workspaceLimit: number = DEFAULT_WORKSPACE_LIMIT_PER_OWNER,
+    @Optional()
+    @Inject(CHAIN_SYNC_PORT)
+    private readonly chainSync?: ChainSyncPort,
   ) {}
 
   async createWorkspace(input: {
@@ -454,6 +462,23 @@ export class MembershipsService {
       where: { id: row.id },
       data: { role: input.role },
     });
+
+    const hadDecide = roleAllows(
+      row.role as WorkspaceRoleName,
+      WorkspacePermissions.APPROVALS_DECIDE,
+    );
+    const hasDecide = roleAllows(
+      input.role,
+      WorkspacePermissions.APPROVALS_DECIDE,
+    );
+    if (hadDecide !== hasDecide && !isPendingSubject(row.userSubject)) {
+      await this.syncMemberApproverIfLinked(
+        input.workspaceId,
+        row.userSubject,
+        hasDecide,
+      );
+    }
+
     return toView(updated);
   }
 
@@ -481,6 +506,43 @@ export class MembershipsService {
     }
 
     await this.prisma.workspaceMembership.delete({ where: { id: row.id } });
+
+    if (
+      roleAllows(
+        row.role as WorkspaceRoleName,
+        WorkspacePermissions.APPROVALS_DECIDE,
+      ) &&
+      !isPendingSubject(row.userSubject)
+    ) {
+      await this.syncMemberApproverIfLinked(
+        input.workspaceId,
+        row.userSubject,
+        false,
+      );
+    }
+  }
+
+  private async syncMemberApproverIfLinked(
+    workspaceId: string,
+    userSubject: string,
+    intendedActive: boolean,
+  ): Promise<void> {
+    if (!this.chainSync) {
+      return;
+    }
+    const wallet = await this.prisma.userWallet?.findUnique({
+      where: { userSubject },
+      select: { address: true },
+    });
+    if (!wallet) {
+      return;
+    }
+    await this.chainSync.enqueueSetWorkspaceApprover({
+      workspaceId,
+      userSubject,
+      approverAddress: wallet.address,
+      intendedActive,
+    });
   }
 
   async resendInvite(input: {
