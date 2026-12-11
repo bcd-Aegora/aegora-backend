@@ -55,4 +55,13 @@ export type RegistryV2Writer = {
     providerId: string;
     status: ManagedEntityStatus;
   }): Promise<ChainWriteResult>;
+  setWorkspaceApprover(input: {
+    workspaceId: string;
+    approver: string;
+    active: boolean;
+  }): Promise<ChainWriteResult>;
+  setWorkspaceApprovalThreshold(input: {
+    workspaceId: string;
+    threshold: number;
+  }): Promise<ChainWriteResult>;
 };

@@ -16,12 +16,14 @@ import { BullmqChainSyncDispatcher } from './infrastructure/bullmq-chain-sync.di
 import { ChainSyncSweepScheduler } from './infrastructure/chain-sync-sweep.scheduler';
 import { ConfigOnChainAssetCatalog } from './infrastructure/config-onchain-asset-catalog';
 import { PrismaAgentStatusReader } from './infrastructure/prisma-agent-status.reader';
+import { PrismaApproverSnapshotReader } from './infrastructure/prisma-approver-snapshot.reader';
 import { PrismaChainSyncJobStore } from './infrastructure/prisma-chain-sync-job.store';
 import { PrismaPolicySnapshotReader } from './infrastructure/prisma-policy-snapshot.reader';
 import { PrismaProviderSnapshotReader } from './infrastructure/prisma-provider-snapshot.reader';
 import { RpcRegistryV2Writer } from './infrastructure/rpc-registry-v2.writer';
 import { RpcVaultFunder } from './infrastructure/rpc-vault-funder';
 import { AGENT_STATUS_READER } from './ports/agent-status.reader';
+import { APPROVER_SNAPSHOT_READER } from './ports/approver-snapshot.reader';
 import { CHAIN_SYNC_DISPATCHER } from './ports/chain-sync-dispatcher.port';
 import { CHAIN_SYNC_JOB_STORE } from './ports/chain-sync-job.store';
 import { CHAIN_SYNC_PORT } from './ports/chain-sync.port';
@@ -59,6 +61,7 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     ConfigOnChainAssetCatalog,
     PrismaChainSyncJobStore,
     PrismaAgentStatusReader,
+    PrismaApproverSnapshotReader,
     PrismaPolicySnapshotReader,
     PrismaProviderSnapshotReader,
     BullmqChainSyncAdapter,
@@ -70,6 +73,10 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     {
       provide: AGENT_STATUS_READER,
       useExisting: PrismaAgentStatusReader,
+    },
+    {
+      provide: APPROVER_SNAPSHOT_READER,
+      useExisting: PrismaApproverSnapshotReader,
     },
     {
       provide: POLICY_SNAPSHOT_READER,

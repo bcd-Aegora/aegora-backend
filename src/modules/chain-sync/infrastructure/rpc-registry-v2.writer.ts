@@ -85,6 +85,18 @@ export class RpcRegistryV2Writer
     return (await this.connect()).setProviderStatus(input);
   }
 
+  async setWorkspaceApprover(
+    input: Parameters<RegistryV2Writer['setWorkspaceApprover']>[0],
+  ) {
+    return (await this.connect()).setWorkspaceApprover(input);
+  }
+
+  async setWorkspaceApprovalThreshold(
+    input: Parameters<RegistryV2Writer['setWorkspaceApprovalThreshold']>[0],
+  ) {
+    return (await this.connect()).setWorkspaceApprovalThreshold(input);
+  }
+
   private async connect(): Promise<RegistryV2Adapter> {
     if (this.adapter) return this.adapter;
     this.pending ??= createRegistryV2Adapter({

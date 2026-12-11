@@ -1,0 +1,7 @@
+-- AlterEnum
+ALTER TYPE "ChainSyncEntityType" ADD VALUE 'APPROVER';
+ALTER TYPE "ChainSyncEntityType" ADD VALUE 'WORKSPACE';
+
+-- AlterEnum
+ALTER TYPE "ChainSyncOperation" ADD VALUE 'SET_WORKSPACE_APPROVER';
+ALTER TYPE "ChainSyncOperation" ADD VALUE 'SET_APPROVAL_THRESHOLD';

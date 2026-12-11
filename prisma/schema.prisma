@@ -97,6 +97,8 @@ enum ChainSyncEntityType {
   AGENT
   POLICY
   PROVIDER
+  APPROVER
+  WORKSPACE
 }
 
 enum ChainSyncOperation {
@@ -105,6 +107,8 @@ enum ChainSyncOperation {
   PUBLISH_POLICY
   REGISTER_PROVIDER
   SET_PROVIDER_STATUS
+  SET_WORKSPACE_APPROVER
+  SET_APPROVAL_THRESHOLD
 }
 
 enum ChainSyncJobStatus {

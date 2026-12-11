@@ -21,6 +21,7 @@ const FINAL_REVERTS = new Set([
   'AutonomousAboveHardLimit',
   'AgentAlreadyRegistered',
   'ProviderAlreadyRegistered',
+  'InvalidApprovalThreshold',
   // The signing key lacks the role: an operator must fix the key first.
   'AccessControlUnauthorizedAccount',
 ]);

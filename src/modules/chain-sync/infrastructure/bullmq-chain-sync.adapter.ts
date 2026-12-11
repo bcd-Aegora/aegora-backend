@@ -14,7 +14,9 @@ import type {
   EnqueueRegisterAgentInput,
   EnqueueRegisterProviderInput,
   EnqueueSetAgentStatusInput,
+  EnqueueSetApprovalThresholdInput,
   EnqueueSetProviderStatusInput,
+  EnqueueSetWorkspaceApproverInput,
 } from '../ports/chain-sync.port';
 
 @Injectable()
@@ -92,6 +94,40 @@ export class BullmqChainSyncAdapter implements ChainSyncPort {
       entityId: input.providerKey,
       operation: 'SET_PROVIDER_STATUS',
       payload: { serviceId: input.serviceId },
+      supersedeSameOperation: true,
+    });
+    await this.dispatch(job.id);
+    return toRecord(job);
+  }
+
+  async enqueueSetWorkspaceApprover(
+    input: EnqueueSetWorkspaceApproverInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'APPROVER',
+      entityId: input.approverAddress,
+      operation: 'SET_WORKSPACE_APPROVER',
+      payload: {
+        userSubject: input.userSubject,
+        approverAddress: input.approverAddress,
+        intendedActive: input.intendedActive,
+      },
+      supersedeSameOperation: true,
+    });
+    await this.dispatch(job.id);
+    return toRecord(job);
+  }
+
+  async enqueueSetApprovalThreshold(
+    input: EnqueueSetApprovalThresholdInput,
+  ): Promise<ChainSyncJobRecord> {
+    const job = await this.jobs.create({
+      workspaceId: input.workspaceId,
+      entityType: 'WORKSPACE',
+      entityId: input.workspaceId,
+      operation: 'SET_APPROVAL_THRESHOLD',
+      payload: {},
       supersedeSameOperation: true,
     });
     await this.dispatch(job.id);

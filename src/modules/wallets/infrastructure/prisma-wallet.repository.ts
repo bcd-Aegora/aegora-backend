@@ -67,6 +67,19 @@ export class PrismaWalletRepository implements WalletRepository {
     });
   }
 
+  async listUserWorkspaceRoles(
+    userSubject: string,
+  ): Promise<Array<{ workspaceId: string; role: string }>> {
+    const rows = await this.prisma.workspaceMembership.findMany({
+      where: { userSubject },
+      select: { workspaceId: true, role: true },
+    });
+    return rows.map((row) => ({
+      workspaceId: row.workspaceId,
+      role: row.role,
+    }));
+  }
+
   async upsertUserWallet(input: {
     userSubject: string;
     address: string;

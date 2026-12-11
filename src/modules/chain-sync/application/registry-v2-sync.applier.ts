@@ -1,4 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  WorkspacePermissions,
+  roleAllows,
+} from '../../identity/workspace-permissions';
 import {
   CLOSED_ASSET_LIMITS,
   onChainAssetLimits,
@@ -7,6 +11,10 @@ import {
   AGENT_STATUS_READER,
   type AgentStatusReader,
 } from '../ports/agent-status.reader';
+import {
+  APPROVER_SNAPSHOT_READER,
+  type ApproverSnapshotReader,
+} from '../ports/approver-snapshot.reader';
 import type { ChainSyncStoredJob } from '../ports/chain-sync-job.store';
 import {
   ONCHAIN_ASSET_CATALOG,
@@ -29,6 +37,7 @@ import { VAULT_FUNDER, type VaultFunder } from '../ports/vault-funder.port';
 import {
   AGENT_METADATA_HASH,
   PROVIDER_METADATA_HASH,
+  WORKSPACE_APPROVAL_THRESHOLD,
   desiredProviderStatus,
 } from './registry-sync-shared';
 
@@ -63,6 +72,9 @@ export class RegistryV2SyncApplier {
     @Inject(PROVIDER_SNAPSHOT_READER)
     private readonly providers: ProviderSnapshotReader,
     @Inject(VAULT_FUNDER) private readonly funder: VaultFunder,
+    @Optional()
+    @Inject(APPROVER_SNAPSHOT_READER)
+    private readonly approvers?: ApproverSnapshotReader,
   ) {}
 
   async apply(
@@ -81,6 +93,10 @@ export class RegistryV2SyncApplier {
         return this.registerProvider(job, stillClaimed);
       case 'SET_PROVIDER_STATUS':
         return this.setProviderStatus(job, stillClaimed);
+      case 'SET_WORKSPACE_APPROVER':
+        return this.setWorkspaceApprover(job, stillClaimed);
+      case 'SET_APPROVAL_THRESHOLD':
+        return this.setApprovalThreshold(job, stillClaimed);
       default:
         return failed(`Unknown operation: ${String(job.operation)}`);
     }
@@ -288,6 +304,77 @@ export class RegistryV2SyncApplier {
       status: desiredProviderStatus(snapshot),
     });
     return succeeded(result.txHash);
+  }
+
+  private async setApprovalThreshold(
+    job: ChainSyncStoredJob,
+    stillClaimed: () => Promise<boolean>,
+  ): Promise<RegistryV2SyncOutcome> {
+    if (!(await stillClaimed())) return released();
+    const result = await this.registry.setWorkspaceApprovalThreshold({
+      workspaceId: job.workspaceId,
+      threshold: WORKSPACE_APPROVAL_THRESHOLD,
+    });
+    return succeeded(result.txHash);
+  }
+
+  private async setWorkspaceApprover(
+    job: ChainSyncStoredJob,
+    stillClaimed: () => Promise<boolean>,
+  ): Promise<RegistryV2SyncOutcome> {
+    if (!this.approvers) {
+      return failed('Approver snapshot reader is not configured');
+    }
+    const userSubject =
+      typeof job.payload.userSubject === 'string'
+        ? job.payload.userSubject
+        : '';
+    const approverAddress =
+      typeof job.payload.approverAddress === 'string' &&
+      job.payload.approverAddress
+        ? job.payload.approverAddress
+        : job.entityId;
+    if (!userSubject || !approverAddress) {
+      return failed(
+        `Approver sync job ${job.id} is missing userSubject or approverAddress`,
+      );
+    }
+
+    // Read current DB state, never the payload, so late jobs cannot write stale values.
+    const state = await this.approvers.getMemberApproverState(
+      job.workspaceId,
+      userSubject,
+    );
+    const shouldBeActive =
+      state.role !== null &&
+      roleAllows(state.role, WorkspacePermissions.APPROVALS_DECIDE) &&
+      state.linkedWalletAddress !== null &&
+      state.linkedWalletAddress.toLowerCase() === approverAddress.toLowerCase();
+
+    let txHash: string | null = null;
+    if (shouldBeActive) {
+      if (!(await stillClaimed())) return released();
+      // Write the workspace threshold once before the first approver activation (idempotent on chain).
+      txHash =
+        (
+          await this.registry.setWorkspaceApprovalThreshold({
+            workspaceId: job.workspaceId,
+            threshold: WORKSPACE_APPROVAL_THRESHOLD,
+          })
+        ).txHash ?? txHash;
+    }
+
+    if (!(await stillClaimed())) return released();
+    txHash =
+      (
+        await this.registry.setWorkspaceApprover({
+          workspaceId: job.workspaceId,
+          approver: approverAddress,
+          active: shouldBeActive,
+        })
+      ).txHash ?? txHash;
+
+    return succeeded(txHash);
   }
 
   private async providerSnapshot(job: ChainSyncStoredJob) {

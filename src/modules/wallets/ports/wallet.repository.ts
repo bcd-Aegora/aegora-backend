@@ -50,6 +50,10 @@ export interface WalletRepository {
   }>;
 
   deleteByUserSubject(userSubject: string): Promise<UserWalletRecord | null>;
+
+  listUserWorkspaceRoles?(
+    userSubject: string,
+  ): Promise<Array<{ workspaceId: string; role: string }>>;
 }
 
 export const APPROVER_STATUS_READER = Symbol('APPROVER_STATUS_READER');
