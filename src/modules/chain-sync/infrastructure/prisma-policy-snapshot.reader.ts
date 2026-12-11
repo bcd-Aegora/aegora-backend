@@ -49,6 +49,7 @@ function toSnapshot(row: {
     policyHash: row.policyHash,
     perTransactionMaxBaseUnits: amountOrZero(rules.perTransactionMaxBaseUnits),
     approvalThresholdBaseUnits: amountOrZero(rules.approvalThresholdBaseUnits),
+    dailyBudgetBaseUnits: amountOrZero(rules.dailyBudgetBaseUnits),
     allowedAssets: stringList(rules.allowedAssets),
     allowedNetworks: stringList(rules.allowedNetworks),
     expiresAt: row.expiresAt,

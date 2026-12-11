@@ -242,6 +242,50 @@ describe('validateEnv', () => {
       ).toThrow(/requires SETTLEMENT_SIGNER_PRIVATE_KEY$/);
     });
 
+    describe('automatic vault funding', () => {
+      const KEY_E = `0x${'e5'.repeat(32)}`;
+      const AUTO_FUND = {
+        ...V2_PAYMENTS,
+        FUND_MANAGER_PRIVATE_KEY: KEY_E,
+        AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS: '10000000',
+      };
+
+      it('is accepted on Base Sepolia with a per-agent maximum', () => {
+        expect(() => validateEnv(AUTO_FUND)).not.toThrow();
+      });
+
+      it('is refused on any chain other than Base Sepolia or Anvil', () => {
+        expect(() => validateEnv({ ...AUTO_FUND, CHAIN_ID: '8453' })).toThrow(
+          /allowed only on Base Sepolia \(84532\) or local Anvil \(31337\)/,
+        );
+      });
+
+      it.each(['', '0', '-5', '1.5', 'ten'])(
+        'requires a positive whole maximum, not %p',
+        (max) => {
+          expect(() =>
+            validateEnv({
+              ...AUTO_FUND,
+              AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS: max,
+            }),
+          ).toThrow(/requires AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS/);
+        },
+      );
+
+      it('requires its own key', () => {
+        expect(() =>
+          validateEnv({ ...AUTO_FUND, FUND_MANAGER_PRIVATE_KEY: KEY_D }),
+        ).toThrow(
+          'Invalid environment: REGISTRAR_PRIVATE_KEY and FUND_MANAGER_PRIVATE_KEY must be different keys',
+        );
+        expect(() =>
+          validateEnv({ ...AUTO_FUND, FUND_MANAGER_PRIVATE_KEY: '0x1234' }),
+        ).toThrow(
+          /FUND_MANAGER_PRIVATE_KEY must be a 0x-prefixed 32-byte hex key/,
+        );
+      });
+    });
+
     it('rejects a registrar key equal to another payment key', () => {
       expect(() =>
         validateEnv({ ...V2_PAYMENTS, REGISTRAR_PRIVATE_KEY: KEY_A }),

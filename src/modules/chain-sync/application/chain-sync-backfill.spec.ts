@@ -62,6 +62,7 @@ describe('ChainSyncBackfill', () => {
       policyHash: 'ab'.repeat(32),
       perTransactionMaxBaseUnits: '5000000',
       approvalThresholdBaseUnits: '1000000',
+      dailyBudgetBaseUnits: '10000000',
       allowedAssets: ['USDC'],
       allowedNetworks: ['eip155:84532'],
       expiresAt: null,
@@ -107,6 +108,7 @@ describe('ChainSyncBackfill', () => {
       agentStatuses,
       policySnapshots,
       providerSnapshots,
+      { enabled: false, topUp: () => Promise.resolve({ txHash: null }) },
     );
     const applier = new ApplyChainSyncService(
       store,

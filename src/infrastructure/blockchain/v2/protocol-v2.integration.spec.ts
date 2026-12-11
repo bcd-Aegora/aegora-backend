@@ -57,6 +57,7 @@ import {
 } from './protocol-v2-abi';
 import { ProtocolV2Writer } from './protocol-v2-writer';
 import { RegistryV2Adapter } from './registry-v2.adapter';
+import { RpcVaultFunder } from '../../../modules/chain-sync/infrastructure/rpc-vault-funder';
 import { VaultFunding } from './vault-funding';
 import {
   toAgentBytes32,
@@ -937,6 +938,7 @@ describe('Chain-sync to the V2 Registry against Anvil', () => {
       agents,
       policies,
       providers,
+      { enabled: false, topUp: () => Promise.resolve({ txHash: null }) },
     );
     const applier = new ApplyChainSyncService(
       store,
@@ -997,6 +999,7 @@ describe('Chain-sync to the V2 Registry against Anvil', () => {
         policyHash: f.policyHash,
         perTransactionMaxBaseUnits: '5000',
         approvalThresholdBaseUnits: '1000',
+        dailyBudgetBaseUnits: '10000000',
         allowedAssets: [ASSET_SYMBOL],
         allowedNetworks: [NETWORK],
         expiresAt: new Date(Date.now() + 3600 * 1000),
@@ -1146,6 +1149,56 @@ describe('Vault funding tool (chain:v2-fund-agent) against Anvil', () => {
         'approve',
         'deposit',
       ]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    'automatic funding (RpcVaultFunder) tops up to the cap, sets the daily budget, and refills after a payment',
+    async () => {
+      const f = newFixture();
+      await registerFixture(h, f);
+      await mintToFundManager(10_000n);
+      const funder = new RpcVaultFunder(
+        configFrom({
+          ...connectionValues(),
+          PAYMENT_MANAGER_MODE: 'rpc-v2',
+          FUND_MANAGER_PRIVATE_KEY: requireEnv(
+            'V2_TEST_FUND_MANAGER_PRIVATE_KEY',
+          ),
+          AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS: '3000',
+        }),
+      );
+      expect(funder.enabled).toBe(true);
+      const funding = new VaultFunding(h.provider, h.fundManager, h.manifest);
+      const topUp = () =>
+        funder.topUp({
+          agentId: f.agentId,
+          asset: h.asset,
+          dailyBudgetBaseUnits: 5000n,
+        });
+
+      expect((await topUp()).txHash).toMatch(/^0x[0-9a-f]{64}$/);
+      expect(await funding.inspect(f.agentId, h.asset)).toMatchObject({
+        agentBalance: 3000n,
+        dailyLimit: 5000n,
+      });
+      // Already funded: nothing is sent.
+      expect(await topUp()).toEqual({ txHash: null });
+
+      const input = authorizeInput(h, f, 500n);
+      await h.rpcManager.authorize(input);
+      const authorizationId = await recordAuthorization(h, input);
+      expect(
+        await h.vaultPayment.execute(executeInput(h, f, authorizationId, 500n)),
+      ).toMatchObject({ outcome: 'SETTLED' });
+
+      await topUp();
+      expect(await funding.inspect(f.agentId, h.asset)).toMatchObject({
+        agentBalance: 3000n,
+        dailyLimit: 5000n,
+        spentToday: 500n,
+      });
     },
     TEST_TIMEOUT_MS,
   );

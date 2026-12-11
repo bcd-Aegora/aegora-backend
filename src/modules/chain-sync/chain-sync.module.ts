@@ -6,6 +6,7 @@ import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { ApplyChainSyncService } from './application/apply-chain-sync.service';
 import { ChainSyncRecoveryService } from './application/chain-sync-recovery.service';
 import { ChainSyncSweeper } from './application/chain-sync-sweeper';
+import { VaultRefill } from './application/vault-refill';
 import { ChainSyncController } from './chain-sync.controller';
 import { RegistryReadinessQuery } from './application/registry-readiness.query';
 import { RegistryV2SyncApplier } from './application/registry-v2-sync.applier';
@@ -19,6 +20,7 @@ import { PrismaChainSyncJobStore } from './infrastructure/prisma-chain-sync-job.
 import { PrismaPolicySnapshotReader } from './infrastructure/prisma-policy-snapshot.reader';
 import { PrismaProviderSnapshotReader } from './infrastructure/prisma-provider-snapshot.reader';
 import { RpcRegistryV2Writer } from './infrastructure/rpc-registry-v2.writer';
+import { RpcVaultFunder } from './infrastructure/rpc-vault-funder';
 import { AGENT_STATUS_READER } from './ports/agent-status.reader';
 import { CHAIN_SYNC_DISPATCHER } from './ports/chain-sync-dispatcher.port';
 import { CHAIN_SYNC_JOB_STORE } from './ports/chain-sync-job.store';
@@ -27,6 +29,7 @@ import { ONCHAIN_ASSET_CATALOG } from './ports/onchain-asset-catalog.port';
 import { POLICY_SNAPSHOT_READER } from './ports/policy-snapshot.reader';
 import { PROVIDER_SNAPSHOT_READER } from './ports/provider-snapshot.reader';
 import { REGISTRY_V2_WRITER } from './ports/registry-v2-writer.port';
+import { VAULT_FUNDER } from './ports/vault-funder.port';
 import { ChainSyncProcessor } from './workers/chain-sync.processor';
 
 @Module({
@@ -41,6 +44,7 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     ApplyChainSyncService,
     ChainSyncRecoveryService,
     ChainSyncSweeper,
+    VaultRefill,
     ChainSyncSweepScheduler,
     BullmqChainSyncDispatcher,
     {
@@ -50,6 +54,8 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     RegistryV2SyncApplier,
     RegistryReadinessQuery,
     RpcRegistryV2Writer,
+    RpcVaultFunder,
+    { provide: VAULT_FUNDER, useExisting: RpcVaultFunder },
     ConfigOnChainAssetCatalog,
     PrismaChainSyncJobStore,
     PrismaAgentStatusReader,
@@ -86,6 +92,11 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
       useExisting: BullmqChainSyncAdapter,
     },
   ],
-  exports: [CHAIN_SYNC_PORT, ApplyChainSyncService, RegistryReadinessQuery],
+  exports: [
+    CHAIN_SYNC_PORT,
+    ApplyChainSyncService,
+    RegistryReadinessQuery,
+    VaultRefill,
+  ],
 })
 export class ChainSyncModule {}

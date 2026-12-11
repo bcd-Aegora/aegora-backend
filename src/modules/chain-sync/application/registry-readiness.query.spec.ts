@@ -50,6 +50,7 @@ describe('RegistryReadinessQuery', () => {
       policyHash: 'ab'.repeat(32),
       perTransactionMaxBaseUnits: '1',
       approvalThresholdBaseUnits: '1',
+      dailyBudgetBaseUnits: '10000000',
       allowedAssets: [],
       allowedNetworks: [],
       expiresAt: null,
