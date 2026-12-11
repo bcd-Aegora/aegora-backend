@@ -9,6 +9,7 @@ import {
   parseWebhookSecretKey,
   WEBHOOK_SECRET_KEY,
 } from './webhook-secret-cipher';
+import { WEBHOOK_URL_POLICY } from './webhook-url-policy';
 
 @Global()
 @Module({
@@ -24,6 +25,13 @@ import {
         parseWebhookSecretKey(
           config.get<string>('WEBHOOK_SECRET_ENCRYPTION_KEY'),
         ),
+    },
+    {
+      provide: WEBHOOK_URL_POLICY,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        production: config.get<string>('NODE_ENV') === 'production',
+      }),
     },
   ],
   exports: [WebhooksService, WEBHOOK_DISPATCHER],
