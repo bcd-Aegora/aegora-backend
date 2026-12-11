@@ -135,6 +135,27 @@ export function validateEnv(config: Record<string, unknown>) {
     }
   }
 
+  const setting = (name: string) =>
+    typeof config[name] === 'string' ? config[name].trim().toLowerCase() : '';
+  const onChainManagerMode = setting('PAYMENT_MANAGER_MODE');
+
+  if (
+    (onChainManagerMode === 'rpc' || onChainManagerMode === 'rpc-v2') &&
+    setting('PAYMENT_ADAPTER') === 'x402'
+  ) {
+    throw new Error(
+      `Invalid environment: PAYMENT_MANAGER_MODE=${onChainManagerMode} pays through the SpendVault and cannot be combined with PAYMENT_ADAPTER=x402`,
+    );
+  }
+
+  // Before the V1 ethers checks, so a V1/V2 mix reports the conflict itself
+  // rather than the V1 keys it lacks.
+  validateProtocolV2(config, {
+    paymentsOnChain: onChainManagerMode === 'rpc-v2',
+    evidenceOnChain: setting('EVIDENCE_ANCHOR_MODE') === 'rpc-v2',
+    chainAdapter: validated.CHAIN_ADAPTER,
+  });
+
   if (validated.CHAIN_ADAPTER === 'ethers') {
     if (validated.CHAIN_ID && !/^\d+$/.test(validated.CHAIN_ID)) {
       throw new Error(
@@ -191,18 +212,6 @@ export function validateEnv(config: Record<string, unknown>) {
     }
   }
 
-  const setting = (name: string) =>
-    typeof config[name] === 'string' ? config[name].trim().toLowerCase() : '';
-  const onChainManagerMode = setting('PAYMENT_MANAGER_MODE');
-  if (
-    (onChainManagerMode === 'rpc' || onChainManagerMode === 'rpc-v2') &&
-    setting('PAYMENT_ADAPTER') === 'x402'
-  ) {
-    throw new Error(
-      `Invalid environment: PAYMENT_MANAGER_MODE=${onChainManagerMode} pays through the SpendVault and cannot be combined with PAYMENT_ADAPTER=x402`,
-    );
-  }
-
   if (validated.NODE_ENV === 'production') {
     const missing = productionRequired.filter((key) => !validated[key]);
     if (missing.length > 0) {
@@ -211,4 +220,85 @@ export function validateEnv(config: Record<string, unknown>) {
   }
 
   return validated;
+}
+
+/**
+ * Protocol V2 adapters connect lazily, so without this check a missing key would only surface
+ * when the first payment or receipt reaches the chain. Fail at startup instead. Errors name
+ * keys only, never values.
+ */
+function validateProtocolV2(
+  config: Record<string, unknown>,
+  modes: {
+    paymentsOnChain: boolean;
+    evidenceOnChain: boolean;
+    chainAdapter: string;
+  },
+): void {
+  if (!modes.paymentsOnChain && !modes.evidenceOnChain) return;
+
+  const value = (name: string) =>
+    typeof config[name] === 'string' ? config[name].trim() : '';
+  const selected = [
+    modes.paymentsOnChain ? 'PAYMENT_MANAGER_MODE=rpc-v2' : null,
+    modes.evidenceOnChain ? 'EVIDENCE_ANCHOR_MODE=rpc-v2' : null,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+
+  // CHAIN_ADAPTER=ethers reads a Protocol V1 manifest from the same
+  // AEGORA_DEPLOYMENT_MANIFEST_PATH, so it cannot run against a V2 deployment.
+  if (modes.chainAdapter === 'ethers') {
+    throw new Error(
+      `Invalid environment: CHAIN_ADAPTER=ethers targets Protocol V1 and cannot be combined with ${selected}`,
+    );
+  }
+
+  const requiredKeys = [
+    'BLOCKCHAIN_RPC_URL',
+    'CHAIN_ID',
+    'AEGORA_DEPLOYMENT_MANIFEST_PATH',
+    ...(modes.paymentsOnChain
+      ? ['PAYMENT_AUTHORIZER_PRIVATE_KEY', 'SETTLEMENT_SIGNER_PRIVATE_KEY']
+      : []),
+    ...(modes.evidenceOnChain ? ['EVIDENCE_ANCHOR_PRIVATE_KEY'] : []),
+  ];
+  const missing = requiredKeys.filter((key) => !value(key));
+  if (missing.length > 0) {
+    throw new Error(
+      `Invalid environment: ${selected} requires ${missing.join(', ')}`,
+    );
+  }
+
+  if (!/^[1-9][0-9]*$/.test(value('CHAIN_ID'))) {
+    throw new Error('Invalid environment: CHAIN_ID must be a positive integer');
+  }
+  const deploymentBlock = value('AEGORA_V2_DEPLOYMENT_BLOCK');
+  if (deploymentBlock && !/^(0|[1-9][0-9]*)$/.test(deploymentBlock)) {
+    throw new Error(
+      'Invalid environment: AEGORA_V2_DEPLOYMENT_BLOCK must be a non-negative integer',
+    );
+  }
+
+  // Each on-chain role has its own key, as the V2 deploy requires. The adapters
+  // check the derived addresses again once connected.
+  const keyNames = requiredKeys.filter((key) => key.endsWith('_PRIVATE_KEY'));
+  for (const key of keyNames) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(value(key))) {
+      throw new Error(
+        `Invalid environment: ${key} must be a 0x-prefixed 32-byte hex key`,
+      );
+    }
+  }
+  for (let i = 0; i < keyNames.length; i++) {
+    for (let j = i + 1; j < keyNames.length; j++) {
+      if (
+        value(keyNames[i]).toLowerCase() === value(keyNames[j]).toLowerCase()
+      ) {
+        throw new Error(
+          `Invalid environment: ${keyNames[i]} and ${keyNames[j]} must be different keys`,
+        );
+      }
+    }
+  }
 }
