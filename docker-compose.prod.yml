@@ -74,6 +74,9 @@ services:
       # Must match the console's OIDC_ISSUER (trailing slash) and OIDC_AUDIENCE. Required in production.
       JWT_ISSUER: "${JWT_ISSUER:?missing — must match the console OIDC_ISSUER}"
       JWT_AUDIENCE: "${JWT_AUDIENCE:?missing — must match the console OIDC_AUDIENCE}"
+      # Encrypts webhook signing secrets at rest. Required in production: validateEnv refuses to start
+      # without it. Keep it stable; changing it makes stored webhook secrets unreadable.
+      WEBHOOK_SECRET_ENCRYPTION_KEY: "${WEBHOOK_SECRET_ENCRYPTION_KEY:?missing, set it in .env.production}"
       # Safe defaults: stubbed payments and in-process evidence. Switching to rpc/x402/ethers
       # needs signer keys from a secret store and a security review (see AGENTS.md invariants).
       PAYMENT_ADAPTER: "${PAYMENT_ADAPTER:-stub}"
