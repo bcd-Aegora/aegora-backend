@@ -48,7 +48,16 @@ export class ApplyChainSyncService {
     private readonly v2: RegistryV2SyncApplier,
   ) {}
 
-  async apply(syncJobId: string): Promise<void> {
+  /**
+   * @param options.finalAttempt false while the worker still has retries
+   *   left: a chain error then returns the job to PENDING instead of FAILED,
+   *   so settlement reports "still syncing" rather than "failed".
+   */
+  async apply(
+    syncJobId: string,
+    options: { finalAttempt?: boolean } = {},
+  ): Promise<void> {
+    const finalAttempt = options.finalAttempt ?? true;
     const job = await this.jobs.claimForProcessing(syncJobId);
     if (!job) {
       return;
@@ -57,7 +66,7 @@ export class ApplyChainSyncService {
     // V2 payments cannot settle without Registry records, so the payment mode
     // selects the V2 Registry (ADR-0017); CHAIN_ADAPTER is V1 only.
     if (this.protocolV2Selected()) {
-      await this.applyV2(job);
+      await this.applyV2(job, finalAttempt);
       return;
     }
 
@@ -112,9 +121,22 @@ export class ApplyChainSyncService {
       }
       const message =
         error instanceof Error ? error.message : 'Unknown chain sync failure';
-      this.logger.warn(`Chain sync ${job.id} failed: ${message}`);
-      await this.jobs.markFailed(job.id, message);
+      await this.recordChainError(job.id, message, finalAttempt);
       throw error;
+    }
+  }
+
+  private async recordChainError(
+    jobId: string,
+    message: string,
+    finalAttempt: boolean,
+  ): Promise<void> {
+    if (finalAttempt) {
+      this.logger.error(`Chain sync ${jobId} failed: ${message}`);
+      await this.jobs.markFailed(jobId, message);
+    } else {
+      this.logger.warn(`Chain sync ${jobId} will retry: ${message}`);
+      await this.jobs.markRetrying(jobId, message);
     }
   }
 
@@ -126,7 +148,10 @@ export class ApplyChainSyncService {
     );
   }
 
-  private async applyV2(job: ChainSyncStoredJob): Promise<void> {
+  private async applyV2(
+    job: ChainSyncStoredJob,
+    finalAttempt: boolean,
+  ): Promise<void> {
     try {
       const outcome = await this.v2.apply(
         job,
@@ -143,8 +168,7 @@ export class ApplyChainSyncService {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unknown chain sync failure';
-      this.logger.warn(`Chain sync ${job.id} failed: ${message}`);
-      await this.jobs.markFailed(job.id, message);
+      await this.recordChainError(job.id, message, finalAttempt);
       // Rethrow so the worker retries with backoff.
       throw error;
     }

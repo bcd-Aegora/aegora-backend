@@ -5,6 +5,7 @@ import type {
   ChainSyncJobStore,
   ChainSyncStoredJob,
   CreateChainSyncJobInput,
+  FindLatestChainSyncJobInput,
 } from '../ports/chain-sync-job.store';
 
 @Injectable()
@@ -16,6 +17,8 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
       if (input.supersedeSameOperation) {
         await tx.chainSyncJob.updateMany({
           where: {
+            // Provider keys are unique only within a workspace.
+            workspaceId: input.workspaceId,
             entityType: input.entityType,
             entityId: input.entityId,
             operation: input.operation,
@@ -45,6 +48,22 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
 
   async findById(id: string): Promise<ChainSyncStoredJob | null> {
     const row = await this.prisma.chainSyncJob.findUnique({ where: { id } });
+    return row ? toStored(row) : null;
+  }
+
+  async findLatest(
+    input: FindLatestChainSyncJobInput,
+  ): Promise<ChainSyncStoredJob | null> {
+    const row = await this.prisma.chainSyncJob.findFirst({
+      where: {
+        workspaceId: input.workspaceId,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        operation: input.operation,
+        status: input.statuses ? { in: input.statuses } : { not: 'SUPERSEDED' },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
     return row ? toStored(row) : null;
   }
 
@@ -87,6 +106,13 @@ export class PrismaChainSyncJobStore implements ChainSyncJobStore {
         lastError: error.slice(0, 2000),
         processedAt: new Date(),
       },
+    });
+  }
+
+  async markRetrying(id: string, error: string): Promise<void> {
+    await this.prisma.chainSyncJob.updateMany({
+      where: { id, status: 'PROCESSING' },
+      data: { status: 'PENDING', lastError: error.slice(0, 2000) },
     });
   }
 

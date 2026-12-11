@@ -16,6 +16,7 @@ import { Decisions } from '../policies/domain/decision';
 import { PaymentAuthorizationStatuses } from './domain/payment-authorization-status';
 import { TransactionStatuses } from './domain/transaction-status';
 import type { GovernanceState } from './ports/governance-state.port';
+import type { RegistryReadinessResult } from './ports/registry-readiness.port';
 import type { SettlementContext } from './ports/settlement-context.port';
 import { AgentStatuses } from '../agents/domain/agent-status';
 import { InMemoryPaymentAuthorizationRepository } from './infrastructure/in-memory-payment-authorization.repository';
@@ -52,6 +53,8 @@ describe('PaymentsService', () => {
   let governance: GovernanceState;
   /** Recipient the resolver returns at settlement; null uses the static one. */
   let currentPayTo: string | null;
+  let registryReadiness: RegistryReadinessResult;
+  let readinessChecks: Array<Record<string, unknown>>;
 
   beforeEach(() => {
     governance = {
@@ -66,6 +69,8 @@ describe('PaymentsService', () => {
       providerVerified: true,
     };
     currentPayTo = null;
+    registryReadiness = { state: 'READY' };
+    readinessChecks = [];
     transactions = new InMemoryTransactionRepository();
     contexts = new InMemorySettlementContext();
     authorizations = new InMemoryPaymentAuthorizationRepository();
@@ -100,6 +105,12 @@ describe('PaymentsService', () => {
       approvals,
       workspaceAccess,
       { read: () => Promise.resolve(governance) },
+      {
+        check: (input) => {
+          readinessChecks.push(input);
+          return Promise.resolve(registryReadiness);
+        },
+      },
       undefined,
       receiptsService,
       serviceMetrics,
@@ -168,6 +179,84 @@ describe('PaymentsService', () => {
         now,
       ),
     ).toBe(false);
+  });
+
+  describe('Registry readiness gate (rpc-v2)', () => {
+    function seedAllow(paymentRequestId: string) {
+      contexts.seed({
+        paymentRequestId,
+        workspaceId,
+        agentId: 'agt_1',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: 'data',
+        payToSnapshot: null,
+        evaluatedAt: now,
+        requestFingerprint: 'fp_gate',
+        decision: Decisions.ALLOW,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash: 'hash',
+        approvalId: null,
+        correlationId: 'cor_gate',
+      });
+    }
+
+    it('checks the agent, provider key and decision policy version', async () => {
+      seedAllow('prq_gate_ok');
+      await service.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId: 'prq_gate_ok',
+        now,
+      });
+      expect(readinessChecks).toEqual([
+        {
+          workspaceId,
+          agentId: 'agt_1',
+          providerKey: 'prov_1',
+          policyVersion: 1,
+        },
+      ]);
+    });
+
+    it.each([
+      [
+        'PENDING',
+        ErrorCodes.CHAIN_SYNC_PENDING,
+        /still in progress; retry shortly\. job detail/,
+      ],
+      ['FAILED', ErrorCodes.CHAIN_SYNC_FAILED, /failed\. job detail/],
+    ] as const)(
+      'refuses with 409 when sync is %s, before authorizing anything',
+      async (state, code, message) => {
+        seedAllow(`prq_gate_${state}`);
+        registryReadiness = { state, detail: 'job detail' };
+        const authorize = jest.spyOn(paymentManager, 'authorize');
+
+        const error = await service
+          .settle({
+            workspaceId,
+            userSubject,
+            paymentRequestId: `prq_gate_${state}`,
+            now,
+          })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(AppError);
+        expect(error).toMatchObject({ code, httpStatus: 409 });
+        expect((error as Error).message).toMatch(message);
+        expect(authorize).not.toHaveBeenCalled();
+        expect(
+          await authorizations.findByPaymentRequestId(`prq_gate_${state}`),
+        ).toBeNull();
+        expect(
+          await transactions.findByPaymentRequestId(`prq_gate_${state}`),
+        ).toBeNull();
+      },
+    );
   });
 
   it('returns the same transaction for idempotent settle retries', async () => {
@@ -445,6 +534,7 @@ describe('PaymentsService', () => {
         approvals,
         workspaceAccess,
         { read: () => Promise.resolve(governance) },
+        { check: () => Promise.resolve({ state: 'READY' }) },
         budget as unknown as BudgetPort,
       );
       contexts.seed({
@@ -729,6 +819,7 @@ describe('PaymentsService', () => {
         approvals,
         workspaceAccess,
         { read: () => Promise.resolve(governance) },
+        { check: () => Promise.resolve({ state: 'READY' }) },
         budget as unknown as BudgetPort,
         receiptsService,
         serviceMetrics,

@@ -4,6 +4,7 @@ import type {
   ChainSyncJobStore,
   ChainSyncStoredJob,
   CreateChainSyncJobInput,
+  FindLatestChainSyncJobInput,
 } from '../ports/chain-sync-job.store';
 
 @Injectable()
@@ -25,6 +26,7 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
     if (input.supersedeSameOperation) {
       for (const job of this.jobs.values()) {
         if (
+          job.workspaceId === input.workspaceId &&
           job.entityType === input.entityType &&
           job.entityId === input.entityId &&
           job.operation === input.operation &&
@@ -59,6 +61,27 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
     return job ? { ...job, payload: { ...job.payload } } : null;
   }
 
+  async findLatest(
+    input: FindLatestChainSyncJobInput,
+  ): Promise<ChainSyncStoredJob | null> {
+    // Map iteration follows insertion, which is creation order.
+    let latest: ChainSyncStoredJob | null = null;
+    for (const job of this.jobs.values()) {
+      if (
+        job.workspaceId === input.workspaceId &&
+        job.entityType === input.entityType &&
+        job.entityId === input.entityId &&
+        job.operation === input.operation &&
+        (input.statuses
+          ? input.statuses.includes(job.status)
+          : job.status !== 'SUPERSEDED')
+      ) {
+        latest = job;
+      }
+    }
+    return latest ? { ...latest, payload: { ...latest.payload } } : null;
+  }
+
   async claimForProcessing(id: string): Promise<ChainSyncStoredJob | null> {
     const job = this.jobs.get(id);
     if (
@@ -86,6 +109,13 @@ export class InMemoryChainSyncJobStore implements ChainSyncJobStore {
     const job = this.jobs.get(id);
     if (!job || job.status !== 'PROCESSING') return;
     job.status = 'FAILED';
+    job.lastError = error.slice(0, 2000);
+  }
+
+  async markRetrying(id: string, error: string): Promise<void> {
+    const job = this.jobs.get(id);
+    if (!job || job.status !== 'PROCESSING') return;
+    job.status = 'PENDING';
     job.lastError = error.slice(0, 2000);
   }
 

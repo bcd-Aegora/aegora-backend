@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { BlockchainModule } from '../../infrastructure/blockchain/blockchain.module';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApplyChainSyncService } from './application/apply-chain-sync.service';
+import { RegistryReadinessQuery } from './application/registry-readiness.query';
 import { RegistryV2SyncApplier } from './application/registry-v2-sync.applier';
 import { CHAIN_SYNC_QUEUE } from './chain-sync.constants';
 import { BullmqChainSyncAdapter } from './infrastructure/bullmq-chain-sync.adapter';
@@ -30,6 +31,7 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
   providers: [
     ApplyChainSyncService,
     RegistryV2SyncApplier,
+    RegistryReadinessQuery,
     RpcRegistryV2Writer,
     ConfigOnChainAssetCatalog,
     PrismaChainSyncJobStore,
@@ -67,6 +69,6 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
       useExisting: BullmqChainSyncAdapter,
     },
   ],
-  exports: [CHAIN_SYNC_PORT, ApplyChainSyncService],
+  exports: [CHAIN_SYNC_PORT, ApplyChainSyncService, RegistryReadinessQuery],
 })
 export class ChainSyncModule {}
