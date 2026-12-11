@@ -83,6 +83,17 @@ services:
       PAYMENT_MANAGER_MODE: "${PAYMENT_MANAGER_MODE:-inprocess}"
       EVIDENCE_ANCHOR_MODE: "${EVIDENCE_ANCHOR_MODE:-inprocess}"
       CHAIN_ADAPTER: "${CHAIN_ADAPTER:-disabled}"
+      # Protocol V2 (PAYMENT_MANAGER_MODE=rpc-v2 and/or EVIDENCE_ANCHOR_MODE=rpc-v2). Empty unless
+      # set in .env.production; validateEnv refuses to start when a selected V2 mode lacks any of
+      # them. Keep CHAIN_ADAPTER=disabled with V2: `ethers` reads a V1 manifest. The manifest is
+      # read from the ./deployments mount below. Keys are secrets: .env.production only.
+      BLOCKCHAIN_RPC_URL: "${BLOCKCHAIN_RPC_URL:-}"
+      CHAIN_ID: "${CHAIN_ID:-}"
+      AEGORA_DEPLOYMENT_MANIFEST_PATH: "${AEGORA_DEPLOYMENT_MANIFEST_PATH:-}"
+      AEGORA_V2_DEPLOYMENT_BLOCK: "${AEGORA_V2_DEPLOYMENT_BLOCK:-}"
+      PAYMENT_AUTHORIZER_PRIVATE_KEY: "${PAYMENT_AUTHORIZER_PRIVATE_KEY:-}"
+      SETTLEMENT_SIGNER_PRIVATE_KEY: "${SETTLEMENT_SIGNER_PRIVATE_KEY:-}"
+      EVIDENCE_ANCHOR_PRIVATE_KEY: "${EVIDENCE_ANCHOR_PRIVATE_KEY:-}"
       INVITE_EMAIL_ADAPTER: "${INVITE_EMAIL_ADAPTER:-disabled}"
       # Required when INVITE_EMAIL_ADAPTER=mailgun (validateEnv fails startup if missing).
       # MAILGUN_API_KEY is a secret: keep it only in the git-ignored .env.production / secret store.
@@ -93,6 +104,10 @@ services:
       CONSOLE_BASE_URL: "${CONSOLE_BASE_URL:-}"
       OTEL_ENABLED: "${OTEL_ENABLED:-false}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      # Hand-managed on the VPS, like .env.production: copy the committed manifest from
+      # aegora-contracts/deployments/ here. Holds public addresses only, never keys.
+      - ./deployments:/app/deployments:ro
     depends_on:
       postgres:
         condition: service_healthy
