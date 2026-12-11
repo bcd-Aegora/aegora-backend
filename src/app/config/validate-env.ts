@@ -56,6 +56,10 @@ class EnvironmentVariables {
 
   @IsOptional()
   @IsString()
+  PAYMENT_AUTHORIZER_PRIVATE_KEY?: string;
+
+  @IsOptional()
+  @IsString()
   SETTLEMENT_SIGNER_PRIVATE_KEY?: string;
 
   @IsOptional()
@@ -153,6 +157,17 @@ export function validateEnv(config: Record<string, unknown>) {
     ) {
       throw new Error(
         'Invalid environment: OPERATOR_PRIVATE_KEY and SETTLEMENT_SIGNER_PRIVATE_KEY must differ',
+      );
+    }
+    if (
+      validated.PAYMENT_AUTHORIZER_PRIVATE_KEY &&
+      (validated.PAYMENT_AUTHORIZER_PRIVATE_KEY ===
+        validated.OPERATOR_PRIVATE_KEY ||
+        validated.PAYMENT_AUTHORIZER_PRIVATE_KEY ===
+          validated.SETTLEMENT_SIGNER_PRIVATE_KEY)
+    ) {
+      throw new Error(
+        'Invalid environment: PAYMENT_AUTHORIZER_PRIVATE_KEY must differ from OPERATOR_PRIVATE_KEY and SETTLEMENT_SIGNER_PRIVATE_KEY',
       );
     }
   }

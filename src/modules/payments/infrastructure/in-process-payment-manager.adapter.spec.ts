@@ -16,6 +16,7 @@ describe('InProcessPaymentManagerAdapter', () => {
 
   const base = {
     paymentId: 'nonce-1',
+    workspaceId: 'ws_1',
     agentId: 'agt_1',
     providerId: 'prov_1',
     network: 'eip155:84532',
@@ -24,7 +25,11 @@ describe('InProcessPaymentManagerAdapter', () => {
     amountBaseUnits: '1000',
     policyHash: 'hash',
     policyVersion: 1,
+    requestFingerprint: 'fp_1',
     approvalRef: null as string | null,
+    requiresApproval: false,
+    approvers: [] as string[],
+    approverSignatures: [] as string[],
     expiresAt: new Date(now.getTime() + 60_000),
     now,
   };

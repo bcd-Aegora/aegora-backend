@@ -2,7 +2,10 @@ import {
   ChainRevertError,
   ChainUncertainError,
 } from '../../../infrastructure/blockchain/chain.errors';
-import { FakeChainAdapter } from '../../../infrastructure/blockchain/fake-chain.adapter';
+import {
+  FAKE_SETTLEMENT_TARGET,
+  FakeChainAdapter,
+} from '../../../infrastructure/blockchain/fake-chain.adapter';
 import type { PaymentExecuteInput } from '../ports/payment.port';
 import { InMemoryPaymentAuthorizationRepository } from './in-memory-payment-authorization.repository';
 import { VaultPaymentAdapter } from './vault-payment.adapter';
@@ -14,20 +17,32 @@ describe('VaultPaymentAdapter', () => {
 
   async function setUp(options: { funds?: bigint } = {}) {
     const chain = new FakeChainAdapter();
-    await chain.registerAgent('agt_1', 10_000n);
-    await chain.registerProvider('prov_1', payTo);
-    await chain.anchorPolicy('agt_1', policyHash, 1n);
+    await chain.registerAgent('ws_1', 'agt_1', 'meta');
+    await chain.setAgentAssetLimits(
+      'agt_1',
+      FAKE_SETTLEMENT_TARGET.asset,
+      10_000n,
+      10_000n,
+    );
+    await chain.registerProvider('ws_1', 'prov_1', payTo, 'meta');
+    await chain.anchorPolicy('agt_1', policyHash, 1n, 0n);
+    chain.setDailyLimitForTest('agt_1', 10_000n);
     chain.fundVault('agt_1', options.funds ?? 5_000n);
     await chain.authorizePayment({
       paymentId: 'prq_1',
+      workspaceId: 'ws_1',
       agentId: 'agt_1',
       providerId: 'prov_1',
       payTo,
       amountBaseUnits: 1_000n,
       policyHash,
       policyVersion: 1n,
+      requestFingerprint: 'fp_1',
       approvalRef: `0x${'0'.repeat(64)}`,
       expiresAt: BigInt(Math.floor(expiresAt.getTime() / 1000)),
+      requiresApproval: false,
+      approvers: [],
+      approverSignatures: [],
     });
 
     const authorizations = new InMemoryPaymentAuthorizationRepository();

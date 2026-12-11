@@ -10,7 +10,9 @@ type AbiItem = {
 describe('vendored Aegora ABIs', () => {
   function readAbi(name: string): AbiItem[] {
     const file = path.join(__dirname, `${name}.abi.json`);
-    return JSON.parse(readFileSync(file, 'utf8')).abi as AbiItem[];
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    if (Array.isArray(parsed)) return parsed as AbiItem[];
+    return (parsed as { abi: AbiItem[] }).abi;
   }
 
   function interfaceFor(name: string): ethers.Interface {
@@ -37,8 +39,9 @@ describe('vendored Aegora ABIs', () => {
       'hasRole',
       'registerAgent',
       'setAgentStatus',
-      'setAgentHardLimit',
+      'setAgentAssetLimits',
       'getAgent',
+      'getAgentAssetLimit',
       'registerProvider',
       'setProviderStatus',
       'setProviderPayTo',
@@ -48,23 +51,23 @@ describe('vendored Aegora ABIs', () => {
       'revokePolicy',
       'setPolicyExpiry',
       'isPolicyActive',
-      'anchorEvidence',
-      'hasEvidence',
-      'anchorReceipt',
-      'receiptExists',
-      'getReceipt',
+      'isAssetAllowed',
+      'setWorkspaceApprover',
+      'setWorkspaceApprovalThreshold',
+      'isWorkspaceApprover',
+      'getWorkspaceApprovalThreshold',
     ]);
     expectEvents('AegoraRegistry', [
       'AgentRegistered',
-      'AgentStatusUpdated',
-      'AgentHardLimitUpdated',
+      'AgentStatusChanged',
+      'AgentAssetLimitsSet',
       'ProviderRegistered',
-      'ProviderStatusUpdated',
+      'ProviderStatusChanged',
       'PolicyAnchored',
       'PolicyRevoked',
-      'PolicyExpirySet',
-      'EvidenceAnchored',
-      'ReceiptAnchored',
+      'PolicyExpiryChanged',
+      'WorkspaceApproverSet',
+      'WorkspaceApprovalThresholdSet',
     ]);
     expect(
       interfaceFor('AegoraRegistry').getFunction('revokePolicy')?.format(),
@@ -76,14 +79,10 @@ describe('vendored Aegora ABIs', () => {
       interfaceFor('AegoraRegistry').getFunction('isPolicyActive')?.format(),
     ).toBe('isPolicyActive(bytes32)');
     expect(
-      interfaceFor('AegoraRegistry').getFunction('anchorReceipt')?.format(),
-    ).toBe('anchorReceipt(bytes32,bytes32)');
-    expect(
-      interfaceFor('AegoraRegistry').getFunction('receiptExists')?.format(),
-    ).toBe('receiptExists(bytes32)');
-    expect(
-      interfaceFor('AegoraRegistry').getFunction('getReceipt')?.format(),
-    ).toBe('getReceipt(bytes32)');
+      interfaceFor('AegoraRegistry')
+        .getFunction('setAgentAssetLimits')
+        ?.format(),
+    ).toBe('setAgentAssetLimits(bytes32,address,uint256,uint256)');
   });
 
   it('contains every PaymentManager function and event used by the adapter', () => {
@@ -92,9 +91,10 @@ describe('vendored Aegora ABIs', () => {
       'SETTLER_ROLE',
       'hasRole',
       'authorize',
+      'authorizeWithApprovers',
       'getAuthorization',
       'isReadyForSettlement',
-      'settlementAsset',
+      'hashPaymentApproval',
       'registry',
     ]);
     expectEvents('AegoraPaymentManager', [
@@ -104,13 +104,15 @@ describe('vendored Aegora ABIs', () => {
     const recorded = interfaceFor('AegoraPaymentManager').getEvent(
       'AuthorizationRecorded',
     );
-    expect(recorded?.format('sighash')).toBe(
-      'AuthorizationRecorded(bytes32,bytes32,address,address,uint256,bytes32,uint64,bytes32,uint64,bytes32,uint256)',
+    expect(recorded?.inputs.map((input) => input.name)).toContain(
+      'workspaceId',
     );
-    expect(recorded?.inputs.slice(-2).map((input) => input.name)).toEqual([
-      'providerId',
-      'chainId',
-    ]);
+    expect(recorded?.inputs.map((input) => input.name)).toContain(
+      'requestFingerprint',
+    );
+    expect(recorded?.inputs.map((input) => input.name)).toContain(
+      'approverCount',
+    );
   });
 
   it('contains every Vault function and event used by the adapter', () => {
@@ -121,12 +123,28 @@ describe('vendored Aegora ABIs', () => {
       'hasRole',
       'paymentManager',
       'registry',
-      'settlementAsset',
       'executePayment',
-      'isAgentRevoked',
+      'isAgentRevokedLocally',
       'balanceOf',
       'spentToday',
+      'dailyLimitOf',
+      'deposit',
+      'setDailyLimit',
     ]);
     expectEvents('AegoraSpendVault', ['PaymentExecuted']);
+  });
+
+  it('keeps keyed receipt anchoring in the standalone EvidenceRegistry', () => {
+    expectFunctions('AegoraEvidenceRegistry', [
+      'EVIDENCE_ANCHOR_ROLE',
+      'anchorReceipt',
+      'getReceipt',
+    ]);
+    expectEvents('AegoraEvidenceRegistry', ['ReceiptAnchored']);
+    expect(
+      interfaceFor('AegoraEvidenceRegistry')
+        .getFunction('anchorReceipt')
+        ?.format(),
+    ).toBe('anchorReceipt(bytes32,bytes32)');
   });
 });

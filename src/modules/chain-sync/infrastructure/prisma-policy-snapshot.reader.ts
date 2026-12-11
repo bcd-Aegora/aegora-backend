@@ -41,12 +41,17 @@ function toSnapshot(row: {
       ? (row.policyJson as Record<string, unknown>)
       : {};
   const perTx = rules.perTransactionMaxBaseUnits;
+  const approvalThreshold = rules.approvalThresholdBaseUnits;
   return {
     id: row.id,
     agentId: row.agentId,
     workspaceId: row.workspaceId,
     version: row.version,
     policyHash: row.policyHash,
+    approvalThresholdBaseUnits:
+      typeof approvalThreshold === 'string' && approvalThreshold.length > 0
+        ? approvalThreshold
+        : '0',
     perTransactionMaxBaseUnits:
       typeof perTx === 'string' && perTx.length > 0 ? perTx : '0',
     expiresAt: row.expiresAt,

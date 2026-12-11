@@ -12,6 +12,7 @@ import {
   type WorkspaceContext,
 } from '../identity/workspace-context';
 import { SettlePaymentDto } from './dto/settle-payment.dto';
+import { SubmitApprovalSignatureDto } from './dto/submit-approval-signature.dto';
 import {
   TransactionResponseDto,
   toTransactionResponse,
@@ -28,7 +29,7 @@ export class PaymentsController {
   @Post('settle')
   @ApiOperation({
     summary:
-      'Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.',
+      'Authorize and settle an ALLOW or approved REVIEW payment through PaymentManager and SpendVault.',
   })
   @ApiCreatedResponse({ type: TransactionResponseDto })
   async settle(
@@ -41,6 +42,39 @@ export class PaymentsController {
       paymentRequestId: body.paymentRequestId,
     });
     return toTransactionResponse(row);
+  }
+
+  @Get('approvals/:id/signing-data')
+  @ApiOperation({
+    summary: 'Get the exact EIP-712 payload for Workspace Approver signatures',
+  })
+  @ApiOkResponse()
+  async getApprovalSigningData(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ) {
+    return this.paymentsService.getApprovalSigningData(
+      workspace.workspaceId,
+      workspace.userSubject,
+      id,
+    );
+  }
+
+  @Post('approvals/:id/signatures')
+  @ApiOperation({ summary: 'Submit a verified Workspace Approver signature' })
+  @ApiOkResponse()
+  async submitApprovalSignature(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+    @Body() body: SubmitApprovalSignatureDto,
+  ) {
+    return this.paymentsService.submitApprovalSignature({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      approvalId: id,
+      signerAddress: body.signerAddress,
+      signature: body.signature,
+    });
   }
 
   @Post('transactions/:id/reconcile')

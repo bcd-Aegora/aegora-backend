@@ -6,12 +6,13 @@ import {
   createChainProvider,
   EthersChainAdapter,
 } from './ethers-chain.adapter';
-import { ChainRevertError } from './chain.errors';
 import { InMemoryPaymentAuthorizationRepository } from '../../modules/payments/infrastructure/in-memory-payment-authorization.repository';
 import { VaultPaymentAdapter } from '../../modules/payments/infrastructure/vault-payment.adapter';
+import { RpcEvidenceAnchorAdapter } from '../../modules/receipts/infrastructure/rpc-evidence-anchor.adapter';
 
 type LocalManifest = {
   chainId: number;
+  settlementAsset: string;
   contracts: Record<string, string>;
   roles: {
     AegoraSpendVault: {
@@ -20,6 +21,21 @@ type LocalManifest = {
   };
 };
 
+function loadAbi(name: string): ethers.InterfaceAbi {
+  const parsed: unknown = JSON.parse(
+    readFileSync(path.resolve(__dirname, `abi/${name}.abi.json`), 'utf8'),
+  );
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    'abi' in parsed
+  ) {
+    return parsed.abi as ethers.InterfaceAbi;
+  }
+  return parsed as ethers.InterfaceAbi;
+}
+
 describe('ethers chain integration', () => {
   const enabled = process.env.RUN_CHAIN_INTEGRATION === '1';
   const testIf = enabled ? it : it.skip;
@@ -27,12 +43,14 @@ describe('ethers chain integration', () => {
   function integrationInputs(chainId = process.env.CHAIN_ID ?? '31337') {
     const manifestPath =
       process.env.AEGORA_DEPLOYMENT_MANIFEST_PATH ??
-      path.resolve('../aegora-contracts/deployments/hardhat-31337.json');
+      path.resolve('../aegora-contracts/deployments/anvil-31337.json');
     const operatorKey = process.env.OPERATOR_PRIVATE_KEY;
+    const authorizerKey = process.env.PAYMENT_AUTHORIZER_PRIVATE_KEY;
     const settlementKey = process.env.SETTLEMENT_SIGNER_PRIVATE_KEY;
-    if (!operatorKey || !settlementKey) {
+    const evidenceKey = process.env.EVIDENCE_REGISTRAR_PRIVATE_KEY;
+    if (!operatorKey || !authorizerKey || !settlementKey || !evidenceKey) {
       throw new Error(
-        'RUN_CHAIN_INTEGRATION=1 requires OPERATOR_PRIVATE_KEY and SETTLEMENT_SIGNER_PRIVATE_KEY',
+        'RUN_CHAIN_INTEGRATION=1 requires OPERATOR_PRIVATE_KEY, PAYMENT_AUTHORIZER_PRIVATE_KEY, SETTLEMENT_SIGNER_PRIVATE_KEY, and EVIDENCE_REGISTRAR_PRIVATE_KEY',
       );
     }
     const configValues: Record<string, string> = {
@@ -41,19 +59,33 @@ describe('ethers chain integration', () => {
       CHAIN_ID: chainId,
       AEGORA_DEPLOYMENT_MANIFEST_PATH: manifestPath,
       OPERATOR_PRIVATE_KEY: operatorKey,
+      PAYMENT_AUTHORIZER_PRIVATE_KEY: authorizerKey,
       SETTLEMENT_SIGNER_PRIVATE_KEY: settlementKey,
+      EVIDENCE_REGISTRAR_PRIVATE_KEY: evidenceKey,
     };
     const config = {
       get: (name: string) => configValues[name],
     } as unknown as ConfigService;
-    return { config, manifestPath, operatorKey, settlementKey };
+    return {
+      config,
+      manifestPath,
+      operatorKey,
+      authorizerKey,
+      settlementKey,
+      evidenceKey,
+    };
   }
 
   testIf(
-    'runs policy, payment, receipt and vault flows against local Hardhat',
+    'runs policy, payment, receipt and vault flows against local Anvil',
     async () => {
-      const { config, manifestPath, operatorKey, settlementKey } =
-        integrationInputs();
+      const {
+        config,
+        manifestPath,
+        operatorKey,
+        authorizerKey,
+        settlementKey,
+      } = integrationInputs();
       const manifest = JSON.parse(
         readFileSync(manifestPath, 'utf8'),
       ) as LocalManifest;
@@ -65,13 +97,14 @@ describe('ethers chain integration', () => {
 
       const restrictedAddresses = new Set([
         new ethers.Wallet(operatorKey).address.toLowerCase(),
+        new ethers.Wallet(authorizerKey).address.toLowerCase(),
         new ethers.Wallet(settlementKey).address.toLowerCase(),
       ]);
       const fundManagerAddress =
         manifest.roles.AegoraSpendVault.FUND_MANAGER_ROLE;
       if (restrictedAddresses.has(fundManagerAddress.toLowerCase())) {
         throw new Error(
-          'Integration fund manager must not be the operator or settlement signer',
+          'Integration fund manager must not be a Backend signer',
         );
       }
       const unlockedAccounts = await provider.listAccounts();
@@ -96,6 +129,7 @@ describe('ethers chain integration', () => {
       }
 
       const suffix = `${Date.now()}-${Math.random()}`;
+      const workspaceId = `integration-workspace-${suffix}`;
       const agentId = `integration-agent-${suffix}`;
       const revokedAgentId = `integration-revoked-agent-${suffix}`;
       const providerId = `integration-provider-${suffix}`;
@@ -106,28 +140,32 @@ describe('ethers chain integration', () => {
       const revokedPolicyHash = 'b'.repeat(64);
       const payTo = '0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc';
 
-      await adapter.registerAgent(agentId, 10_000n, ethers.ZeroHash);
-      await adapter.registerProvider(providerId, payTo, ethers.ZeroHash);
-      await adapter.anchorPolicy(agentId, dbPolicyHash, 1n);
+      await adapter.registerAgent(workspaceId, agentId, ethers.ZeroHash);
+      await adapter.setAgentAssetLimits(
+        agentId,
+        manifest.settlementAsset,
+        10_000n,
+        10_000n,
+      );
+      await adapter.registerProvider(
+        workspaceId,
+        providerId,
+        payTo,
+        ethers.ZeroHash,
+      );
+      await adapter.anchorPolicy(agentId, dbPolicyHash, 1n, 0n);
 
       const latest = (await provider.getBlock('latest'))!;
       await expect(
         adapter.setPolicyExpiry(agentId, BigInt(latest.timestamp)),
       ).rejects.toMatchObject({
-        reason: 'Registry: policy expiry in past',
+        reason: 'InvalidPolicyExpiry(uint64)',
       });
       await adapter.setPolicyExpiry(agentId, BigInt(latest.timestamp + 7200));
       await expect(adapter.isPolicyActive(agentId)).resolves.toBe(true);
 
-      const vaultAbi = JSON.parse(
-        readFileSync(
-          path.resolve(__dirname, 'abi/AegoraSpendVault.abi.json'),
-          'utf8',
-        ),
-      ).abi as ethers.InterfaceAbi;
-      const tokenAbi = JSON.parse(
-        readFileSync(path.resolve(__dirname, 'abi/MockERC20.abi.json'), 'utf8'),
-      ).abi as ethers.InterfaceAbi;
+      const vaultAbi = loadAbi('AegoraSpendVault');
+      const tokenAbi = loadAbi('MockERC20');
       const vault = new ethers.Contract(
         manifest.contracts.AegoraSpendVault,
         vaultAbi,
@@ -139,7 +177,7 @@ describe('ethers chain integration', () => {
         fundManager,
       );
       const asset = new ethers.Contract(
-        manifest.contracts.MockERC20,
+        manifest.settlementAsset,
         tokenAbi,
         funder,
       );
@@ -147,22 +185,35 @@ describe('ethers chain integration', () => {
 
       await (await asset.mint(await funder.getAddress(), amount)).wait();
       await (await asset.approve(await vault.getAddress(), amount)).wait();
-      await (await vault.deposit(agentBytes, amount)).wait();
-      await (await fundManagerVault.setDailyLimit(agentBytes, amount)).wait();
+      await (
+        await vault.deposit(agentBytes, manifest.settlementAsset, amount)
+      ).wait();
+      await (
+        await fundManagerVault.setDailyLimit(
+          agentBytes,
+          manifest.settlementAsset,
+          amount,
+        )
+      ).wait();
 
       const firstAuthorizationExpiry = BigInt(
         (await provider.getBlock('latest'))!.timestamp + 3600,
       );
       const authorization = {
         paymentId,
+        workspaceId,
         agentId,
         providerId,
         payTo,
         amountBaseUnits: amount,
         policyHash: dbPolicyHash,
         policyVersion: 1n,
+        requestFingerprint: ethers.id(`request-${suffix}`),
         approvalRef: ethers.ZeroHash,
         expiresAt: firstAuthorizationExpiry,
+        requiresApproval: false,
+        approvers: [],
+        approverSignatures: [],
       };
       const firstAuthorization = await adapter.authorizePayment(authorization);
       const repeatedAuthorization =
@@ -200,40 +251,38 @@ describe('ethers chain integration', () => {
         settlementReference: firstExecute.txHash,
       });
 
+      const evidence = new RpcEvidenceAnchorAdapter(config);
       const receiptHash = ethers.id(`receipt-${suffix}`);
-      const firstReceipt = await adapter.anchorReceipt(paymentId, receiptHash);
-      expect(firstReceipt.alreadyDone).toBe(false);
-      await expect(
-        adapter.anchorReceipt(paymentId, receiptHash),
-      ).resolves.toMatchObject({
-        alreadyDone: true,
-        txHash: firstReceipt.txHash,
-      });
-      await expect(
-        adapter.anchorReceipt(paymentId, ethers.id(`different-${suffix}`)),
-      ).rejects.toBeInstanceOf(ChainRevertError);
-      await expect(adapter.receiptExists(paymentId)).resolves.toBe(true);
-      await expect(adapter.getReceipt(paymentId)).resolves.toMatchObject({
-        receiptHash,
-      });
+      const evidenceResult = await evidence.anchor(paymentId, receiptHash);
+      expect(evidenceResult.status).toBe('ANCHORED');
+      const evidenceRegistry = new ethers.Contract(
+        manifest.contracts.AegoraEvidenceRegistry,
+        loadAbi('AegoraEvidenceRegistry'),
+        provider,
+      );
+      const anchoredReceipt = await evidenceRegistry.getReceipt(
+        ethers.id(paymentId),
+      );
+      expect(anchoredReceipt[0]).toBe(receiptHash);
 
-      await adapter.registerAgent(revokedAgentId, 10_000n, ethers.ZeroHash);
-      await adapter.anchorPolicy(revokedAgentId, revokedPolicyHash, 1n);
+      await adapter.registerAgent(workspaceId, revokedAgentId, ethers.ZeroHash);
+      await adapter.anchorPolicy(revokedAgentId, revokedPolicyHash, 1n, 0n);
       await adapter.revokePolicy(revokedAgentId);
       await expect(adapter.isPolicyActive(revokedAgentId)).resolves.toBe(false);
       await expect(
         adapter.authorizePayment({
           ...authorization,
           paymentId: revokedPaymentId,
+          workspaceId,
           agentId: revokedAgentId,
           policyHash: revokedPolicyHash,
+          requestFingerprint: ethers.id(`revoked-request-${suffix}`),
         }),
       ).rejects.toMatchObject({
-        reason: 'PaymentManager: policy revoked',
+        reason: 'PolicyNotLive(bytes32)',
       });
 
       await expect(adapter.isVaultAgentRevoked(agentId)).resolves.toBe(false);
-      await adapter.anchorEvidence(ethers.id(`evidence-${suffix}`));
       await adapter.setAgentStatus(agentId, 'REVOKED');
       provider.destroy();
     },
@@ -260,6 +309,7 @@ describe('ethers chain integration', () => {
 
     const suffix = `${Date.now()}-${Math.random()}`;
     const agentId = `integration-expiry-agent-${suffix}`;
+    const workspaceId = `integration-expiry-workspace-${suffix}`;
     const providerId = `integration-expiry-provider-${suffix}`;
     const paymentId = `integration-expiry-payment-${suffix}`;
     const payTo = '0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc';
@@ -270,19 +320,35 @@ describe('ethers chain integration', () => {
       amountBaseUnits: '1',
     };
 
-    await adapter.registerAgent(agentId, 10_000n, ethers.ZeroHash);
-    await adapter.registerProvider(providerId, payTo, ethers.ZeroHash);
-    await adapter.anchorPolicy(agentId, policyHash, 1n);
+    await adapter.registerAgent(workspaceId, agentId, ethers.ZeroHash);
+    await adapter.setAgentAssetLimits(
+      agentId,
+      (await adapter.getSettlementTarget()).asset,
+      10_000n,
+      10_000n,
+    );
+    await adapter.registerProvider(
+      workspaceId,
+      providerId,
+      payTo,
+      ethers.ZeroHash,
+    );
+    await adapter.anchorPolicy(agentId, policyHash, 1n, 0n);
     await adapter.authorizePayment({
       paymentId,
+      workspaceId,
       agentId,
       providerId,
       payTo,
       amountBaseUnits: 1n,
       policyHash,
       policyVersion: 1n,
+      requestFingerprint: ethers.id(`request-${suffix}`),
       approvalRef: ethers.ZeroHash,
       expiresAt: (await adapter.getBlockTimestamp()) + 60n,
+      requiresApproval: false,
+      approvers: [],
+      approverSignatures: [],
     });
 
     await expect(vault.findOutcome(query)).resolves.toMatchObject({
@@ -305,29 +371,46 @@ describe('ethers chain integration', () => {
 
     const suffix = `${Date.now()}-${Math.random()}`;
     const agentId = `integration-revoked-agent-${suffix}`;
+    const workspaceId = `integration-revoked-workspace-${suffix}`;
     const providerId = `integration-revoked-provider-${suffix}`;
     const payTo = '0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc';
     const policyHash = 'c'.repeat(64);
 
-    await adapter.registerAgent(agentId, 10_000n, ethers.ZeroHash);
-    await adapter.registerProvider(providerId, payTo, ethers.ZeroHash);
-    await adapter.anchorPolicy(agentId, policyHash, 1n);
+    await adapter.registerAgent(workspaceId, agentId, ethers.ZeroHash);
+    await adapter.setAgentAssetLimits(
+      agentId,
+      (await adapter.getSettlementTarget()).asset,
+      10_000n,
+      10_000n,
+    );
+    await adapter.registerProvider(
+      workspaceId,
+      providerId,
+      payTo,
+      ethers.ZeroHash,
+    );
+    await adapter.anchorPolicy(agentId, policyHash, 1n, 0n);
     await adapter.setAgentStatus(agentId, 'REVOKED');
 
     await expect(
       adapter.authorizePayment({
         paymentId: `integration-revoked-payment-${suffix}`,
+        workspaceId,
         agentId,
         providerId,
         payTo,
         amountBaseUnits: 1n,
         policyHash,
         policyVersion: 1n,
+        requestFingerprint: ethers.id(`request-${suffix}`),
         approvalRef: ethers.ZeroHash,
         expiresAt: BigInt(Math.floor(Date.now() / 1000) + 3600),
+        requiresApproval: false,
+        approvers: [],
+        approverSignatures: [],
       }),
     ).rejects.toMatchObject({
-      reason: 'PaymentManager: agent not active',
+      reason: 'AgentNotActive(bytes32)',
     });
   });
 });

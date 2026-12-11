@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
@@ -7,6 +7,10 @@ import {
   CHAIN_SYNC_PORT,
   type ChainSyncPort,
 } from '../chain-sync/ports/chain-sync.port';
+import {
+  PolicyReconciliationService,
+  type PolicyReconciliationConfirmation,
+} from '../chain-sync/application/policy-reconciliation.service';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
@@ -32,6 +36,8 @@ export class PoliciesService {
     private readonly agentsService: AgentsService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Inject(CHAIN_SYNC_PORT) private readonly chainSync: ChainSyncPort,
+    @Optional()
+    private readonly policyReconciliation?: PolicyReconciliationService,
   ) {}
 
   async createVersion(command: CreatePolicyCommand): Promise<PolicyRecord> {
@@ -150,5 +156,69 @@ export class PoliciesService {
       );
     }
     return policy;
+  }
+
+  async getReconciliationPreview(input: {
+    workspaceId: string;
+    userSubject: string;
+    agentId: string;
+  }) {
+    const policy = await this.requireReconciliationAccess(input);
+    return this.requirePolicyReconciliation().preview(policy);
+  }
+
+  async reconcileActivePolicy(input: {
+    workspaceId: string;
+    userSubject: string;
+    agentId: string;
+    confirmation: PolicyReconciliationConfirmation;
+  }) {
+    const policy = await this.requireReconciliationAccess(input);
+    return this.requirePolicyReconciliation().reconcile(
+      policy,
+      input.userSubject,
+      input.confirmation,
+    );
+  }
+
+  private async requireReconciliationAccess(input: {
+    workspaceId: string;
+    userSubject: string;
+    agentId: string;
+  }): Promise<PolicyRecord> {
+    await this.workspaceAccess.assertCan(
+      input.userSubject,
+      input.workspaceId,
+      WorkspacePermissions.POLICIES_WRITE,
+    );
+    const agent = await this.agentsService.get({
+      workspaceId: input.workspaceId,
+      userSubject: input.userSubject,
+      agentId: input.agentId,
+    });
+    if (agent.status === AgentStatuses.REVOKED) {
+      throw new AppError(
+        ErrorCodes.POLICY_AGENT_REVOKED,
+        'Cannot reconcile policy limits for a revoked agent',
+        409,
+      );
+    }
+
+    const policy = await this.policies.findActiveByAgent(agent.id);
+    if (!policy || policy.workspaceId !== input.workspaceId) {
+      throw new AppError(
+        ErrorCodes.POLICY_NOT_FOUND,
+        'No active policy is available for this agent',
+        404,
+      );
+    }
+    return policy;
+  }
+
+  private requirePolicyReconciliation(): PolicyReconciliationService {
+    if (!this.policyReconciliation) {
+      throw new Error('Policy reconciliation service is not configured');
+    }
+    return this.policyReconciliation;
   }
 }

@@ -2,6 +2,7 @@ import { validateEnv } from '../../app/config/validate-env';
 import { DisabledChainAdapter } from './disabled-chain.adapter';
 import { FakeChainAdapter } from './fake-chain.adapter';
 import { ChainDisabledError, ChainRevertError } from './chain.errors';
+import { FAKE_SETTLEMENT_TARGET } from './fake-chain.adapter';
 
 describe('chain adapters', () => {
   it('disabled adapter throws ChainDisabledError on every call', async () => {
@@ -13,23 +14,35 @@ describe('chain adapters', () => {
 
   it('fake adapter prevents replay', async () => {
     const adapter = new FakeChainAdapter();
-    await adapter.registerAgent('agent', 100n, '0xmeta');
+    await adapter.registerAgent('ws', 'agent', '0xmeta');
+    await adapter.setAgentAssetLimits(
+      'agent',
+      FAKE_SETTLEMENT_TARGET.asset,
+      100n,
+      50n,
+    );
     await adapter.registerProvider(
+      'ws',
       'provider',
       '0x0000000000000000000000000000000000000001',
       '0xmeta',
     );
-    await adapter.anchorPolicy('agent', 'ab'.repeat(32), 1n);
+    await adapter.anchorPolicy('agent', 'ab'.repeat(32), 1n, 0n);
     const payment = {
       paymentId: 'payment',
+      workspaceId: 'ws',
       agentId: 'agent',
       providerId: 'provider',
       payTo: '0x0000000000000000000000000000000000000001',
       amountBaseUnits: 10n,
       policyHash: 'ab'.repeat(32),
       policyVersion: 1n,
+      requestFingerprint: 'fp',
       approvalRef: '0x' + '0'.repeat(64),
       expiresAt: 4100000000n,
+      requiresApproval: false,
+      approvers: [],
+      approverSignatures: [],
     };
     await expect(adapter.authorizePayment(payment)).resolves.toBeDefined();
     await expect(adapter.authorizePayment(payment)).resolves.toMatchObject({
@@ -42,22 +55,27 @@ describe('chain adapters', () => {
     await expect(
       adapter.authorizePayment({
         paymentId: 'missing',
+        workspaceId: 'ws',
         agentId: 'missing',
         providerId: 'missing',
         payTo: '0x0000000000000000000000000000000000000001',
         amountBaseUnits: 1n,
         policyHash: 'ab'.repeat(32),
         policyVersion: 1n,
+        requestFingerprint: 'fp',
         approvalRef: '0x' + '0'.repeat(64),
         expiresAt: 4100000000n,
+        requiresApproval: false,
+        approvers: [],
+        approverSignatures: [],
       }),
     ).rejects.toBeInstanceOf(ChainRevertError);
   });
 
   it('fake adapter supports policy revocation and expiry', async () => {
     const adapter = new FakeChainAdapter();
-    await adapter.registerAgent('policy-agent', 100n, '0xmeta');
-    await adapter.anchorPolicy('policy-agent', 'ab'.repeat(32), 1n);
+    await adapter.registerAgent('ws', 'policy-agent', '0xmeta');
+    await adapter.anchorPolicy('policy-agent', 'ab'.repeat(32), 1n, 0n);
 
     await expect(adapter.isPolicyActive('policy-agent')).resolves.toBe(true);
     await expect(
@@ -156,6 +174,20 @@ describe('ethers chain config validation', () => {
         SETTLEMENT_SIGNER_PRIVATE_KEY: 'same',
       }),
     ).toThrow('must differ');
+  });
+
+  it('rejects a payment authorizer key shared with another backend signer', () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        BLOCKCHAIN_RPC_URL: 'http://127.0.0.1:8545',
+        CHAIN_ID: '31337',
+        AEGORA_DEPLOYMENT_MANIFEST_PATH: 'x',
+        OPERATOR_PRIVATE_KEY: 'operator',
+        PAYMENT_AUTHORIZER_PRIVATE_KEY: 'operator',
+        SETTLEMENT_SIGNER_PRIVATE_KEY: 'settlement',
+      }),
+    ).toThrow('PAYMENT_AUTHORIZER_PRIVATE_KEY must differ');
   });
 
   it('rejects missing chain id', () => {

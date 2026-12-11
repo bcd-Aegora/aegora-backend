@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ApprovalRecord } from '../domain/approval';
 import { ApprovalStatuses } from '../domain/approval-status';
 import type {
+  ApprovalSignatureRecord,
   ApprovalRepository,
   CreateApprovalInput,
   DecideApprovalInput,
@@ -12,9 +13,11 @@ import type { ApprovalStatus } from '../domain/approval-status';
 @Injectable()
 export class InMemoryApprovalRepository implements ApprovalRepository {
   private readonly approvals = new Map<string, ApprovalRecord>();
+  private readonly signatures = new Map<string, ApprovalSignatureRecord>();
 
   clear(): void {
     this.approvals.clear();
+    this.signatures.clear();
   }
 
   async create(input: CreateApprovalInput): Promise<ApprovalRecord> {
@@ -72,6 +75,26 @@ export class InMemoryApprovalRepository implements ApprovalRepository {
     row.decidedAt = input.decidedAt;
     row.decisionNote = input.decisionNote;
     return clone(row);
+  }
+
+  async listSignatures(approvalId: string): Promise<ApprovalSignatureRecord[]> {
+    return [...this.signatures.values()]
+      .filter((entry) => entry.approvalId === approvalId)
+      .sort((a, b) => a.signerAddress.localeCompare(b.signerAddress))
+      .map((entry) => ({ ...entry }));
+  }
+
+  async addSignature(
+    input: Omit<ApprovalSignatureRecord, 'createdAt'>,
+  ): Promise<ApprovalSignatureRecord> {
+    const key = `${input.approvalId}:${input.signerAddress}`;
+    const existing = this.signatures.get(key);
+    if (existing) {
+      return { ...existing };
+    }
+    const record = { ...input, createdAt: new Date() };
+    this.signatures.set(key, record);
+    return { ...record };
   }
 }
 

@@ -8,6 +8,10 @@ export function toProviderBytes32(providerId: string): string {
   return ethers.id(providerId);
 }
 
+export function toWorkspaceBytes32(workspaceId: string): string {
+  return ethers.id(workspaceId);
+}
+
 export function toPaymentBytes32(paymentRequestId: string): string {
   return ethers.id(paymentRequestId);
 }

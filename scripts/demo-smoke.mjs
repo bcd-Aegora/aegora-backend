@@ -85,7 +85,14 @@ async function settle(paymentRequestId) {
   try {
     return await attempt();
   } catch (err) {
-    if (!String(err.message).includes('npm run chain:setup')) throw err;
+    const message = String(err?.body?.error?.message ?? err.message);
+    if (
+      !/npm run chain:setup|Agent has no on-chain spending limits configured|Agent has insufficient SpendVault balance|remaining on-chain daily spending limit/i.test(
+        message,
+      )
+    ) {
+      throw err;
+    }
     execFileSync(
       process.execPath,
       ['dist/scripts/chain-setup-local.js', paymentRequestId],
@@ -119,7 +126,10 @@ async function main() {
   });
   assert(allow.decision === 'ALLOW', `expected ALLOW, got ${allow.decision}`);
   const settled = await settle(allow.requestId);
-  assert(settled.status === 'SETTLED', `expected SETTLED, got ${settled.status}`);
+  assert(
+    settled.status === 'SETTLED',
+    `expected SETTLED, got ${settled.status}`,
+  );
   const receipt = await api(
     'GET',
     `/v1/receipts/by-payment-request/${allow.requestId}`,
@@ -136,10 +146,7 @@ async function main() {
       `expected registry tx/ref, got ${receipt.anchorReference}`,
     );
   }
-  const timeline = await api(
-    'GET',
-    `/v1/audit/timeline/${allow.requestId}`,
-  );
+  const timeline = await api('GET', `/v1/audit/timeline/${allow.requestId}`);
   assert(
     timeline.steps?.some((s) => s.id === 'receipt' && s.state === 'done'),
     'timeline missing done receipt step',
@@ -163,7 +170,10 @@ async function main() {
     providerId: 'prov_demo',
     category: 'data',
   });
-  assert(review.decision === 'REVIEW', `expected REVIEW, got ${review.decision}`);
+  assert(
+    review.decision === 'REVIEW',
+    `expected REVIEW, got ${review.decision}`,
+  );
   assert(review.approvalId, 'REVIEW missing approvalId');
   await api('POST', `/v1/approvals/${review.approvalId}/approve`, {
     note: 'demo smoke',
@@ -212,7 +222,10 @@ async function main() {
     ...body,
     idempotencyKey: `demo-dup-b-${stamp()}`,
   });
-  assert(dup.decision === 'BLOCK', `expected duplicate BLOCK, got ${dup.decision}`);
+  assert(
+    dup.decision === 'BLOCK',
+    `expected duplicate BLOCK, got ${dup.decision}`,
+  );
   assert(
     dup.reasonCodes?.includes('DUPLICATE_REQUEST'),
     `expected DUPLICATE_REQUEST, got ${dup.reasonCodes}`,

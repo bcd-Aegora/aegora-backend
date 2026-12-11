@@ -26,7 +26,7 @@ const LOCAL_CHAIN_ID = 31337;
 
 /** Contract rejections that mean the chain has not been set up for this payment. */
 const SETUP_REASONS =
-  /agent not active|provider not active|payTo mismatch registry|policy (not anchored|hash mismatch|version mismatch)|hard limit exceeded/i;
+  /agent not active|provider not active|payTo mismatch|policy (not anchored|hash mismatch|version mismatch|not live)|hard limit exceeded|limit not configured|asset not allowed/i;
 
 /**
  * On-chain AegoraPaymentManager through `CHAIN_PORT` (ADR-0010).
@@ -46,21 +46,29 @@ export class RpcPaymentManagerAdapter implements PaymentManagerPort {
       assertSettlementTarget(await this.chain.getSettlementTarget(), input);
       await this.chain.authorizePayment({
         paymentId: input.paymentId,
+        workspaceId: input.workspaceId,
         agentId: input.agentId,
         providerId: input.providerId,
         payTo: input.payTo,
         amountBaseUnits: BigInt(input.amountBaseUnits),
         policyHash: input.policyHash,
         policyVersion: BigInt(input.policyVersion),
+        requestFingerprint: input.requestFingerprint,
         approvalRef: toApprovalRefBytes32(input.approvalRef),
         expiresAt: toUnixSeconds(input.expiresAt),
+        requiresApproval: input.requiresApproval,
+        approvers: input.approvers,
+        approverSignatures: input.approverSignatures,
       });
     } catch (error) {
       throw toAppError(error, 'authorize', input.paymentId);
     }
   }
 
-  async isReady(fields: PaymentManagerBoundFields): Promise<boolean> {
+  async isReady(
+    fields: PaymentManagerBoundFields,
+    _now: Date,
+  ): Promise<boolean> {
     try {
       const target = await this.chain.getSettlementTarget();
       if (!sameAddress(target.asset, fields.assetAddress)) {
@@ -81,7 +89,10 @@ export class RpcPaymentManagerAdapter implements PaymentManagerPort {
    * Nothing to send: `SpendVault.executePayment` consumes the authorization in
    * the same transaction as the transfer, and only the vault may do so.
    */
-  async consume(): Promise<void> {}
+  async consume(
+    _fields: PaymentManagerBoundFields,
+    _now: Date,
+  ): Promise<void> {}
 }
 
 function assertSettlementTarget(

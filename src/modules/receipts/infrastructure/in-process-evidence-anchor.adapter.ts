@@ -15,10 +15,13 @@ export class InProcessEvidenceAnchorAdapter implements EvidenceAnchorPort {
     return 'inprocess';
   }
 
-  async anchor(receiptHash: string): Promise<EvidenceAnchorResult> {
+  async anchor(
+    paymentId: string,
+    receiptHash: string,
+  ): Promise<EvidenceAnchorResult> {
     return {
       status: ReceiptAnchorStatuses.ANCHORED,
-      reference: `inprocess:${receiptHash}`,
+      reference: `inprocess:${paymentId}:${receiptHash}`,
       detail: 'Local evidence mark (not an on-chain transaction)',
     };
   }

@@ -23,13 +23,15 @@ import {
   PROVIDER_SNAPSHOT_READER,
   type ProviderSnapshotReader,
 } from '../ports/provider-snapshot.reader';
+import {
+  REGISTRY_WRITE_LOCK,
+  type RegistryWriteLock,
+} from '../ports/registry-write-lock';
 
 const AGENT_METADATA_HASH = keccakId('aegora:agent-lifecycle');
 const PROVIDER_METADATA_HASH = keccakId('aegora:provider-lifecycle');
 
 /** Fallback when no active policy exists yet (REGISTER_AGENT before first publish). */
-const DEFAULT_REGISTER_HARD_LIMIT = 0n;
-
 @Injectable()
 export class ApplyChainSyncService {
   private readonly logger = new Logger(ApplyChainSyncService.name);
@@ -42,6 +44,8 @@ export class ApplyChainSyncService {
     private readonly policies: PolicySnapshotReader,
     @Inject(PROVIDER_SNAPSHOT_READER)
     private readonly providers: ProviderSnapshotReader,
+    @Inject(REGISTRY_WRITE_LOCK)
+    private readonly registryWriteLock: RegistryWriteLock,
     private readonly config: ConfigService,
   ) {}
 
@@ -67,7 +71,7 @@ export class ApplyChainSyncService {
 
       switch (job.operation) {
         case 'REGISTER_AGENT':
-          await this.applyRegisterAgent(job.id, job.entityId);
+          await this.applyRegisterAgent(job.id, job.workspaceId, job.entityId);
           return;
         case 'SET_AGENT_STATUS':
           await this.applySetAgentStatus(job.id, job.entityId);
@@ -110,18 +114,15 @@ export class ApplyChainSyncService {
 
   private async applyRegisterAgent(
     jobId: string,
+    workspaceId: string,
     agentId: string,
   ): Promise<void> {
-    const active = await this.policies.getActiveForAgent(agentId);
-    const hardLimit = active
-      ? BigInt(active.perTransactionMaxBaseUnits)
-      : DEFAULT_REGISTER_HARD_LIMIT;
     if (!(await this.stillClaimed(jobId))) {
       return;
     }
     const result = await this.chain.registerAgent(
+      workspaceId,
       agentId,
-      hardLimit,
       AGENT_METADATA_HASH,
     );
     await this.jobs.markSucceeded(jobId, result.txHash);
@@ -150,6 +151,15 @@ export class ApplyChainSyncService {
     jobId: string,
     agentId: string,
   ): Promise<void> {
+    await this.registryWriteLock.runExclusive(agentId, () =>
+      this.applyPublishPolicyExclusive(jobId, agentId),
+    );
+  }
+
+  private async applyPublishPolicyExclusive(
+    jobId: string,
+    agentId: string,
+  ): Promise<void> {
     // Live ACTIVE policy only — a late PROCESSING job must not re-anchor a
     // superseded version after a newer publish already ran (same pattern as
     // SET_AGENT_STATUS reading current Postgres status).
@@ -165,10 +175,18 @@ export class ApplyChainSyncService {
       return;
     }
 
+    const target = await this.chain.getSettlementTarget();
     const hardLimit = BigInt(policy.perTransactionMaxBaseUnits);
+    const autonomousLimit = BigInt(policy.approvalThresholdBaseUnits);
     let lastTx: string | null = null;
-    lastTx = (await this.chain.setAgentHardLimit(policy.agentId, hardLimit))
-      .txHash;
+    lastTx = (
+      await this.chain.setAgentAssetLimits(
+        policy.agentId,
+        target.asset,
+        hardLimit,
+        autonomousLimit,
+      )
+    ).txHash;
     if (!(await this.stillClaimed(jobId))) {
       return;
     }
@@ -177,16 +195,11 @@ export class ApplyChainSyncService {
         policy.agentId,
         policy.policyHash,
         BigInt(policy.version),
+        policy.expiresAt
+          ? BigInt(Math.floor(policy.expiresAt.getTime() / 1000))
+          : 0n,
       )
     ).txHash;
-    if (policy.expiresAt) {
-      if (!(await this.stillClaimed(jobId))) {
-        return;
-      }
-      const expiresAt = BigInt(Math.floor(policy.expiresAt.getTime() / 1000));
-      lastTx = (await this.chain.setPolicyExpiry(policy.agentId, expiresAt))
-        .txHash;
-    }
     await this.jobs.markSucceeded(jobId, lastTx);
   }
 
@@ -213,6 +226,7 @@ export class ApplyChainSyncService {
 
     let lastTx = (
       await this.chain.registerProvider(
+        workspaceId,
         snapshot.providerKey,
         snapshot.payTo,
         PROVIDER_METADATA_HASH,
@@ -225,7 +239,11 @@ export class ApplyChainSyncService {
         return;
       }
       lastTx = (
-        await this.chain.setProviderStatus(snapshot.providerKey, desired)
+        await this.chain.setProviderStatus(
+          workspaceId,
+          snapshot.providerKey,
+          desired,
+        )
       ).txHash;
     }
     await this.jobs.markSucceeded(jobId, lastTx);
@@ -252,6 +270,7 @@ export class ApplyChainSyncService {
       return;
     }
     const result = await this.chain.setProviderStatus(
+      workspaceId,
       snapshot.providerKey,
       desiredProviderStatus(snapshot),
     );

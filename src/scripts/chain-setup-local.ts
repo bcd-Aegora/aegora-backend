@@ -19,9 +19,15 @@ import {
   SETTLEMENT_CONTEXT_PORT,
   type SettlementContextPort,
 } from '../modules/payments/ports/settlement-context.port';
+import {
+  POLICY_SNAPSHOT_READER,
+  type PolicySnapshotReader,
+} from '../modules/chain-sync/ports/policy-snapshot.reader';
 
 /** 1,000 tokens at the test token's 6 decimals. */
 const TEST_LIMIT = 1_000_000_000n;
+const AGENT_METADATA_HASH = id('aegora:agent-lifecycle');
+const PROVIDER_METADATA_HASH = id('aegora:provider-lifecycle');
 
 /**
  * LOCAL TEST CHAIN ONLY. Registers and funds what one payment request needs
@@ -83,16 +89,44 @@ async function main(): Promise<void> {
       .get<PayToResolverPort>(PAYTO_RESOLVER_PORT, loose)
       .resolve(context.workspaceId, context.providerId);
 
-    const amount = BigInt(context.amountBaseUnits);
-    const limit = amount > TEST_LIMIT ? amount : TEST_LIMIT;
-    const metadata = id('aegora:local-setup');
+    const policy = await app
+      .get<PolicySnapshotReader>(POLICY_SNAPSHOT_READER, loose)
+      .getActiveForAgent(context.agentId);
+    if (
+      !policy ||
+      policy.version !== context.policyVersion ||
+      policy.policyHash !== context.policyHash
+    ) {
+      throw new Error(
+        'The payment request policy is not the active policy on chain',
+      );
+    }
 
-    await chain.registerAgent(context.agentId, limit, metadata);
-    await chain.setAgentHardLimit(context.agentId, limit);
+    const amount = BigInt(context.amountBaseUnits);
+    const hardLimit = BigInt(policy.perTransactionMaxBaseUnits);
+    const autonomousLimit = BigInt(policy.approvalThresholdBaseUnits);
+    if (amount > hardLimit) {
+      throw new Error(
+        'The payment request exceeds the active policy Hard Limit',
+      );
+    }
+    const limit = amount > TEST_LIMIT ? amount : TEST_LIMIT;
+    await chain.registerAgent(
+      context.workspaceId,
+      context.agentId,
+      AGENT_METADATA_HASH,
+    );
+    await chain.setAgentAssetLimits(
+      context.agentId,
+      target.asset,
+      hardLimit,
+      autonomousLimit,
+    );
     const provider = await chain.registerProvider(
+      context.workspaceId,
       context.providerId,
       payTo,
-      metadata,
+      PROVIDER_METADATA_HASH,
     );
     if (provider.alreadyDone && !provider.txHash) {
       throw new Error(
@@ -103,6 +137,9 @@ async function main(): Promise<void> {
       context.agentId,
       context.policyHash,
       BigInt(context.policyVersion),
+      policy.expiresAt
+        ? BigInt(Math.floor(policy.expiresAt.getTime() / 1000))
+        : 0n,
     );
 
     await fundVault(config, rpcUrl, chain, context.agentId, limit);
@@ -137,26 +174,26 @@ async function fundVault(
     ),
   ) as {
     contracts: { AegoraSpendVault: string };
-    settlementAsset: string;
     roles: { AegoraSpendVault: { FUND_MANAGER_ROLE: string } };
   };
 
   const rpc = new JsonRpcProvider(rpcUrl, undefined, { cacheTimeout: -1 });
   try {
+    const settlementAsset = (await chain.getSettlementTarget()).asset;
     const signer = await rpc.getSigner(
       manifest.roles.AegoraSpendVault.FUND_MANAGER_ROLE,
     );
     const vaultAddress = manifest.contracts.AegoraSpendVault;
     const token = new Contract(
-      manifest.settlementAsset,
+      settlementAsset,
       ['function mint(address,uint256)', 'function approve(address,uint256)'],
       signer,
     );
     const vault = new Contract(
       vaultAddress,
       [
-        'function deposit(bytes32,uint256)',
-        'function setDailyLimit(bytes32,uint256)',
+        'function deposit(bytes32,address,uint256)',
+        'function setDailyLimit(bytes32,address,uint256)',
       ],
       signer,
     );
@@ -173,11 +210,16 @@ async function fundVault(
     if (shortfall > 0n) {
       await send(token, 'mint', [await signer.getAddress(), shortfall]);
       await send(token, 'approve', [vaultAddress, shortfall]);
-      await send(vault, 'deposit', [toAgentBytes32(agentId), shortfall]);
+      await send(vault, 'deposit', [
+        toAgentBytes32(agentId),
+        settlementAsset,
+        shortfall,
+      ]);
     }
     // The limit counts today's spending, so leave a full limit of room.
     await send(vault, 'setDailyLimit', [
       toAgentBytes32(agentId),
+      settlementAsset,
       (await chain.getSpentToday(agentId)) + limit,
     ]);
   } finally {

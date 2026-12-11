@@ -74,8 +74,9 @@ services:
       # Must match the console's OIDC_ISSUER (trailing slash) and OIDC_AUDIENCE. Required in production.
       JWT_ISSUER: "${JWT_ISSUER:?missing — must match the console OIDC_ISSUER}"
       JWT_AUDIENCE: "${JWT_AUDIENCE:?missing — must match the console OIDC_AUDIENCE}"
-      # Safe defaults: stubbed payments and in-process evidence. Switching to rpc/x402/ethers
-      # needs signer keys from a secret store and a security review (see AGENTS.md invariants).
+      # These defaults keep non-payment API features available, but Agent Transaction settlement
+      # fails closed unless PAYMENT_MANAGER_MODE=rpc, CHAIN_ADAPTER=ethers and
+      # EVIDENCE_ANCHOR_MODE=rpc are explicitly configured with deployment credentials.
       PAYMENT_ADAPTER: "${PAYMENT_ADAPTER:-stub}"
       PAYMENT_MANAGER_MODE: "${PAYMENT_MANAGER_MODE:-inprocess}"
       EVIDENCE_ANCHOR_MODE: "${EVIDENCE_ANCHOR_MODE:-inprocess}"

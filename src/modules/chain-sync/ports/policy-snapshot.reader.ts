@@ -6,6 +6,7 @@ export type PolicySnapshot = {
   workspaceId: string;
   version: number;
   policyHash: string;
+  approvalThresholdBaseUnits: string;
   perTransactionMaxBaseUnits: string;
   expiresAt: Date | null;
 };

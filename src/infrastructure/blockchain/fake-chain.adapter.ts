@@ -1,17 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { ethers } from 'ethers';
 import type {
+  AgentAssetLimit,
   AuthorizationView,
+  ChainIdentity,
   ChainPort,
   ChainWriteResult,
   ManagedEntityStatus,
-  ReceiptView,
+  PaymentApprovalDomain,
+  PolicyAnchorView,
   SettlementTarget,
 } from './chain.port';
 import {
   toAgentBytes32,
   toPaymentBytes32,
   toProviderBytes32,
+  toWorkspaceBytes32,
   normalizePolicyHash,
 } from './chain-ids';
 import { ChainRevertError } from './chain.errors';
@@ -20,13 +24,20 @@ export const FAKE_SETTLEMENT_TARGET: SettlementTarget = {
   chainId: 31337,
   asset: '0x00000000000000000000000000000000000000a5',
 };
+const FAKE_REGISTRY_ADDRESS = '0x00000000000000000000000000000000000000a7';
 
 @Injectable()
 export class FakeChainAdapter implements ChainPort {
   private sequence = 0;
   private agents = new Map<
     string,
-    { status: ManagedEntityStatus; hardLimit: bigint }
+    {
+      workspaceId: string;
+      status: ManagedEntityStatus;
+      hardLimit: bigint;
+      autonomousLimit: bigint;
+      limitsConfigured: boolean;
+    }
   >();
   private providers = new Map<
     string,
@@ -41,11 +52,13 @@ export class FakeChainAdapter implements ChainPort {
       revoked: boolean;
     }
   >();
-  private evidence = new Set<string>();
-  private receipts = new Map<string, ReceiptView>();
   private authorizations = new Map<string, AuthorizationView>();
   private vaultBalances = new Map<string, bigint>();
   private spentToday = new Map<string, bigint>();
+  private dailyLimits = new Map<string, bigint>();
+  private receipts = new Map<string, string>();
+  private workspaceThresholds = new Map<string, number>();
+  private workspaceApprovers = new Map<string, Set<string>>();
 
   private tx(): ChainWriteResult {
     this.sequence += 1;
@@ -57,9 +70,9 @@ export class FakeChainAdapter implements ChainPort {
   }
 
   async registerAgent(
+    workspaceId: string,
     agentId: string,
-    hardLimit: bigint,
-    _metadataHash?: string,
+    _metadataHash: string,
   ): Promise<ChainWriteResult> {
     const id = toAgentBytes32(agentId);
     const current = this.agents.get(id);
@@ -76,7 +89,13 @@ export class FakeChainAdapter implements ChainPort {
         'registerAgent',
       );
     }
-    this.agents.set(id, { status: 'ACTIVE', hardLimit });
+    this.agents.set(id, {
+      workspaceId: toWorkspaceBytes32(workspaceId),
+      status: 'ACTIVE',
+      hardLimit: 0n,
+      autonomousLimit: 0n,
+      limitsConfigured: false,
+    });
     return this.tx();
   }
   async setAgentStatus(
@@ -100,9 +119,11 @@ export class FakeChainAdapter implements ChainPort {
     current.status = status;
     return this.tx();
   }
-  async setAgentHardLimit(
+  async setAgentAssetLimits(
     agentId: string,
-    limit: bigint,
+    asset: string,
+    hardLimitBaseUnits: bigint,
+    autonomousLimitBaseUnits: bigint,
   ): Promise<ChainWriteResult> {
     const id = toAgentBytes32(agentId);
     const current = this.agents.get(id);
@@ -110,17 +131,34 @@ export class FakeChainAdapter implements ChainPort {
       throw new ChainRevertError(
         'Registry: unknown agent',
         'AegoraRegistry',
-        'setAgentHardLimit',
+        'setAgentAssetLimits',
       );
-    current.hardLimit = limit;
+    if (asset.toLowerCase() !== FAKE_SETTLEMENT_TARGET.asset.toLowerCase()) {
+      throw new ChainRevertError(
+        'Registry: asset not allowed',
+        'AegoraRegistry',
+        'setAgentAssetLimits',
+      );
+    }
+    if (autonomousLimitBaseUnits > hardLimitBaseUnits) {
+      throw new ChainRevertError(
+        'Registry: autonomous above hard limit',
+        'AegoraRegistry',
+        'setAgentAssetLimits',
+      );
+    }
+    current.hardLimit = hardLimitBaseUnits;
+    current.autonomousLimit = autonomousLimitBaseUnits;
+    current.limitsConfigured = true;
     return this.tx();
   }
   async registerProvider(
+    workspaceId: string,
     providerId: string,
     payTo: string,
-    _metadataHash?: string,
+    _metadataHash: string,
   ): Promise<ChainWriteResult> {
-    const id = toProviderBytes32(providerId);
+    const id = scopedProviderId(workspaceId, providerId);
     const current = this.providers.get(id);
     if (current) {
       if (current.payTo.toLowerCase() === payTo.toLowerCase()) {
@@ -136,10 +174,11 @@ export class FakeChainAdapter implements ChainPort {
     return this.tx();
   }
   async setProviderStatus(
+    workspaceId: string,
     providerId: string,
     status: ManagedEntityStatus,
   ): Promise<ChainWriteResult> {
-    const id = toProviderBytes32(providerId);
+    const id = scopedProviderId(workspaceId, providerId);
     const current = this.providers.get(id);
     if (!current)
       throw new ChainRevertError(
@@ -151,10 +190,11 @@ export class FakeChainAdapter implements ChainPort {
     return this.tx();
   }
   async setProviderPayTo(
+    workspaceId: string,
     providerId: string,
     payTo: string,
   ): Promise<ChainWriteResult> {
-    const id = toProviderBytes32(providerId);
+    const id = scopedProviderId(workspaceId, providerId);
     const current = this.providers.get(id);
     if (!current)
       throw new ChainRevertError(
@@ -169,6 +209,7 @@ export class FakeChainAdapter implements ChainPort {
     agentId: string,
     policyHash: string,
     version: bigint,
+    expiresAt: bigint,
   ): Promise<ChainWriteResult> {
     const id = toAgentBytes32(agentId);
     const current = this.policies.get(id);
@@ -177,6 +218,7 @@ export class FakeChainAdapter implements ChainPort {
       current &&
       current.hash === normalized &&
       current.version === version &&
+      current.expiresAt === expiresAt &&
       !current.revoked
     ) {
       return { txHash: null, blockNumber: this.sequence, alreadyDone: true };
@@ -190,7 +232,7 @@ export class FakeChainAdapter implements ChainPort {
     this.policies.set(id, {
       hash: normalized,
       version,
-      expiresAt: 0n,
+      expiresAt,
       revoked: false,
     });
     return this.tx();
@@ -255,26 +297,47 @@ export class FakeChainAdapter implements ChainPort {
         policy.expiresAt >= BigInt(Math.floor(Date.now() / 1000)))
     );
   }
+  async getPolicyAnchor(agentId: string): Promise<PolicyAnchorView> {
+    const policy = this.policies.get(toAgentBytes32(agentId));
+    return {
+      exists: Boolean(policy),
+      policyHash: policy?.hash ?? ethers.ZeroHash,
+      version: policy?.version ?? 0n,
+      expiresAt: policy?.expiresAt ?? 0n,
+      revoked: policy?.revoked ?? false,
+    };
+  }
   async authorizePayment(input: {
     paymentId: string;
+    workspaceId: string;
     agentId: string;
     providerId: string;
     payTo: string;
     amountBaseUnits: bigint;
     policyHash: string;
     policyVersion: bigint;
+    requestFingerprint: string;
     approvalRef: string;
     expiresAt: bigint;
+    requiresApproval: boolean;
+    approvers: string[];
+    approverSignatures: string[];
   }): Promise<ChainWriteResult> {
     const paymentId = toPaymentBytes32(input.paymentId);
+    const workspaceId = toWorkspaceBytes32(input.workspaceId);
+    const providerKey = scopedProviderId(input.workspaceId, input.providerId);
     const existing = this.authorizations.get(paymentId);
     if (existing) {
       if (
         existing.status === 1 &&
+        existing.workspaceId === workspaceId &&
         existing.agentId === toAgentBytes32(input.agentId) &&
         existing.providerId === toProviderBytes32(input.providerId) &&
         existing.payTo.toLowerCase() === input.payTo.toLowerCase() &&
-        existing.amountBaseUnits === input.amountBaseUnits
+        existing.asset.toLowerCase() === FAKE_SETTLEMENT_TARGET.asset &&
+        existing.amountBaseUnits === input.amountBaseUnits &&
+        existing.requestFingerprint === hashBytes32(input.requestFingerprint) &&
+        existing.expiresAt === input.expiresAt
       )
         return {
           txHash: null,
@@ -284,7 +347,7 @@ export class FakeChainAdapter implements ChainPort {
       throw new ChainRevertError(
         'PaymentManager: paymentId used',
         'AegoraPaymentManager',
-        'authorize',
+        'authorizeWithApprovers',
       );
     }
     const agent = this.agents.get(toAgentBytes32(input.agentId));
@@ -294,24 +357,36 @@ export class FakeChainAdapter implements ChainPort {
         'AegoraPaymentManager',
         'authorize',
       );
-    const provider = this.providers.get(toProviderBytes32(input.providerId));
+    if (agent.workspaceId !== workspaceId)
+      throw new ChainRevertError(
+        'PaymentManager: workspace mismatch',
+        'AegoraPaymentManager',
+        'authorizeWithApprovers',
+      );
+    const provider = this.providers.get(providerKey);
     if (!provider || provider.status !== 'ACTIVE')
       throw new ChainRevertError(
         'PaymentManager: provider not active',
         'AegoraPaymentManager',
-        'authorize',
+        'authorizeWithApprovers',
       );
     if (provider.payTo.toLowerCase() !== input.payTo.toLowerCase())
       throw new ChainRevertError(
         'PaymentManager: payTo mismatch registry',
         'AegoraPaymentManager',
-        'authorize',
+        'authorizeWithApprovers',
+      );
+    if (!agent.limitsConfigured)
+      throw new ChainRevertError(
+        'PaymentManager: limit not configured',
+        'AegoraPaymentManager',
+        'authorizeWithApprovers',
       );
     if (input.amountBaseUnits > agent.hardLimit)
       throw new ChainRevertError(
         'PaymentManager: hard limit exceeded',
         'AegoraPaymentManager',
-        'authorize',
+        'authorizeWithApprovers',
       );
     const policy = this.policies.get(toAgentBytes32(input.agentId));
     if (
@@ -325,10 +400,46 @@ export class FakeChainAdapter implements ChainPort {
       throw new ChainRevertError(
         'PaymentManager: policy not anchored',
         'AegoraPaymentManager',
-        'authorize',
+        'authorizeWithApprovers',
       );
+    const mustVerify =
+      input.requiresApproval || input.amountBaseUnits > agent.autonomousLimit;
+    const threshold = this.workspaceThresholds.get(workspaceId) ?? 0;
+    if (mustVerify) {
+      if (threshold === 0 || input.approvers.length < threshold) {
+        throw new ChainRevertError(
+          `ApprovalsRequired(${threshold},${input.approvers.length})`,
+          'AegoraPaymentManager',
+          'authorizeWithApprovers',
+        );
+      }
+      if (
+        input.approvers.length !== input.approverSignatures.length ||
+        input.approvers.some(
+          (signer, index) =>
+            !this.workspaceApprovers
+              .get(workspaceId)
+              ?.has(signer.toLowerCase()) ||
+            (index > 0 &&
+              input.approvers[index - 1].toLowerCase() >= signer.toLowerCase()),
+        )
+      ) {
+        throw new ChainRevertError(
+          'PaymentManager: invalid approver signature',
+          'AegoraPaymentManager',
+          'authorizeWithApprovers',
+        );
+      }
+    } else if (input.approvers.length !== 0) {
+      throw new ChainRevertError(
+        'UnexpectedApprovals()',
+        'AegoraPaymentManager',
+        'authorizeWithApprovers',
+      );
+    }
     this.authorizations.set(paymentId, {
       status: 1,
+      workspaceId,
       agentId: toAgentBytes32(input.agentId),
       providerId: toProviderBytes32(input.providerId),
       payTo: input.payTo,
@@ -336,9 +447,13 @@ export class FakeChainAdapter implements ChainPort {
       amountBaseUnits: input.amountBaseUnits,
       policyHash: normalizePolicyHash(input.policyHash),
       policyVersion: input.policyVersion,
-      approvalRef: ethers.ZeroHash,
+      requestFingerprint: hashBytes32(input.requestFingerprint),
+      approvalRef: input.approvalRef,
+      hook: ethers.ZeroAddress,
+      hookDataHash: ethers.ZeroHash,
       expiresAt: input.expiresAt,
       chainId: 31337n,
+      approverCount: mustVerify ? input.approvers.length : 0,
       consumedAt: 0n,
     });
     return this.tx();
@@ -382,6 +497,13 @@ export class FakeChainAdapter implements ChainPort {
         'executePayment',
       );
     const spent = this.spentToday.get(auth.agentId) ?? 0n;
+    const dailyLimit = this.dailyLimits.get(auth.agentId) ?? 0n;
+    if (dailyLimit === 0n || spent + amount > dailyLimit)
+      throw new ChainRevertError(
+        'DailyLimitExceeded',
+        'AegoraSpendVault',
+        'executePayment',
+      );
     this.vaultBalances.set(auth.agentId, balance - amount);
     this.spentToday.set(auth.agentId, spent + amount);
     auth.status = 2;
@@ -392,85 +514,40 @@ export class FakeChainAdapter implements ChainPort {
     const id = toAgentBytes32(agentId);
     this.vaultBalances.set(id, (this.vaultBalances.get(id) ?? 0n) + amount);
   }
+  setDailyLimitForTest(agentId: string, limit: bigint): void {
+    this.dailyLimits.set(toAgentBytes32(agentId), limit);
+  }
+  setWorkspaceApprovalPolicyForTest(
+    workspaceId: string,
+    approvers: string[],
+    threshold: number,
+  ): void {
+    const id = toWorkspaceBytes32(workspaceId);
+    this.workspaceThresholds.set(id, threshold);
+    this.workspaceApprovers.set(
+      id,
+      new Set(approvers.map((signer) => signer.toLowerCase())),
+    );
+  }
   async getSettlementTarget(): Promise<SettlementTarget> {
     return FAKE_SETTLEMENT_TARGET;
   }
-  async anchorEvidence(hash: string): Promise<ChainWriteResult> {
-    if (!ethers.isHexString(hash, 32)) {
-      throw new ChainRevertError(
-        'Evidence hash must be exactly 32 bytes',
-        'AegoraRegistry',
-        'anchorEvidence',
-      );
-    }
-    const normalized = ethers.hexlify(hash).toLowerCase();
-    if (this.evidence.has(normalized))
-      return { txHash: null, blockNumber: 0, alreadyDone: true };
-    this.evidence.add(normalized);
-    return this.tx();
+  async getRegistryIdentity(): Promise<ChainIdentity> {
+    return {
+      chainId: FAKE_SETTLEMENT_TARGET.chainId,
+      registryAddress: FAKE_REGISTRY_ADDRESS,
+      configuredChainId: FAKE_SETTLEMENT_TARGET.chainId,
+      configuredRegistryAddress: FAKE_REGISTRY_ADDRESS,
+    };
   }
-
-  async anchorReceipt(
-    receiptKey: string,
-    receiptHash: string,
-  ): Promise<ChainWriteResult> {
-    if (!ethers.isHexString(receiptHash, 32)) {
-      throw new ChainRevertError(
-        'Receipt hash must be exactly 32 bytes',
-        'AegoraRegistry',
-        'anchorReceipt',
-      );
-    }
-    const key = toPaymentBytes32(receiptKey);
-    const hash = ethers.hexlify(receiptHash).toLowerCase();
-    if (hash === ethers.ZeroHash)
-      throw new ChainRevertError(
-        'Registry: zero evidence',
-        'AegoraRegistry',
-        'anchorReceipt',
-      );
-    const current = this.receipts.get(key);
-    if (current) {
-      if (current.receiptHash.toLowerCase() === hash)
-        return { txHash: null, blockNumber: 0, alreadyDone: true };
-      throw new ChainRevertError(
-        'Registry: receipt key exists with a different hash',
-        'AegoraRegistry',
-        'anchorReceipt',
-      );
-    }
-    if (this.evidence.has(hash))
-      throw new ChainRevertError(
-        'Registry: evidence exists',
-        'AegoraRegistry',
-        'anchorReceipt',
-      );
-    this.receipts.set(key, {
-      receiptHash: hash,
-      anchoredAt: BigInt(Math.floor(Date.now() / 1000)),
-      anchoredBy: ethers.ZeroAddress,
-    });
-    this.evidence.add(hash);
-    return this.tx();
-  }
-
-  async receiptExists(receiptKey: string): Promise<boolean> {
-    return this.receipts.has(toPaymentBytes32(receiptKey));
-  }
-
-  async getReceipt(receiptKey: string): Promise<ReceiptView> {
-    return (
-      this.receipts.get(toPaymentBytes32(receiptKey)) ?? {
-        receiptHash: ethers.ZeroHash,
-        anchoredAt: 0n,
-        anchoredBy: ethers.ZeroAddress,
-      }
-    );
+  async isAssetAllowed(asset: string): Promise<boolean> {
+    return asset.toLowerCase() === FAKE_SETTLEMENT_TARGET.asset.toLowerCase();
   }
   async getAuthorization(paymentId: string): Promise<AuthorizationView> {
     return (
       this.authorizations.get(toPaymentBytes32(paymentId)) ?? {
         status: 0,
+        workspaceId: ethers.ZeroHash,
         agentId: ethers.ZeroHash,
         providerId: ethers.ZeroHash,
         payTo: ethers.ZeroAddress,
@@ -478,9 +555,13 @@ export class FakeChainAdapter implements ChainPort {
         amountBaseUnits: 0n,
         policyHash: ethers.ZeroHash,
         policyVersion: 0n,
+        requestFingerprint: ethers.ZeroHash,
         approvalRef: ethers.ZeroHash,
+        hook: ethers.ZeroAddress,
+        hookDataHash: ethers.ZeroHash,
         expiresAt: 0n,
         chainId: 0n,
+        approverCount: 0,
         consumedAt: 0n,
       }
     );
@@ -503,22 +584,96 @@ export class FakeChainAdapter implements ChainPort {
   async getBlockTimestamp(): Promise<bigint> {
     return BigInt(Math.floor(Date.now() / 1000));
   }
-  async getVaultBalance(agentId: string): Promise<bigint> {
+  async getVaultBalance(agentId: string, _asset?: string): Promise<bigint> {
     return this.vaultBalances.get(toAgentBytes32(agentId)) ?? 0n;
   }
-  async getSpentToday(agentId: string): Promise<bigint> {
+  async getSpentToday(agentId: string, _asset?: string): Promise<bigint> {
     return this.spentToday.get(toAgentBytes32(agentId)) ?? 0n;
   }
-  async hasEvidence(hash: string): Promise<boolean> {
-    if (!ethers.isHexString(hash, 32)) return false;
-    return this.evidence.has(ethers.hexlify(hash).toLowerCase());
+  async getDailyLimit(agentId: string, _asset?: string): Promise<bigint> {
+    return this.dailyLimits.get(toAgentBytes32(agentId)) ?? 0n;
+  }
+  async getAgentAssetLimit(
+    agentId: string,
+    asset: string,
+  ): Promise<AgentAssetLimit> {
+    const agent = this.agents.get(toAgentBytes32(agentId));
+    const configured =
+      asset.toLowerCase() === FAKE_SETTLEMENT_TARGET.asset.toLowerCase() &&
+      Boolean(agent?.limitsConfigured);
+    return {
+      hardLimitBaseUnits: configured ? agent!.hardLimit : 0n,
+      autonomousLimitBaseUnits: configured ? agent!.autonomousLimit : 0n,
+      configured,
+    };
+  }
+  async getWorkspaceApprovalThreshold(workspaceId: string): Promise<number> {
+    return this.workspaceThresholds.get(toWorkspaceBytes32(workspaceId)) ?? 0;
+  }
+  async isWorkspaceApprover(
+    workspaceId: string,
+    signer: string,
+  ): Promise<boolean> {
+    return (
+      this.workspaceApprovers
+        .get(toWorkspaceBytes32(workspaceId))
+        ?.has(signer.toLowerCase()) ?? false
+    );
+  }
+  async getPaymentApprovalDomain(): Promise<PaymentApprovalDomain> {
+    return {
+      chainId: FAKE_SETTLEMENT_TARGET.chainId,
+      verifyingContract: '0x00000000000000000000000000000000000000a6',
+    };
   }
 
   async isVaultAgentRevoked(_agentId: string): Promise<boolean> {
     return false;
   }
+
+  async anchorReceipt(
+    paymentId: string,
+    receiptHash: string,
+  ): Promise<ChainWriteResult> {
+    const key = toPaymentBytes32(paymentId);
+    const existing = this.receipts.get(key);
+    if (existing) {
+      if (existing.toLowerCase() !== receiptHash.toLowerCase()) {
+        throw new ChainRevertError(
+          'EvidenceRegistry: payment already anchored',
+          'AegoraEvidenceRegistry',
+          'anchorReceipt',
+        );
+      }
+      return { txHash: null, blockNumber: this.sequence, alreadyDone: true };
+    }
+    this.receipts.set(key, receiptHash);
+    return this.tx();
+  }
+
+  async receiptExists(paymentId: string): Promise<boolean> {
+    return this.receipts.has(toPaymentBytes32(paymentId));
+  }
+
+  async getReceipt(paymentId: string): Promise<{ receiptHash: string | null }> {
+    return {
+      receiptHash: this.receipts.get(toPaymentBytes32(paymentId)) ?? null,
+    };
+  }
 }
 
 function toPaymentBytesString(id: string): string {
   return toPaymentBytes32(id);
+}
+
+function scopedProviderId(workspaceId: string, providerId: string): string {
+  return `${toWorkspaceBytes32(workspaceId)}:${toProviderBytes32(providerId)}`;
+}
+
+function hashBytes32(value: string): string {
+  const trimmed = value.trim();
+  if (/^(0x)?[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return `0x${trimmed.replace(/^0x/i, '').toLowerCase()}`;
+  }
+  return ethers.id(trimmed);
 }

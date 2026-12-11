@@ -29,6 +29,13 @@ export type DecideApprovalInput = {
   decisionNote: string | null;
 };
 
+export type ApprovalSignatureRecord = {
+  approvalId: string;
+  signerAddress: string;
+  signature: string;
+  createdAt: Date;
+};
+
 export type ApprovalRepository = {
   create(input: CreateApprovalInput): Promise<ApprovalRecord>;
   findById(id: string): Promise<ApprovalRecord | null>;
@@ -37,4 +44,8 @@ export type ApprovalRepository = {
     status?: ApprovalStatus,
   ): Promise<ApprovalRecord[]>;
   decide(input: DecideApprovalInput): Promise<ApprovalRecord | null>;
+  listSignatures(approvalId: string): Promise<ApprovalSignatureRecord[]>;
+  addSignature(
+    input: Omit<ApprovalSignatureRecord, 'createdAt'>,
+  ): Promise<ApprovalSignatureRecord>;
 };

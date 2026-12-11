@@ -3,6 +3,7 @@ import { ErrorCodes } from '../../app/errors/error-codes';
 import { AgentsService } from '../agents/agents.service';
 import { InMemoryAgentRepository } from '../agents/infrastructure/in-memory-agent.repository';
 import { RecordingChainSyncAdapter } from '../chain-sync/infrastructure/recording-chain-sync.adapter';
+import { PolicyReconciliationService } from '../chain-sync/application/policy-reconciliation.service';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { canonicalPolicyHash } from './domain/canonical-policy-hash';
 import { PolicyStatuses } from './domain/policy';
@@ -34,6 +35,10 @@ describe('PoliciesService', () => {
   let policies: InMemoryPolicyRepository;
   let workspaceAccess: InMemoryWorkspaceAccess;
   let chainSync: RecordingChainSyncAdapter;
+  let policyReconciliation: {
+    preview: jest.Mock;
+    reconcile: jest.Mock;
+  };
   let service: PoliciesService;
   let agentId: string;
 
@@ -44,11 +49,16 @@ describe('PoliciesService', () => {
     chainSync = new RecordingChainSyncAdapter();
     workspaceAccess.seed({ workspaceId, userSubject, role: 'OWNER' });
     const agentsService = new AgentsService(agents, workspaceAccess, chainSync);
+    policyReconciliation = {
+      preview: jest.fn(),
+      reconcile: jest.fn(),
+    };
     service = new PoliciesService(
       policies,
       agentsService,
       workspaceAccess,
       chainSync,
+      policyReconciliation as unknown as PolicyReconciliationService,
     );
 
     const agent = await agentsService.create({
@@ -168,6 +178,40 @@ describe('PoliciesService', () => {
       agentId,
     );
     expect(listed.length).toBeGreaterThan(0);
+  });
+
+  it('rejects reconciliation for a user without policy-write permission', async () => {
+    workspaceAccess.seed({
+      workspaceId,
+      userSubject: 'dev-1',
+      role: 'DEVELOPER',
+    });
+
+    await expect(
+      service.getReconciliationPreview({
+        workspaceId,
+        userSubject: 'dev-1',
+        agentId,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
+    } satisfies Partial<AppError>);
+    await expect(
+      service.reconcileActivePolicy({
+        workspaceId,
+        userSubject: 'dev-1',
+        agentId,
+        confirmation: {
+          policyId: 'policy-1',
+          policyVersion: 1,
+          policyHash: 'a'.repeat(64),
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.WORKSPACE_ROLE_DENIED,
+    } satisfies Partial<AppError>);
+    expect(policyReconciliation.preview).not.toHaveBeenCalled();
+    expect(policyReconciliation.reconcile).not.toHaveBeenCalled();
   });
 
   it('still loads historical superseded versions by id', async () => {

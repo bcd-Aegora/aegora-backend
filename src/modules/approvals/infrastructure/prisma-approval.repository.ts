@@ -70,6 +70,54 @@ export class PrismaApprovalRepository implements ApprovalRepository {
       return null;
     }
   }
+
+  async listSignatures(approvalId: string): Promise<
+    Array<{
+      approvalId: string;
+      signerAddress: string;
+      signature: string;
+      createdAt: Date;
+    }>
+  > {
+    return this.prisma.approvalSignature.findMany({
+      where: { approvalId },
+      orderBy: { signerAddress: 'asc' },
+      select: {
+        approvalId: true,
+        signerAddress: true,
+        signature: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async addSignature(input: {
+    approvalId: string;
+    signerAddress: string;
+    signature: string;
+  }): Promise<{
+    approvalId: string;
+    signerAddress: string;
+    signature: string;
+    createdAt: Date;
+  }> {
+    try {
+      return await this.prisma.approvalSignature.create({ data: input });
+    } catch (error) {
+      const existing = await this.prisma.approvalSignature.findUnique({
+        where: {
+          approvalId_signerAddress: {
+            approvalId: input.approvalId,
+            signerAddress: input.signerAddress,
+          },
+        },
+      });
+      if (existing) {
+        return existing;
+      }
+      throw error;
+    }
+  }
 }
 
 function toRecord(row: {

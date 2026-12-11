@@ -71,7 +71,9 @@ describe('ReceiptsService', () => {
       }),
     );
     expect(first.anchorStatus).toBe(ReceiptAnchorStatuses.ANCHORED);
-    expect(first.anchorReference).toBe(`inprocess:${first.receiptHash}`);
+    expect(first.anchorReference).toBe(
+      `inprocess:${first.paymentRequestId}:${first.receiptHash}`,
+    );
     expect(first.anchoredAt).toBeTruthy();
 
     const second = await service.issue(

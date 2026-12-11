@@ -8,6 +8,7 @@ export const PAYMENT_MANAGER_PORT = Symbol('PAYMENT_MANAGER_PORT');
 export type PaymentManagerAuthorizeInput = {
   /** Payment request id: one authorization each (Solidity `paymentId`). */
   paymentId: string;
+  workspaceId: string;
   agentId: string;
   /** Registry provider whose registered address must equal `payTo`. */
   providerId: string;
@@ -18,8 +19,12 @@ export type PaymentManagerAuthorizeInput = {
   amountBaseUnits: string;
   policyHash: string;
   policyVersion: number;
+  requestFingerprint: string;
   approvalRef: string | null;
   expiresAt: Date;
+  requiresApproval: boolean;
+  approvers: string[];
+  approverSignatures: string[];
   /** Evaluation clock (tests inject a fixed instant). */
   now?: Date;
 };

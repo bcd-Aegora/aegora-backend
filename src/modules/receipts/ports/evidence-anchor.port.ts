@@ -15,5 +15,5 @@ export type EvidenceAnchorPort = {
    * Attempt to record `receiptHash` as evidence.
    * Must not throw for missing config when mode cannot run — return UNANCHORED instead.
    */
-  anchor(receiptHash: string): Promise<EvidenceAnchorResult>;
+  anchor(paymentId: string, receiptHash: string): Promise<EvidenceAnchorResult>;
 };

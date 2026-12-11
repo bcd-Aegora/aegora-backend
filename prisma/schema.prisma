@@ -116,6 +116,29 @@ enum ChainSyncJobStatus {
   SKIPPED
 }
 
+enum PolicyReconciliationStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  BLOCKED
+  UNCERTAIN
+}
+
+enum PolicyLimitsTransactionStatus {
+  NOT_STARTED
+  NOT_REQUIRED
+  PENDING
+  CONFIRMED
+  FAILED
+  UNCERTAIN
+}
+
+enum PolicyVerificationStatus {
+  NOT_RUN
+  VERIFIED
+  FAILED
+}
+
 model Workspace {
   id          String                @id @default(cuid())
   name        String
@@ -260,9 +283,23 @@ model ApprovalRequest {
   createdAt          DateTime       @default(now()) @map("created_at")
   paymentRequest     PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
   policyDecision     PolicyDecision @relation(fields: [policyDecisionId], references: [id], onDelete: Cascade)
+  signatures        ApprovalSignature[]
 
   @@index([workspaceId, status])
   @@map("approval_requests")
+}
+
+model ApprovalSignature {
+  id              String         @id @default(cuid())
+  approvalId      String         @map("approval_id")
+  signerAddress   String         @map("signer_address")
+  signature       String         @db.Text
+  createdAt       DateTime       @default(now()) @map("created_at")
+  approval        ApprovalRequest @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@unique([approvalId, signerAddress])
+  @@index([approvalId])
+  @@map("approval_signatures")
 }
 
 model Transaction {
@@ -470,6 +507,39 @@ model ChainSyncJob {
   @@index([entityType, entityId, status])
   @@index([workspaceId, createdAt])
   @@map("chain_sync_jobs")
+}
+
+model PolicyReconciliation {
+  id                                 String                          @id @default(cuid())
+  workspaceId                        String                          @map("workspace_id")
+  agentId                            String                          @map("agent_id")
+  policyId                           String                          @map("policy_id")
+  policyVersion                      Int                             @map("policy_version")
+  policyHash                         String                          @map("policy_hash")
+  requestedBySubject                 String                          @map("requested_by_subject")
+  asset                              String?
+  expectedHardLimitBaseUnits         String                          @map("expected_hard_limit_base_units")
+  expectedAutonomousLimitBaseUnits   String                          @map("expected_autonomous_limit_base_units")
+  chainId                            Int?                            @map("chain_id")
+  registryAddress                    String?                         @map("registry_address")
+  anchorExists                       Boolean?                        @map("anchor_exists")
+  anchorVersion                      String?                         @map("anchor_version")
+  anchorPolicyHash                   String?                         @map("anchor_policy_hash")
+  anchorRevoked                      Boolean?                        @map("anchor_revoked")
+  currentLimitsConfigured            Boolean?                        @map("current_limits_configured")
+  currentHardLimitBaseUnits          String?                         @map("current_hard_limit_base_units")
+  currentAutonomousLimitBaseUnits    String?                         @map("current_autonomous_limit_base_units")
+  status                             PolicyReconciliationStatus     @default(PENDING)
+  limitsTxHash                       String?                         @map("limits_tx_hash")
+  limitsTransactionStatus            PolicyLimitsTransactionStatus   @default(NOT_STARTED) @map("limits_transaction_status")
+  verificationStatus                 PolicyVerificationStatus         @default(NOT_RUN) @map("verification_status")
+  verifiedAt                         DateTime?                       @map("verified_at")
+  errorDetails                       String?                         @map("error_details") @db.VarChar(2000)
+  createdAt                          DateTime                        @default(now()) @map("created_at")
+  updatedAt                          DateTime                        @updatedAt @map("updated_at")
+
+  @@index([workspaceId, agentId, createdAt])
+  @@map("policy_reconciliations")
 }
 
 /// Operational incident that fail-closes preflight for an agent or whole workspace.

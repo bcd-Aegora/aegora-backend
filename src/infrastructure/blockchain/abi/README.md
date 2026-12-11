@@ -1,16 +1,11 @@
 # Vendored Aegora contract ABIs
 
-Source: `aegora-contracts/artifacts-export/*.abi.json`.
+Source: `aegora-contracts/artifacts-export/v2/*.abi.json`.
 
-Refreshed from `aegora-contracts` `artifacts-export/` (schema still version 1). These ABI-only files match deployment manifest
-`schemaVersion: 1` and the current `AegoraRegistry`, `AegoraPaymentManager`,
-`AegoraSpendVault`, and `MockERC20` contract interfaces.
+These ABI-only files match the Protocol V2 `AegoraRegistry`,
+`AegoraPaymentManager`, `AegoraSpendVault`, and `AegoraEvidenceRegistry`
+interfaces. Keep them synchronized with the V2 deployment manifest.
 
-Refresh after contract interface changes by running `npm run export:abis` in `aegora-contracts`, then copying:
-
-- `AegoraRegistry.abi.json`
-- `AegoraPaymentManager.abi.json`
-- `AegoraSpendVault.abi.json`
-- `MockERC20.abi.json`
-
-into this directory. Do not copy full bytecode artifacts; keep only ABI-only files here.
+Refresh after contract interface changes by running `npm run export:abis` in
+`aegora-contracts`, then copy those four ABI files into this directory. Do not
+copy full bytecode artifacts; keep only ABI-only files here.

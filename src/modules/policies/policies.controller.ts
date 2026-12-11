@@ -12,6 +12,11 @@ import {
   type WorkspaceContext,
 } from '../identity/workspace-context';
 import { CreatePolicyDto } from './dto/create-policy.dto';
+import {
+  PolicyReconciliationPreviewDto,
+  PolicyReconciliationResponseDto,
+  ReconcilePolicyDto,
+} from './dto/policy-reconciliation.dto';
 import { PolicyResponseDto, toPolicyResponse } from './dto/policy-response.dto';
 import { PoliciesService } from './policies.service';
 
@@ -82,5 +87,43 @@ export class PoliciesController {
       id,
     );
     return toPolicyResponse(policy);
+  }
+
+  @Get('agents/:agentId/policies/reconciliation-preview')
+  @ApiOperation({
+    summary: 'Preview reconciliation of an agent policy with the Registry',
+  })
+  @ApiOkResponse({ type: PolicyReconciliationPreviewDto })
+  async reconciliationPreview(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('agentId') agentId: string,
+  ): Promise<PolicyReconciliationPreviewDto> {
+    return this.policiesService.getReconciliationPreview({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      agentId,
+    });
+  }
+
+  @Post('agents/:agentId/policies/reconcile')
+  @ApiOperation({
+    summary: 'Reconcile current policy spending limits without re-anchoring',
+  })
+  @ApiCreatedResponse({ type: PolicyReconciliationResponseDto })
+  async reconcile(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('agentId') agentId: string,
+    @Body() body: ReconcilePolicyDto,
+  ): Promise<PolicyReconciliationResponseDto> {
+    return this.policiesService.reconcileActivePolicy({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      agentId,
+      confirmation: {
+        policyId: body.policyId,
+        policyVersion: body.policyVersion,
+        policyHash: body.policyHash,
+      },
+    });
   }
 }

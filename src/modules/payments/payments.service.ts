@@ -1,7 +1,26 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  getAddress,
+  verifyTypedData,
+  ZeroAddress,
+  ZeroHash,
+  type TypedDataField,
+} from 'ethers';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
+import {
+  CHAIN_PORT,
+  type ChainPort,
+} from '../../infrastructure/blockchain/chain.port';
+import {
+  toAgentBytes32,
+  toPaymentBytes32,
+  toProviderBytes32,
+  toWorkspaceBytes32,
+  normalizePolicyHash,
+} from '../../infrastructure/blockchain/chain-ids';
 import {
   APPROVAL_REPOSITORY,
   type ApprovalRepository,
@@ -51,6 +70,7 @@ import {
   type SettlementContext,
   type SettlementContextPort,
 } from './ports/settlement-context.port';
+import { toBytes32Id } from './infrastructure/payment-manager-encoding';
 import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
@@ -58,6 +78,35 @@ import {
 
 /** Bound authorization TTL after settle is requested (off-chain gate). */
 const AUTHORIZATION_TTL_MS = 15 * 60 * 1000;
+const PAYMENT_APPROVAL_TYPES: Record<string, TypedDataField[]> = {
+  PaymentApproval: [
+    { name: 'paymentId', type: 'bytes32' },
+    { name: 'workspaceId', type: 'bytes32' },
+    { name: 'agentId', type: 'bytes32' },
+    { name: 'providerId', type: 'bytes32' },
+    { name: 'payTo', type: 'address' },
+    { name: 'asset', type: 'address' },
+    { name: 'amountBaseUnits', type: 'uint256' },
+    { name: 'policyHash', type: 'bytes32' },
+    { name: 'policyVersion', type: 'uint64' },
+    { name: 'requestFingerprint', type: 'bytes32' },
+    { name: 'hook', type: 'address' },
+    { name: 'hookDataHash', type: 'bytes32' },
+    { name: 'expiresAt', type: 'uint64' },
+  ],
+};
+
+export type PaymentApprovalTypedData = {
+  domain: {
+    name: 'AegoraPaymentManager';
+    version: '2';
+    chainId: number;
+    verifyingContract: string;
+  };
+  types: typeof PAYMENT_APPROVAL_TYPES;
+  primaryType: 'PaymentApproval';
+  message: Record<string, string>;
+};
 
 export type SettlePaymentCommand = {
   workspaceId: string;
@@ -100,6 +149,8 @@ export class PaymentsService {
     @Optional()
     @Inject(SERVICE_METRICS_PORT)
     private readonly serviceMetrics?: ServiceMetricsPort,
+    @Optional() @Inject(CHAIN_PORT) private readonly chain?: ChainPort,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -108,6 +159,7 @@ export class PaymentsService {
       command.workspaceId,
       WorkspacePermissions.PAYMENTS_EXECUTE,
     );
+    this.assertProductionSettlementConfigured();
 
     const existing = await this.transactions.findByPaymentRequestId(
       command.paymentRequestId,
@@ -136,11 +188,11 @@ export class PaymentsService {
     }
 
     const now = command.now ?? new Date();
-    const approvalDecidedAt = await this.assertSettlementAllowed(context, now);
+    const approvalGate = await this.assertSettlementAllowed(context, now);
     await this.assertStillPermitted(
       context,
       command.userSubject,
-      approvalDecidedAt,
+      approvalGate.approvalDecidedAt,
       now,
     );
 
@@ -156,6 +208,12 @@ export class PaymentsService {
         409,
       );
     }
+
+    const assetAddress = await this.assetResolver.resolve(
+      context.asset,
+      context.network,
+    );
+    await this.assertOnChainPaymentAvailable(context, assetAddress);
 
     // Pay only against a live reservation, and keep it until the outcome.
     if (
@@ -176,7 +234,9 @@ export class PaymentsService {
       );
     }
 
-    const expiresAt = new Date(now.getTime() + AUTHORIZATION_TTL_MS);
+    const expiresAt =
+      approvalGate.authorizationExpiresAt ??
+      new Date(now.getTime() + AUTHORIZATION_TTL_MS);
     const authorization = await this.authorizations.authorize({
       paymentRequestId: context.paymentRequestId,
       workspaceId: context.workspaceId,
@@ -191,10 +251,6 @@ export class PaymentsService {
       expiresAt,
     });
 
-    const assetAddress = await this.assetResolver.resolve(
-      context.asset,
-      context.network,
-    );
     const bound = {
       paymentId: context.paymentRequestId,
       agentId: context.agentId,
@@ -205,11 +261,17 @@ export class PaymentsService {
 
     await this.paymentManager.authorize({
       ...bound,
+      workspaceId: context.workspaceId,
       providerId: context.providerId,
       network: context.network,
       policyHash: context.policyHash,
       policyVersion: context.policyVersion,
       approvalRef: context.approvalId,
+      requestFingerprint: context.requestFingerprint,
+      requiresApproval: context.decision === Decisions.REVIEW,
+      ...(context.decision === Decisions.REVIEW
+        ? await this.getApprovalSignatureBundle(context, command.workspaceId)
+        : { approvers: [], approverSignatures: [] }),
       // The stored expiry keeps a retry identical to the first attempt.
       expiresAt: authorization.expiresAt,
       now,
@@ -328,6 +390,413 @@ export class PaymentsService {
 
     await this.recordOutcome(completed, context);
     return this.withDecisionEvidence(completed, context);
+  }
+
+  private assertProductionSettlementConfigured(): void {
+    if (this.config?.get<string>('NODE_ENV') !== 'production') {
+      return;
+    }
+
+    const missing: string[] = [];
+    if (this.paymentManager.mode() !== 'rpc') {
+      missing.push('PAYMENT_MANAGER_MODE=rpc');
+    }
+    if (this.config.get<string>('CHAIN_ADAPTER') !== 'ethers') {
+      missing.push('CHAIN_ADAPTER=ethers');
+    }
+    if (this.config.get<string>('EVIDENCE_ANCHOR_MODE') !== 'rpc') {
+      missing.push('EVIDENCE_ANCHOR_MODE=rpc');
+    }
+    if (missing.length > 0) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        `Production Agent Transaction settlement is disabled until ${missing.join(', ')} is configured`,
+        503,
+      );
+    }
+  }
+
+  async getApprovalSigningData(
+    workspaceId: string,
+    userSubject: string,
+    approvalId: string,
+  ): Promise<{
+    typedData: PaymentApprovalTypedData;
+    threshold: number;
+    collected: string[];
+  }> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.APPROVALS_DECIDE,
+    );
+    const approval = await this.requireApprovedApproval(
+      workspaceId,
+      approvalId,
+    );
+    const context = await this.requireApprovalContext(
+      approval.paymentRequestId,
+    );
+    const typedData = await this.createPaymentApprovalTypedData(
+      context,
+      approval.expiresAt,
+    );
+    const threshold = await this.requireChain().getWorkspaceApprovalThreshold(
+      context.workspaceId,
+    );
+    if (threshold < 1 || threshold > 16) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        'Workspace on-chain approval threshold is not configured correctly',
+        409,
+      );
+    }
+    const signatures = await this.approvals.listSignatures(approvalId);
+    return {
+      typedData,
+      threshold,
+      collected: signatures.map((entry) => entry.signerAddress),
+    };
+  }
+
+  private async assertOnChainPaymentAvailable(
+    context: SettlementContext,
+    asset: string,
+  ): Promise<void> {
+    if (this.paymentManager.mode() !== 'rpc') {
+      return;
+    }
+    const chain = this.requireChain();
+    const target = await chain.getSettlementTarget();
+    if (target.asset.toLowerCase() !== asset.toLowerCase()) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_MISMATCH,
+        'Payment asset does not match the configured on-chain settlement asset',
+        409,
+      );
+    }
+    if (!(await chain.isAssetAllowed(asset))) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Payment asset is not allowlisted on chain',
+        409,
+      );
+    }
+    const limit = await chain.getAgentAssetLimit(context.agentId, asset);
+    if (!limit.configured) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Agent has no on-chain spending limits configured for this asset',
+        409,
+      );
+    }
+    const amount = BigInt(context.amountBaseUnits);
+    if (amount > limit.hardLimitBaseUnits) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Payment exceeds the on-chain Hard Limit',
+        409,
+      );
+    }
+    if (
+      amount > limit.autonomousLimitBaseUnits &&
+      context.decision !== Decisions.REVIEW
+    ) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Payment exceeds the on-chain Autonomous Limit and requires Human Approval',
+        409,
+      );
+    }
+    if ((await chain.getVaultBalance(context.agentId, asset)) < amount) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Agent has insufficient SpendVault balance',
+        409,
+      );
+    }
+    const dailyLimit = await chain.getDailyLimit(context.agentId, asset);
+    const spentToday = await chain.getSpentToday(context.agentId, asset);
+    if (dailyLimit === 0n || spentToday + amount > dailyLimit) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Payment exceeds the remaining on-chain daily spending limit',
+        409,
+      );
+    }
+  }
+
+  async submitApprovalSignature(input: {
+    workspaceId: string;
+    userSubject: string;
+    approvalId: string;
+    signerAddress: string;
+    signature: string;
+  }): Promise<{ collected: number; threshold: number }> {
+    await this.workspaceAccess.assertCan(
+      input.userSubject,
+      input.workspaceId,
+      WorkspacePermissions.APPROVALS_DECIDE,
+    );
+    const approval = await this.requireApprovedApproval(
+      input.workspaceId,
+      input.approvalId,
+    );
+    const context = await this.requireApprovalContext(
+      approval.paymentRequestId,
+    );
+    const typedData = await this.createPaymentApprovalTypedData(
+      context,
+      approval.expiresAt,
+    );
+    let signerAddress: string;
+    try {
+      signerAddress = getAddress(input.signerAddress).toLowerCase();
+    } catch {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Approver wallet address is invalid',
+        400,
+      );
+    }
+    if (
+      !(await this.requireChain().isWorkspaceApprover(
+        context.workspaceId,
+        signerAddress,
+      ))
+    ) {
+      throw new AppError(
+        ErrorCodes.FORBIDDEN,
+        'Wallet is not an active Workspace Approver on chain',
+        403,
+      );
+    }
+
+    let recovered: string;
+    try {
+      recovered = verifyTypedData(
+        typedData.domain,
+        typedData.types,
+        typedData.message,
+        input.signature,
+      ).toLowerCase();
+    } catch {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Signature is not a valid EIP-712 signature for this payment',
+        400,
+      );
+    }
+    if (recovered !== signerAddress) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Signature does not match the claimed approver wallet',
+        400,
+      );
+    }
+
+    const existing = (
+      await this.approvals.listSignatures(input.approvalId)
+    ).find((entry) => entry.signerAddress === signerAddress);
+    if (
+      existing &&
+      existing.signature.toLowerCase() !== input.signature.toLowerCase()
+    ) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'This approver has already submitted a different signature',
+        409,
+      );
+    }
+    const saved = await this.approvals.addSignature({
+      approvalId: input.approvalId,
+      signerAddress,
+      signature: input.signature,
+    });
+    if (saved.signature.toLowerCase() !== input.signature.toLowerCase()) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'This approver has already submitted a different signature',
+        409,
+      );
+    }
+    const signatures = await this.approvals.listSignatures(input.approvalId);
+    const threshold = await this.requireChain().getWorkspaceApprovalThreshold(
+      context.workspaceId,
+    );
+    return { collected: signatures.length, threshold };
+  }
+
+  private async getApprovalSignatureBundle(
+    context: SettlementContext,
+    workspaceId: string,
+  ): Promise<{ approvers: string[]; approverSignatures: string[] }> {
+    if (this.paymentManager.mode() !== 'rpc') {
+      return { approvers: [], approverSignatures: [] };
+    }
+
+    if (!context.approvalId || context.workspaceId !== workspaceId) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Human approval is required before this payment can be authorized',
+        409,
+      );
+    }
+    const approval = await this.requireApprovedApproval(
+      workspaceId,
+      context.approvalId,
+    );
+    const entries = await this.approvals.listSignatures(approval.id);
+    const threshold =
+      await this.requireChain().getWorkspaceApprovalThreshold(workspaceId);
+    if (threshold < 1 || entries.length < threshold) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        `On-chain approval threshold not met (${entries.length}/${threshold} signatures)`,
+        409,
+      );
+    }
+    if (entries.length > 16) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'The on-chain approver limit has been exceeded',
+        409,
+      );
+    }
+    const sorted = [...entries].sort((a, b) =>
+      a.signerAddress
+        .toLowerCase()
+        .localeCompare(b.signerAddress.toLowerCase()),
+    );
+    return {
+      approvers: sorted.map((entry) => getAddress(entry.signerAddress)),
+      approverSignatures: sorted.map((entry) => entry.signature),
+    };
+  }
+
+  private async requireApprovedApproval(
+    workspaceId: string,
+    approvalId: string,
+  ) {
+    const approval = await this.approvals.findById(approvalId);
+    if (!approval || approval.workspaceId !== workspaceId) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_NOT_FOUND,
+        'Approval not found',
+        404,
+      );
+    }
+    if (approval.status !== ApprovalStatuses.APPROVED) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_NOT_PENDING,
+        'The off-chain approval must be approved before collecting wallet signatures',
+        409,
+      );
+    }
+    if (approval.expiresAt.getTime() <= Date.now()) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_EXPIRED,
+        'Approval has expired and cannot authorize settlement',
+        409,
+      );
+    }
+    return approval;
+  }
+
+  private async requireApprovalContext(paymentRequestId: string) {
+    const context =
+      await this.settlementContexts.findByPaymentRequestId(paymentRequestId);
+    if (!context || context.decision !== Decisions.REVIEW) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Approval does not refer to a live REVIEW payment request',
+        409,
+      );
+    }
+    return context;
+  }
+
+  private async createPaymentApprovalTypedData(
+    context: SettlementContext,
+    expiresAt: Date,
+  ): Promise<PaymentApprovalTypedData> {
+    if (this.paymentManager.mode() !== 'rpc') {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        'Wallet signatures are available only for on-chain PaymentManager mode',
+        409,
+      );
+    }
+    const chain = this.requireChain();
+    const target = await chain.getSettlementTarget();
+    const asset = await this.assetResolver.resolve(
+      context.asset,
+      context.network,
+    );
+    if (asset.toLowerCase() !== target.asset.toLowerCase()) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_MISMATCH,
+        'Payment asset does not match the configured on-chain settlement asset',
+        409,
+      );
+    }
+    const payTo = await this.payToResolver.resolve(
+      context.workspaceId,
+      context.providerId,
+    );
+    if (recipientChanged(context.payToSnapshot, payTo)) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        'Payment recipient changed after preflight; run preflight again',
+        409,
+      );
+    }
+    const domain = await chain.getPaymentApprovalDomain();
+    const expiresAtSeconds = Math.floor(expiresAt.getTime() / 1000);
+    if (BigInt(expiresAtSeconds) <= (await chain.getBlockTimestamp())) {
+      throw new AppError(
+        ErrorCodes.APPROVAL_EXPIRED,
+        'Approval has expired on the configured chain',
+        409,
+      );
+    }
+    const message = {
+      paymentId: toPaymentBytes32(context.paymentRequestId),
+      workspaceId: toWorkspaceBytes32(context.workspaceId),
+      agentId: toAgentBytes32(context.agentId),
+      providerId: toProviderBytes32(context.providerId),
+      payTo: getAddress(payTo),
+      asset: getAddress(asset),
+      amountBaseUnits: context.amountBaseUnits,
+      policyHash: normalizePolicyHash(context.policyHash),
+      policyVersion: String(context.policyVersion),
+      requestFingerprint: toBytes32Id(context.requestFingerprint),
+      hook: ZeroAddress,
+      hookDataHash: ZeroHash,
+      expiresAt: String(expiresAtSeconds),
+    };
+    return {
+      domain: {
+        name: 'AegoraPaymentManager',
+        version: '2',
+        chainId: domain.chainId,
+        verifyingContract: getAddress(domain.verifyingContract),
+      },
+      types: PAYMENT_APPROVAL_TYPES,
+      primaryType: 'PaymentApproval',
+      message,
+    };
+  }
+
+  private requireChain(): ChainPort {
+    if (!this.chain) {
+      throw new AppError(
+        ErrorCodes.PAYMENT_MANAGER_DENIED,
+        'Blockchain adapter is unavailable for on-chain approver signatures',
+        503,
+      );
+    }
+    return this.chain;
   }
 
   /**
@@ -586,7 +1055,7 @@ export class PaymentsService {
     );
   }
 
-  /** Returns when the approval was given, or null for ALLOW. */
+  /** Fixes the signature expiry for REVIEW payments before approver signing. */
   private async assertSettlementAllowed(
     context: {
       decision: string;
@@ -594,7 +1063,10 @@ export class PaymentsService {
       workspaceId: string;
     },
     now: Date,
-  ): Promise<Date | null> {
+  ): Promise<{
+    approvalDecidedAt: Date | null;
+    authorizationExpiresAt: Date | null;
+  }> {
     if (context.decision === Decisions.BLOCK) {
       throw new AppError(
         ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
@@ -604,7 +1076,7 @@ export class PaymentsService {
     }
 
     if (context.decision === Decisions.ALLOW) {
-      return null;
+      return { approvalDecidedAt: null, authorizationExpiresAt: null };
     }
 
     if (context.decision === Decisions.REVIEW) {
@@ -623,10 +1095,7 @@ export class PaymentsService {
           404,
         );
       }
-      if (
-        approval.status === ApprovalStatuses.PENDING &&
-        approval.expiresAt.getTime() <= now.getTime()
-      ) {
+      if (approval.expiresAt.getTime() <= now.getTime()) {
         throw new AppError(
           ErrorCodes.APPROVAL_EXPIRED,
           'Approval has expired and cannot authorize settlement',
@@ -640,7 +1109,10 @@ export class PaymentsService {
           409,
         );
       }
-      return approval.decidedAt;
+      return {
+        approvalDecidedAt: approval.decidedAt,
+        authorizationExpiresAt: approval.expiresAt,
+      };
     }
 
     throw new AppError(

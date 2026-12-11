@@ -11,6 +11,15 @@ export class DisabledChainAdapter implements ChainPort {
   getSettlementTarget(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }
+  getRegistryIdentity(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  getPolicyAnchor(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  isAssetAllowed(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
   getBlockTimestamp(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }
@@ -21,6 +30,9 @@ export class DisabledChainAdapter implements ChainPort {
     return Promise.resolve().then(() => this.disabled());
   }
   setAgentHardLimit(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  setAgentAssetLimits(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }
   registerProvider(): Promise<never> {
@@ -75,6 +87,21 @@ export class DisabledChainAdapter implements ChainPort {
     return Promise.resolve().then(() => this.disabled());
   }
   hasEvidence(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  getAgentAssetLimit(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  getWorkspaceApprovalThreshold(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  isWorkspaceApprover(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  getPaymentApprovalDomain(): Promise<never> {
+    return Promise.resolve().then(() => this.disabled());
+  }
+  getDailyLimit(): Promise<never> {
     return Promise.resolve().then(() => this.disabled());
   }
   isVaultAgentRevoked(): Promise<never> {

@@ -745,6 +745,94 @@
         ]
       }
     },
+    "/v1/agents/{agentId}/policies/reconciliation-preview": {
+      "get": {
+        "operationId": "PoliciesController_reconciliationPreview",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyReconciliationPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview reconciliation of an agent policy with the Registry",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/agents/{agentId}/policies/reconcile": {
+      "post": {
+        "operationId": "PoliciesController_reconcile",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcilePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyReconciliationResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reconcile current policy spending limits without re-anchoring",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
     "/v1/preflight/decision-counts": {
       "get": {
         "operationId": "PreflightController_decisionCounts",
@@ -1475,7 +1563,81 @@
             "bearer": []
           }
         ],
-        "summary": "Settle a payment request after ALLOW (or approved REVIEW). Stub adapter only in this cut.",
+        "summary": "Authorize and settle an ALLOW or approved REVIEW payment through PaymentManager and SpendVault.",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/approvals/{id}/signing-data": {
+      "get": {
+        "operationId": "PaymentsController_getApprovalSigningData",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the exact EIP-712 payload for Workspace Approver signatures",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/approvals/{id}/signatures": {
+      "post": {
+        "operationId": "PaymentsController_submitApprovalSignature",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApprovalSignatureDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Submit a verified Workspace Approver signature",
         "tags": [
           "payments"
         ]
@@ -2314,6 +2476,234 @@
           "createdAt"
         ]
       },
+      "PolicyReconciliationPreviewDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "policyId": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "number"
+          },
+          "policyHash": {
+            "type": "string"
+          },
+          "chainId": {
+            "type": "number",
+            "nullable": true
+          },
+          "registryAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "asset": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedHardLimitBaseUnits": {
+            "type": "string"
+          },
+          "expectedAutonomousLimitBaseUnits": {
+            "type": "string"
+          },
+          "currentLimitsConfigured": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "currentHardLimitBaseUnits": {
+            "type": "string",
+            "nullable": true
+          },
+          "currentAutonomousLimitBaseUnits": {
+            "type": "string",
+            "nullable": true
+          },
+          "anchorExists": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "anchorVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "anchorPolicyHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "anchorRevoked": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "disposition": {
+            "enum": [
+              "READY",
+              "ALREADY_MATCHED",
+              "BLOCKED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "agentId",
+          "policyId",
+          "policyVersion",
+          "policyHash",
+          "chainId",
+          "registryAddress",
+          "asset",
+          "expectedHardLimitBaseUnits",
+          "expectedAutonomousLimitBaseUnits",
+          "currentLimitsConfigured",
+          "currentHardLimitBaseUnits",
+          "currentAutonomousLimitBaseUnits",
+          "anchorExists",
+          "anchorVersion",
+          "anchorPolicyHash",
+          "anchorRevoked",
+          "disposition",
+          "reason"
+        ]
+      },
+      "ReconcilePolicyDto": {
+        "type": "object",
+        "properties": {
+          "policyId": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "number",
+            "minimum": 1
+          },
+          "policyHash": {
+            "type": "string",
+            "pattern": "^(0x)?[0-9a-fA-F]{64}$"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policyId",
+          "policyVersion",
+          "policyHash",
+          "confirm"
+        ]
+      },
+      "PolicyReconciliationResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "policyId": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "number"
+          },
+          "chainId": {
+            "type": "number",
+            "nullable": true
+          },
+          "registryAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "asset": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedHardLimitBaseUnits": {
+            "type": "string"
+          },
+          "expectedAutonomousLimitBaseUnits": {
+            "type": "string"
+          },
+          "currentLimitsConfigured": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "currentHardLimitBaseUnits": {
+            "type": "string",
+            "nullable": true
+          },
+          "currentAutonomousLimitBaseUnits": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "SUCCEEDED",
+              "FAILED",
+              "BLOCKED",
+              "UNCERTAIN"
+            ],
+            "type": "string"
+          },
+          "limitsTxHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "limitsTransactionStatus": {
+            "enum": [
+              "NOT_STARTED",
+              "NOT_REQUIRED",
+              "PENDING",
+              "CONFIRMED",
+              "FAILED",
+              "UNCERTAIN"
+            ],
+            "type": "string"
+          },
+          "verificationStatus": {
+            "enum": [
+              "NOT_RUN",
+              "VERIFIED",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorDetails": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "policyId",
+          "policyVersion",
+          "chainId",
+          "registryAddress",
+          "asset",
+          "expectedHardLimitBaseUnits",
+          "expectedAutonomousLimitBaseUnits",
+          "currentLimitsConfigured",
+          "currentHardLimitBaseUnits",
+          "currentAutonomousLimitBaseUnits",
+          "status",
+          "limitsTxHash",
+          "limitsTransactionStatus",
+          "verificationStatus",
+          "verifiedAt",
+          "errorDetails"
+        ]
+      },
       "DecisionCountsResponseDto": {
         "type": "object",
         "properties": {
@@ -3006,6 +3396,24 @@
           "policyVersion",
           "policyHash",
           "approvalId"
+        ]
+      },
+      "SubmitApprovalSignatureDto": {
+        "type": "object",
+        "properties": {
+          "signerAddress": {
+            "type": "string",
+            "description": "Address of the connected Workspace Approver wallet"
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]+$",
+            "description": "EIP-712 signature over the exact payment authorization"
+          }
+        },
+        "required": [
+          "signerAddress",
+          "signature"
         ]
       },
       "ReceiptResponseDto": {

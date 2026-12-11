@@ -5,6 +5,7 @@ import { InMemoryChainSyncJobStore } from '../infrastructure/in-memory-chain-syn
 import { InMemoryPolicySnapshotReader } from '../infrastructure/in-memory-policy-snapshot.reader';
 import { InMemoryProviderSnapshotReader } from '../infrastructure/in-memory-provider-snapshot.reader';
 import { InlineChainSyncAdapter } from '../infrastructure/inline-chain-sync.adapter';
+import type { RegistryWriteLock } from '../ports/registry-write-lock';
 import { ApplyChainSyncService } from './apply-chain-sync.service';
 
 describe('ApplyChainSyncService', () => {
@@ -18,6 +19,7 @@ describe('ApplyChainSyncService', () => {
   let agents: InMemoryAgentStatusReader;
   let policies: InMemoryPolicySnapshotReader;
   let providers: InMemoryProviderSnapshotReader;
+  let registryWriteLock: RegistryWriteLock;
   let applier: ApplyChainSyncService;
   let sync: InlineChainSyncAdapter;
 
@@ -27,6 +29,9 @@ describe('ApplyChainSyncService', () => {
     agents = new InMemoryAgentStatusReader();
     policies = new InMemoryPolicySnapshotReader();
     providers = new InMemoryProviderSnapshotReader();
+    registryWriteLock = {
+      runExclusive: async (_agentId, operation) => operation(),
+    };
     agents.set(agentId, 'ACTIVE');
     applier = new ApplyChainSyncService(
       store,
@@ -34,6 +39,7 @@ describe('ApplyChainSyncService', () => {
       agents,
       policies,
       providers,
+      registryWriteLock,
       {
         get: (key: string) => (key === 'CHAIN_ADAPTER' ? 'fake' : undefined),
       } as ConfigService,
@@ -60,6 +66,7 @@ describe('ApplyChainSyncService', () => {
       workspaceId,
       version: 1,
       policyHash: 'ab'.repeat(32),
+      approvalThresholdBaseUnits: '100000',
       perTransactionMaxBaseUnits: '250000',
       expiresAt: new Date('2030-01-01T00:00:00.000Z'),
     });
@@ -73,6 +80,29 @@ describe('ApplyChainSyncService', () => {
     await expect(chain.isPolicyActive(agentId)).resolves.toBe(true);
   });
 
+  it('serializes policy publishing by agent', async () => {
+    const runExclusive = jest.spyOn(registryWriteLock, 'runExclusive');
+    await sync.enqueueRegisterAgent({ workspaceId, agentId });
+    policies.set({
+      id: 'pol_1',
+      agentId,
+      workspaceId,
+      version: 1,
+      policyHash: 'ab'.repeat(32),
+      approvalThresholdBaseUnits: '100000',
+      perTransactionMaxBaseUnits: '250000',
+      expiresAt: null,
+    });
+
+    await sync.enqueuePublishPolicy({
+      workspaceId,
+      agentId,
+      policyId: 'pol_1',
+    });
+
+    expect(runExclusive).toHaveBeenCalledWith(agentId, expect.any(Function));
+  });
+
   it('publishes the live active policy when a superseded job was already claimed', async () => {
     await sync.enqueueRegisterAgent({ workspaceId, agentId });
     policies.set({
@@ -81,6 +111,7 @@ describe('ApplyChainSyncService', () => {
       workspaceId,
       version: 1,
       policyHash: 'aa'.repeat(32),
+      approvalThresholdBaseUnits: '50',
       perTransactionMaxBaseUnits: '100',
       expiresAt: null,
     });
@@ -101,6 +132,7 @@ describe('ApplyChainSyncService', () => {
       workspaceId,
       version: 2,
       policyHash: 'bb'.repeat(32),
+      approvalThresholdBaseUnits: '500',
       perTransactionMaxBaseUnits: '999',
       expiresAt: null,
     });
@@ -191,6 +223,7 @@ describe('ApplyChainSyncService', () => {
       agents,
       policies,
       providers,
+      registryWriteLock,
       {
         get: (key: string) =>
           key === 'CHAIN_ADAPTER' ? 'disabled' : undefined,

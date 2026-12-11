@@ -12,7 +12,10 @@ export class OffEvidenceAnchorAdapter implements EvidenceAnchorPort {
     return 'off';
   }
 
-  async anchor(_receiptHash: string): Promise<EvidenceAnchorResult> {
+  async anchor(
+    _paymentId: string,
+    _receiptHash: string,
+  ): Promise<EvidenceAnchorResult> {
     return {
       status: ReceiptAnchorStatuses.UNANCHORED,
       reference: null,

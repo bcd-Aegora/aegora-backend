@@ -18,6 +18,7 @@ describe('RpcPaymentManagerAdapter', () => {
 
   const input: PaymentManagerAuthorizeInput = {
     paymentId: 'prq_1',
+    workspaceId: 'ws_1',
     agentId: 'agt_1',
     providerId: 'prov_1',
     network: 'eip155:84532',
@@ -26,15 +27,25 @@ describe('RpcPaymentManagerAdapter', () => {
     amountBaseUnits: '1000',
     policyHash,
     policyVersion: 1,
+    requestFingerprint: 'fp_1',
     approvalRef: null,
     expiresAt,
+    requiresApproval: false,
+    approvers: [],
+    approverSignatures: [],
   };
 
   async function registeredChain() {
     const chain = new FakeChainAdapter();
-    await chain.registerAgent('agt_1', 10_000n);
-    await chain.registerProvider('prov_1', payTo);
-    await chain.anchorPolicy('agt_1', policyHash, 1n);
+    await chain.registerAgent('ws_1', 'agt_1', 'meta');
+    await chain.setAgentAssetLimits(
+      'agt_1',
+      FAKE_SETTLEMENT_TARGET.asset,
+      10_000n,
+      10_000n,
+    );
+    await chain.registerProvider('ws_1', 'prov_1', payTo, 'meta');
+    await chain.anchorPolicy('agt_1', policyHash, 1n, 0n);
     return chain;
   }
 
@@ -47,16 +58,21 @@ describe('RpcPaymentManagerAdapter', () => {
 
     expect(authorize).toHaveBeenCalledWith({
       paymentId: 'prq_1',
+      workspaceId: 'ws_1',
       agentId: 'agt_1',
       providerId: 'prov_1',
       payTo,
       amountBaseUnits: 1000n,
       policyHash,
       policyVersion: 1n,
+      requestFingerprint: 'fp_1',
       approvalRef: `0x${'0'.repeat(64)}`,
       expiresAt: BigInt(Math.floor(expiresAt.getTime() / 1000)),
+      requiresApproval: false,
+      approvers: [],
+      approverSignatures: [],
     });
-    await expect(adapter.isReady(input)).resolves.toBe(true);
+    await expect(adapter.isReady(input, new Date())).resolves.toBe(true);
   });
 
   it('accepts an identical retry', async () => {
@@ -73,7 +89,7 @@ describe('RpcPaymentManagerAdapter', () => {
     const adapter = new RpcPaymentManagerAdapter(chain);
     await adapter.authorize(input);
 
-    await adapter.consume();
+    await adapter.consume(input, new Date());
 
     expect(execute).not.toHaveBeenCalled();
     await expect(chain.getAuthorization('prq_1')).resolves.toMatchObject({

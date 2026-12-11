@@ -22,6 +22,13 @@ function successfulTransaction() {
   };
 }
 
+function contractMock(methods: Record<string, unknown>) {
+  return {
+    ...methods,
+    getFunction: (name: string) => methods[name],
+  };
+}
+
 describe('EthersChainAdapter', () => {
   afterEach(() => {
     jest.useRealTimers();
@@ -61,14 +68,14 @@ describe('EthersChainAdapter', () => {
       }),
     });
     Object.assign(adapter, {
-      registry: {
+      registry: contractMock({
         interface: contractInterface,
         getPolicy: jest.fn().mockResolvedValue({
           exists: true,
           revoked: false,
         }),
         revokePolicy,
-      },
+      }),
       operator: { getNonce: jest.fn() },
     });
 
@@ -92,6 +99,44 @@ describe('EthersChainAdapter', () => {
     });
   });
 
+  it('pads indexed address topics when finding an existing asset-limit event', async () => {
+    const adapter = createAdapter();
+    const asset = '0x0000000000000000000000000000000000000004';
+    const contractInterface = new ethers.Interface([
+      'event AgentAssetLimitsSet(bytes32 indexed agentId, address indexed asset, uint256 hardLimit, uint256 autonomousLimit)',
+    ]);
+    const getLogs = jest.fn().mockResolvedValue([]);
+    const registryAddress = '0x0000000000000000000000000000000000000010';
+    Object.assign(adapter, {
+      registry: contractMock({
+        interface: contractInterface,
+        getAddress: jest.fn().mockResolvedValue(registryAddress),
+        getAgentAssetLimit: jest.fn().mockResolvedValue({
+          hardLimitBaseUnits: 250n,
+          autonomousLimitBaseUnits: 100n,
+          configured: true,
+        }),
+      }),
+      provider: { getLogs },
+      manifest: { deploymentBlocks: {} },
+    });
+
+    await expect(
+      adapter.setAgentAssetLimits('agent', asset, 250n, 100n),
+    ).resolves.toMatchObject({ alreadyDone: true });
+
+    expect(getLogs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: registryAddress,
+        topics: [
+          contractInterface.getEvent('AgentAssetLimitsSet')?.topicHash,
+          ethers.id('agent'),
+          ethers.zeroPadValue(asset, 32),
+        ],
+      }),
+    );
+  });
+
   it('re-reads the pending nonce after a failed transaction submission', async () => {
     const adapter = createAdapter();
     const send = jest
@@ -108,19 +153,19 @@ describe('EthersChainAdapter', () => {
         .mockResolvedValueOnce(9),
     };
     Object.assign(adapter, {
-      registry: {
+      registry: contractMock({
         getAgent: jest.fn().mockResolvedValue({ status: 0 }),
         registerAgent,
-      },
+      }),
       operator: { address: '0x0000000000000000000000000000000000000001' },
       provider,
     });
 
     await expect(
-      adapter.registerAgent('agent', 100n, ethers.ZeroHash),
+      adapter.registerAgent('ws', 'agent', ethers.ZeroHash),
     ).rejects.toBeInstanceOf(ChainRevertError);
     await expect(
-      adapter.registerAgent('agent', 100n, ethers.ZeroHash),
+      adapter.registerAgent('ws', 'agent', ethers.ZeroHash),
     ).resolves.toMatchObject({ txHash: TX_HASH, alreadyDone: false });
 
     expect(provider.getTransactionCount).toHaveBeenNthCalledWith(
@@ -143,19 +188,19 @@ describe('EthersChainAdapter', () => {
   function adapterSending(send: jest.Mock): EthersChainAdapter {
     const adapter = createAdapter();
     Object.assign(adapter, {
-      registry: {
+      registry: contractMock({
         getAgent: jest.fn().mockResolvedValue({ status: 0 }),
         registerAgent: Object.assign(send, {
           staticCall: jest.fn().mockResolvedValue(undefined),
         }),
-      },
+      }),
       operator: { address: '0x0000000000000000000000000000000000000001' },
       provider: { getTransactionCount: jest.fn().mockResolvedValue(0) },
     });
     return adapter;
   }
   const register = (adapter: EthersChainAdapter) =>
-    adapter.registerAgent('agent', 100n, ethers.ZeroHash);
+    adapter.registerAgent('ws', 'agent', ethers.ZeroHash);
 
   it.each(['TIMEOUT', 'NETWORK_ERROR', 'SERVER_ERROR', 'ECONNRESET'])(
     'treats a %s while submitting as an unknown outcome',
@@ -203,15 +248,64 @@ describe('EthersChainAdapter', () => {
       { staticCall: jest.fn().mockResolvedValue(undefined) },
     );
     Object.assign(adapter, {
-      registry: {
+      registry: contractMock({
         getAgent: jest.fn().mockResolvedValue({ status: 0 }),
         registerAgent,
-      },
+      }),
       operator: { address: '0x0000000000000000000000000000000000000001' },
       provider: { getTransactionCount: jest.fn().mockResolvedValue(0) },
     });
 
-    await adapter.registerAgent('agent', 100n, ethers.ZeroHash);
+    await adapter.registerAgent('ws', 'agent', ethers.ZeroHash);
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('submits PaymentManager authorizations with the dedicated authorizer signer', async () => {
+    const adapter = createAdapter();
+    const authorization = Object.assign(
+      jest.fn().mockResolvedValue(successfulTransaction()),
+      { staticCall: jest.fn().mockResolvedValue(undefined) },
+    );
+    const authorizerAddress = '0x0000000000000000000000000000000000000002';
+    const provider = {
+      getTransactionCount: jest.fn().mockResolvedValue(0),
+    };
+    Object.assign(adapter, {
+      manager: contractMock({
+        getAuthorization: jest.fn().mockResolvedValue({ status: 0 }),
+        authorizeWithApprovers: authorization,
+      }),
+      operator: { address: '0x0000000000000000000000000000000000000001' },
+      authorizer: { address: authorizerAddress },
+      settlementSigner: {
+        address: '0x0000000000000000000000000000000000000003',
+      },
+      provider,
+      manifest: { chainId: 31337 },
+      settlementAsset: '0x0000000000000000000000000000000000000004',
+    });
+
+    await adapter.authorizePayment({
+      paymentId: 'payment',
+      workspaceId: 'workspace',
+      agentId: 'agent',
+      providerId: 'provider',
+      payTo: '0x0000000000000000000000000000000000000005',
+      amountBaseUnits: 1n,
+      policyHash: 'a'.repeat(64),
+      policyVersion: 1n,
+      requestFingerprint: ethers.ZeroHash,
+      approvalRef: ethers.ZeroHash,
+      expiresAt: 1n,
+      requiresApproval: false,
+      approvers: [],
+      approverSignatures: [],
+    });
+
+    expect(provider.getTransactionCount).toHaveBeenCalledWith(
+      authorizerAddress,
+      'pending',
+    );
+    expect(authorization).toHaveBeenCalled();
   });
 });

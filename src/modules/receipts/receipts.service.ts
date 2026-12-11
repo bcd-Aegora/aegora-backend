@@ -162,7 +162,10 @@ export class ReceiptsService {
       return row;
     }
 
-    const result = await this.evidenceAnchor.anchor(row.receiptHash);
+    const result = await this.evidenceAnchor.anchor(
+      row.paymentRequestId,
+      row.receiptHash,
+    );
     const anchoredAt =
       result.status === ReceiptAnchorStatuses.ANCHORED ? new Date() : null;
     const updated = await this.receipts.updateAnchor({

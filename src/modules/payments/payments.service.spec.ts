@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { Wallet } from 'ethers';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { ChainUncertainError } from '../../infrastructure/blockchain/chain.errors';
@@ -50,10 +51,16 @@ describe('PaymentsService', () => {
   let serviceMetrics: InMemoryServiceMetricsAdapter;
   let service: PaymentsService;
   let governance: GovernanceState;
+  let nodeEnv: string;
+  let chainAdapter: string;
+  let evidenceAnchorMode: string;
   /** Recipient the resolver returns at settlement; null uses the static one. */
   let currentPayTo: string | null;
 
   beforeEach(() => {
+    nodeEnv = 'test';
+    chainAdapter = 'disabled';
+    evidenceAnchorMode = 'inprocess';
     governance = {
       agentStatus: AgentStatuses.ACTIVE,
       activePolicy: {
@@ -81,8 +88,13 @@ describe('PaymentsService', () => {
     );
     serviceMetrics = new InMemoryServiceMetricsAdapter();
     const config = {
-      get: (key: string) =>
-        key === 'PAYMENT_MANAGER_MODE' ? 'inprocess' : undefined,
+      get: (key: string) => {
+        if (key === 'NODE_ENV') return nodeEnv;
+        if (key === 'CHAIN_ADAPTER') return chainAdapter;
+        if (key === 'EVIDENCE_ANCHOR_MODE') return evidenceAnchorMode;
+        if (key === 'PAYMENT_MANAGER_MODE') return 'inprocess';
+        return undefined;
+      },
     } as unknown as ConfigService;
     service = new PaymentsService(
       transactions,
@@ -103,7 +115,51 @@ describe('PaymentsService', () => {
       undefined,
       receiptsService,
       serviceMetrics,
+      undefined,
+      config,
     );
+  });
+
+  it('fails closed before authorizing a production settlement without the V2 RPC path', async () => {
+    nodeEnv = 'production';
+    contexts.seed({
+      paymentRequestId: 'prq_production_stub',
+      workspaceId,
+      agentId: 'agt_1',
+      amountBaseUnits: '50000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      payToSnapshot: null,
+      evaluatedAt: now,
+      requestFingerprint: 'fp_test',
+      decision: Decisions.ALLOW,
+      reasonCodes: [],
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    await expect(
+      service.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId: 'prq_production_stub',
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.PAYMENT_MANAGER_DENIED,
+      httpStatus: 503,
+    } satisfies Partial<AppError>);
+
+    await expect(
+      transactions.findByPaymentRequestId('prq_production_stub'),
+    ).resolves.toBeNull();
+    await expect(
+      authorizations.findByPaymentRequestId('prq_production_stub'),
+    ).resolves.toBeNull();
   });
 
   it('settles ALLOW via stub after off-chain + PaymentManager authorize/consume', async () => {
@@ -144,7 +200,9 @@ describe('PaymentsService', () => {
     expect(receipt?.receiptHash).toMatch(/^[a-f0-9]{64}$/);
     expect(receipt?.requestFingerprint).toBe('fp_test');
     expect(receipt?.anchorStatus).toBe(ReceiptAnchorStatuses.ANCHORED);
-    expect(receipt?.anchorReference).toBe(`inprocess:${receipt!.receiptHash}`);
+    expect(receipt?.anchorReference).toBe(
+      `inprocess:${receipt!.paymentRequestId}:${receipt!.receiptHash}`,
+    );
 
     const metric = await serviceMetrics.findByProviderKey(
       workspaceId,
@@ -639,17 +697,20 @@ describe('PaymentsService', () => {
       await expectDenied(settle(at(15 * MINUTE)), /preflight again/i);
     });
 
-    it('measures the approved window from the approval, not preflight', async () => {
+    it('does not authorize an approved request after its fixed expiry', async () => {
       await seedApproved(at(50 * MINUTE));
-      const row = await settle(at(109 * MINUTE));
-      expect(row.status).toBe(TransactionStatuses.SETTLED);
+      await expectDenied(
+        settle(at(109 * MINUTE)),
+        /approval has expired/i,
+        ErrorCodes.APPROVAL_EXPIRED,
+      );
     });
 
     it('denies an approval used an hour after it was given', async () => {
       await seedApproved(now);
       await expectDenied(
         settle(at(60 * MINUTE)),
-        /preflight again/i,
+        /approval has expired/i,
         ErrorCodes.APPROVAL_EXPIRED,
       );
     });
@@ -689,9 +750,16 @@ describe('PaymentsService', () => {
 
     beforeEach(async () => {
       chain = new FakeChainAdapter();
-      await chain.registerAgent('agt_1', 100_000n);
-      await chain.registerProvider('prov_1', payTo);
-      await chain.anchorPolicy('agt_1', policyHash, 1n);
+      await chain.registerAgent(workspaceId, 'agt_1', 'meta');
+      await chain.setAgentAssetLimits(
+        'agt_1',
+        FAKE_SETTLEMENT_TARGET.asset,
+        100_000n,
+        100_000n,
+      );
+      chain.setDailyLimitForTest('agt_1', 100_000n);
+      await chain.registerProvider(workspaceId, 'prov_1', payTo, 'meta');
+      await chain.anchorPolicy('agt_1', policyHash, 1n, 0n);
       budget = {
         claimForSettlement: jest.fn().mockResolvedValue(true),
         commit: jest.fn(),
@@ -712,6 +780,7 @@ describe('PaymentsService', () => {
         budget as unknown as BudgetPort,
         receiptsService,
         serviceMetrics,
+        chain,
       );
       contexts.seed({
         paymentRequestId: 'prq_chain',
@@ -756,7 +825,127 @@ describe('PaymentsService', () => {
       expect(await receipts.findByPaymentRequestId('prq_chain')).not.toBeNull();
     });
 
-    it('records FAILED and releases the budget when the vault has no funds', async () => {
+    it('collects a valid approver EIP-712 signature before REVIEW settlement', async () => {
+      const signer = Wallet.createRandom();
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+      chain.setWorkspaceApprovalPolicyForTest(workspaceId, [signer.address], 1);
+      const approval = await approvals.create({
+        workspaceId,
+        agentId: 'agt_1',
+        paymentRequestId: 'prq_review',
+        policyDecisionId: 'decision_review',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: null,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash,
+        expiresAt,
+      });
+      await approvals.decide({
+        id: approval.id,
+        status: ApprovalStatuses.APPROVED,
+        decidedBySubject: userSubject,
+        decidedAt: new Date(),
+        decisionNote: null,
+      });
+      contexts.seed({
+        paymentRequestId: 'prq_review',
+        workspaceId,
+        agentId: 'agt_1',
+        amountBaseUnits: '50000',
+        asset: 'USDC',
+        network: 'eip155:84532',
+        providerId: 'prov_1',
+        category: null,
+        payToSnapshot: null,
+        evaluatedAt: new Date(Date.now() - 1_000),
+        requestFingerprint: 'fp_review',
+        decision: Decisions.REVIEW,
+        reasonCodes: [],
+        policyVersion: 1,
+        policyHash,
+        approvalId: approval.id,
+        correlationId: null,
+      });
+      chain.fundVault('agt_1', 80_000n);
+
+      const signing = await onChain.getApprovalSigningData(
+        workspaceId,
+        userSubject,
+        approval.id,
+      );
+      const outsider = Wallet.createRandom();
+      const outsiderSignature = await outsider.signTypedData(
+        signing.typedData.domain,
+        signing.typedData.types,
+        signing.typedData.message,
+      );
+      await expect(
+        onChain.submitApprovalSignature({
+          workspaceId,
+          userSubject,
+          approvalId: approval.id,
+          signerAddress: outsider.address,
+          signature: outsiderSignature,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
+      await expect(
+        onChain.submitApprovalSignature({
+          workspaceId,
+          userSubject,
+          approvalId: approval.id,
+          signerAddress: signer.address,
+          signature: outsiderSignature,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION_ERROR });
+      const signature = await signer.signTypedData(
+        signing.typedData.domain,
+        signing.typedData.types,
+        signing.typedData.message,
+      );
+      await expect(
+        onChain.submitApprovalSignature({
+          workspaceId,
+          userSubject,
+          approvalId: approval.id,
+          signerAddress: signer.address,
+          signature,
+        }),
+      ).resolves.toEqual({ collected: 1, threshold: 1 });
+
+      const settled = await onChain.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId: 'prq_review',
+      });
+
+      expect(settled.status).toBe(TransactionStatuses.SETTLED);
+      await expect(chain.getAuthorization('prq_review')).resolves.toMatchObject(
+        {
+          status: 2,
+          approverCount: 1,
+        },
+      );
+    });
+
+    it('rejects insufficient on-chain balance before creating an authorization', async () => {
+      await expect(settle()).rejects.toMatchObject({
+        code: ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+        message: expect.stringContaining('insufficient SpendVault balance'),
+      });
+
+      expect(budget.claimForSettlement).not.toHaveBeenCalled();
+      await expect(chain.getAuthorization('prq_chain')).resolves.toMatchObject({
+        status: 0,
+      });
+    });
+
+    it('records a reverted settlement if the balance falls after precheck', async () => {
+      jest.spyOn(chain, 'getVaultBalance').mockResolvedValue(50_000n);
+
       const row = await settle();
 
       expect(row.status).toBe(TransactionStatuses.FAILED);
@@ -887,6 +1076,7 @@ describe('PaymentsService', () => {
       });
 
       it('resolves a payment left SUBMITTED', async () => {
+        chain.fundVault('agt_1', 80_000n);
         jest.spyOn(chain, 'isReadyForSettlement').mockResolvedValueOnce(false);
         await expect(settle()).rejects.toMatchObject({
           code: ErrorCodes.PAYMENT_MANAGER_DENIED,

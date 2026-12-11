@@ -85,5 +85,10 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.2"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "effect": "3.22.3",
+    "ws": "8.23.2"
   }
 }
