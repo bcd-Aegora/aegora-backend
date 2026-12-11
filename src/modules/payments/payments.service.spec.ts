@@ -649,10 +649,20 @@ describe('PaymentsService', () => {
       await expectDenied(settle(at(15 * MINUTE)), /preflight again/i);
     });
 
-    it('measures the approved window from the approval, not preflight', async () => {
-      await seedApproved(at(50 * MINUTE));
-      const row = await settle(at(109 * MINUTE));
+    it('pays an approval inside both its 60-minute window and its expiry', async () => {
+      await seedApproved(at(20 * MINUTE));
+      const row = await settle(at(50 * MINUTE));
       expect(row.status).toBe(TransactionStatuses.SETTLED);
+    });
+
+    it('denies an approval used after its own expiry, even when it was given recently', async () => {
+      // Approval expires at preflight + 60 min; it was given at +50 min.
+      await seedApproved(at(50 * MINUTE));
+      await expectDenied(
+        settle(at(61 * MINUTE)),
+        /preflight again/i,
+        ErrorCodes.APPROVAL_EXPIRED,
+      );
     });
 
     it('denies an approval used an hour after it was given', async () => {

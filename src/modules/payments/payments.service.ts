@@ -59,6 +59,9 @@ import {
 /** Bound authorization TTL after settle is requested (off-chain gate). */
 const AUTHORIZATION_TTL_MS = 15 * 60 * 1000;
 
+/** The approval fields the settlement guard needs. */
+type ApprovalWindow = { decidedAt: Date | null; expiresAt: Date };
+
 export type SettlePaymentCommand = {
   workspaceId: string;
   userSubject: string;
@@ -136,11 +139,11 @@ export class PaymentsService {
     }
 
     const now = command.now ?? new Date();
-    const approvalDecidedAt = await this.assertSettlementAllowed(context, now);
+    const approval = await this.assertSettlementAllowed(context, now);
     await this.assertStillPermitted(
       context,
       command.userSubject,
-      approvalDecidedAt,
+      approval,
       now,
     );
 
@@ -560,7 +563,7 @@ export class PaymentsService {
   private async assertStillPermitted(
     context: SettlementContext,
     userSubject: string,
-    approvalDecidedAt: Date | null,
+    approval: ApprovalWindow | null,
     now: Date,
   ): Promise<void> {
     const state = await this.governance.read({
@@ -572,7 +575,8 @@ export class PaymentsService {
     const denial = checkSettlementGuard({
       decision: context.decision,
       evaluatedAt: context.evaluatedAt,
-      approvalDecidedAt,
+      approvalDecidedAt: approval?.decidedAt ?? null,
+      approvalExpiresAt: approval?.expiresAt ?? null,
       policyVersion: context.policyVersion,
       policyHash: context.policyHash,
       state,
@@ -590,7 +594,7 @@ export class PaymentsService {
     );
   }
 
-  /** Returns when the approval was given, or null for ALLOW. */
+  /** Returns the approval's decision time and expiry, or null for ALLOW. */
   private async assertSettlementAllowed(
     context: {
       decision: string;
@@ -598,7 +602,7 @@ export class PaymentsService {
       workspaceId: string;
     },
     now: Date,
-  ): Promise<Date | null> {
+  ): Promise<ApprovalWindow | null> {
     if (context.decision === Decisions.BLOCK) {
       throw new AppError(
         ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
@@ -644,7 +648,7 @@ export class PaymentsService {
           409,
         );
       }
-      return approval.decidedAt;
+      return { decidedAt: approval.decidedAt, expiresAt: approval.expiresAt };
     }
 
     throw new AppError(

@@ -102,7 +102,10 @@ function canStillPay(
     return approval.expiresAt.getTime() > now;
   }
   if (approval?.status === ApprovalStatuses.APPROVED && approval.decidedAt) {
-    return now - approval.decidedAt.getTime() < APPROVAL_SETTLEMENT_TTL_MS;
+    return (
+      now - approval.decidedAt.getTime() < APPROVAL_SETTLEMENT_TTL_MS &&
+      now < approval.expiresAt.getTime()
+    );
   }
   return false;
 }

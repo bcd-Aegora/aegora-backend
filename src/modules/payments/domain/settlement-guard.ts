@@ -12,6 +12,8 @@ export type SettlementGuardInput = {
   evaluatedAt: Date;
   /** Set for approved REVIEW decisions. */
   approvalDecidedAt: Date | null;
+  /** Set for approved REVIEW decisions: the approval's own expiry. */
+  approvalExpiresAt: Date | null;
   policyVersion: number;
   policyHash: string;
   state: GovernanceState;
@@ -71,6 +73,17 @@ export function checkSettlementGuard(
     return {
       kind: 'DECISION_STALE',
       message: `${approved ? 'Approval' : 'Decision'} is too old to pay: run preflight again`,
+    };
+  }
+
+  if (
+    approved &&
+    (!input.approvalExpiresAt ||
+      now.getTime() >= input.approvalExpiresAt.getTime())
+  ) {
+    return {
+      kind: 'DECISION_STALE',
+      message: 'Approval has expired: run preflight again',
     };
   }
 

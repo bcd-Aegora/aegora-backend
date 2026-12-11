@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { BlockchainModule } from './infrastructure/blockchain/blockchain.module';
 import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { validateEnv } from './app/config/validate-env';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { AgentsModule } from './modules/agents/agents.module';
@@ -11,6 +12,8 @@ import { DevModule } from './modules/dev/dev.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { OidcAuthGuard } from './modules/identity/oidc-auth.guard';
+import { WorkspaceAccessModule } from './modules/identity/workspace-access.module';
+import { WorkspaceRateLimitGuard } from './modules/identity/workspace-rate-limit.guard';
 import { MembershipsModule } from './modules/memberships/memberships.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PoliciesModule } from './modules/policies/policies.module';
@@ -30,6 +33,11 @@ import { RiskModule } from './modules/risk/risk.module';
     BlockchainModule,
     ChainSyncModule,
     IdentityModule,
+    WorkspaceAccessModule,
+    ThrottlerModule.forRoot({
+      // 60 requests per minute per workspace (see WorkspaceRateLimitGuard).
+      throttlers: [{ ttl: 60_000, limit: 60 }],
+    }),
     HealthModule,
     MembershipsModule,
     AgentsModule,
@@ -47,6 +55,11 @@ import { RiskModule } from './modules/risk/risk.module';
     {
       provide: APP_GUARD,
       useExisting: OidcAuthGuard,
+    },
+    // Listed after OidcAuthGuard so the caller is already verified.
+    {
+      provide: APP_GUARD,
+      useClass: WorkspaceRateLimitGuard,
     },
   ],
 })

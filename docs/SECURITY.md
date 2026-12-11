@@ -25,7 +25,8 @@
 - Local `Bearer dev` / `dev:<subject>` is powerful when `JWT_ISSUER` is empty — never expose that mode on a shared network
 - Stub settlement and `inprocess` PaymentManager / evidence anchors are **not** payment or chain claims
 - Signing keys (`PAYMENT_*_PRIVATE_KEY`, `PAYMENT_SIGNER_PRIVATE_KEY`) must live only in the secret store / env — never in commits, logs, or OpenAPI
-- No WAF / rate limiting / IP allowlists in this service yet (edge/proxy responsibility for now)
+- No WAF or IP allowlists in this service yet (edge/proxy responsibility for now)
+- HTTP rate limit: 60 requests per minute per workspace, counted per process (in memory). Callers that are not members of the workspace they name are counted against their own user bucket, so a made-up `X-Workspace-Id` gets no fresh allowance. A second replica would have its own counters, so a shared store is needed before scaling out. This is separate from the policy velocity rule (`velocityLimitPerHour`), which is a business limit enforced in the policy engine.
 - CORS is not configured here; put the browser origin policy on the hosting edge or Next proxy
 - OTEL / JSON logs must keep excluding secrets (do not log authorization headers or private keys)
 
