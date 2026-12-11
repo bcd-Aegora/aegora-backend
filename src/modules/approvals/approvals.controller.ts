@@ -17,6 +17,7 @@ import {
   toApprovalResponse,
 } from './dto/approval-response.dto';
 import { DecideApprovalDto } from './dto/decide-approval.dto';
+import { ApprovalSigningPayloadResponseDto } from './dto/signing-payload-response.dto';
 import {
   ApprovalStatuses,
   type ApprovalStatus,
@@ -64,6 +65,23 @@ export class ApprovalsController {
     return toApprovalResponse(row);
   }
 
+  @Get(':id/signing-payload')
+  @ApiOperation({
+    summary:
+      'Build the EIP-712 PaymentApproval signing payload for a PENDING approval',
+  })
+  @ApiOkResponse({ type: ApprovalSigningPayloadResponseDto })
+  async getSigningPayload(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<ApprovalSigningPayloadResponseDto> {
+    return this.approvalsService.getSigningPayload({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      approvalId: id,
+    });
+  }
+
   @Post(':id/approve')
   @ApiOperation({ summary: 'Approve a pending REVIEW request' })
   @ApiOkResponse({ type: ApprovalResponseDto })
@@ -77,6 +95,7 @@ export class ApprovalsController {
       userSubject: workspace.userSubject,
       approvalId: id,
       note: body.note,
+      signature: body.signature,
     });
     return toApprovalResponse(row);
   }

@@ -12,6 +12,11 @@
  * Optional: BLOCKCHAIN_RPC_URL (default http://127.0.0.1:8545), CHAIN_ID (default 31337),
  * AEGORA_DEPLOYMENT_MANIFEST_PATH (default ../aegora-contracts/deployments/anvil-31337.json).
  */
+// The B7 adapters take PrismaService for DI only; these tests hand them in-memory stand-ins.
+jest.mock('../../database/prisma.service', () => ({
+  PrismaService: class PrismaService {},
+}));
+
 import { ConfigService } from '@nestjs/config';
 import { BaseWallet, Contract, JsonRpcProvider, Wallet, ethers } from 'ethers';
 import path from 'node:path';
@@ -59,6 +64,13 @@ import { ProtocolV2Writer } from './protocol-v2-writer';
 import { RegistryV2Adapter } from './registry-v2.adapter';
 import { RpcVaultFunder } from '../../../modules/chain-sync/infrastructure/rpc-vault-funder';
 import { VaultFunding } from './vault-funding';
+import { ApprovalsService } from '../../../modules/approvals/approvals.service';
+import { InMemoryApprovalRepository } from '../../../modules/approvals/infrastructure/in-memory-approval.repository';
+import { PrismaApprovalSigningAdapter } from '../../../modules/approvals/infrastructure/prisma-approval-signing.adapter';
+import { InMemoryWorkspaceAccess } from '../../../modules/identity/in-memory-workspace-access';
+import { PrismaApprovalEvidenceReader } from '../../../modules/payments/infrastructure/prisma-approval-evidence.reader';
+import { InMemoryWalletRepository } from '../../../modules/wallets/infrastructure/in-memory-wallet.repository';
+import type { PrismaService } from '../../database/prisma.service';
 import {
   toAgentBytes32,
   toPaymentBytes32,
@@ -1231,6 +1243,351 @@ describe('Vault funding tool (chain:v2-fund-agent) against Anvil', () => {
       expect(VaultFunding.problems(request, outsider).join(' ')).toContain(
         'does not hold FUND_MANAGER_ROLE',
       );
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/**
+ * ADR-0018 B7 end to end: the approvals service issues the signing payload and verifies the
+ * approver's signature (on-chain approver read included), the settlement evidence reader re-checks
+ * the signer, and the production adapters authorize and pay with the stored signature. Only the
+ * database is replaced, by in-memory repositories; the chain is real.
+ */
+describe('Signed REVIEW approvals (ADR-0018 B7) against Anvil', () => {
+  const APPROVER_SUBJECT = 'auth0|approver';
+  const AMOUNT = 2000n;
+
+  beforeAll(async () => {
+    if (enabled) {
+      opened = await openHarness();
+    }
+  }, TEST_TIMEOUT_MS);
+
+  afterAll(() => {
+    opened?.provider.destroy();
+  });
+
+  type Flow = {
+    approvals: InMemoryApprovalRepository;
+    wallets: InMemoryWalletRepository;
+    access: InMemoryWorkspaceAccess;
+    service: ApprovalsService;
+    evidence: PrismaApprovalEvidenceReader;
+    approvalId: string;
+  };
+
+  /** A PENDING REVIEW approval for the fixture's payment, with the approver's wallet linked. */
+  async function openFlow(h: Harness, f: Fixture): Promise<Flow> {
+    const values = {
+      ...connectionValues(),
+      PAYMENT_MANAGER_MODE: 'rpc-v2',
+      AEGORA_ASSET_ADDRESS_MAP: JSON.stringify({
+        [`${NETWORK}:${ASSET_SYMBOL}`]: h.asset,
+      }),
+    };
+    const config = configFrom(values);
+    const approvalId = `appr-${f.suffix}`;
+
+    // The payment request row the signing adapter reads; everything else is real.
+    const prisma = {
+      approvalRequest: {
+        findFirst: async () => ({
+          policyHash: f.policyHash,
+          policyVersion: 1,
+          paymentRequest: {
+            id: f.paymentId,
+            workspaceId: f.workspaceId,
+            agentId: f.agentId,
+            providerId: f.providerId,
+            payToSnapshot: f.payTo,
+            asset: ASSET_SYMBOL,
+            network: NETWORK,
+            amountBaseUnits: AMOUNT.toString(),
+            requestFingerprint: f.requestFingerprint,
+          },
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const approvals = new InMemoryApprovalRepository();
+    const wallets = new InMemoryWalletRepository();
+    const access = new InMemoryWorkspaceAccess();
+    access.seed({
+      workspaceId: f.workspaceId,
+      userSubject: APPROVER_SUBJECT,
+      role: 'ADMIN',
+    });
+    await wallets.upsertUserWallet({
+      userSubject: APPROVER_SUBJECT,
+      address: h.approver.address,
+    });
+    const signing = new PrismaApprovalSigningAdapter(prisma, config, wallets, {
+      getApproverStatus: async () => 'none',
+    });
+
+    await approvals.create({
+      id: approvalId,
+      workspaceId: f.workspaceId,
+      agentId: f.agentId,
+      paymentRequestId: f.paymentId,
+      policyDecisionId: `dec-${f.suffix}`,
+      amountBaseUnits: AMOUNT.toString(),
+      asset: ASSET_SYMBOL,
+      network: NETWORK,
+      providerId: f.providerId,
+      category: null,
+      reasonCodes: [],
+      policyVersion: 1,
+      policyHash: f.policyHash,
+      expiresAt: new Date(Date.now() + 3600 * 1000),
+    });
+
+    return {
+      approvals,
+      wallets,
+      access,
+      service: new ApprovalsService(
+        approvals,
+        access,
+        undefined,
+        undefined,
+        signing,
+      ),
+      evidence: new PrismaApprovalEvidenceReader(
+        config,
+        approvals,
+        wallets,
+        access,
+      ),
+      approvalId,
+    };
+  }
+
+  /** What a browser wallet does: sign the JSON payload exactly as the API returned it. */
+  async function signAndApprove(
+    flow: Flow,
+    f: Fixture,
+    now = new Date(),
+  ): Promise<void> {
+    const payload = await flow.service.getSigningPayload({
+      workspaceId: f.workspaceId,
+      userSubject: APPROVER_SUBJECT,
+      approvalId: flow.approvalId,
+      now,
+    });
+    const signature = await harness().approver.signTypedData(
+      payload.domain,
+      payload.types,
+      payload.message,
+    );
+    await flow.service.approve({
+      workspaceId: f.workspaceId,
+      userSubject: APPROVER_SUBJECT,
+      approvalId: flow.approvalId,
+      signature,
+      now,
+    });
+  }
+
+  /** The authorize input settlement sends, carrying the stored signatures and expiry. */
+  async function settlementInput(
+    h: Harness,
+    f: Fixture,
+    flow: Flow,
+    amount = AMOUNT,
+  ): Promise<PaymentManagerAuthorizeInput> {
+    const evidence = await flow.evidence.loadVerifiedReviewEvidence({
+      workspaceId: f.workspaceId,
+      approvalId: flow.approvalId,
+      now: new Date(),
+    });
+    if (!evidence) throw new Error('expected rpc-v2 evidence');
+    return {
+      ...authorizeInput(h, f, amount, {
+        requiresApproval: true,
+        expiresAt: evidence.authorizationExpiresAt,
+      }),
+      approvalRef: flow.approvalId,
+      approvals: evidence.approvals,
+    };
+  }
+
+  testIf(
+    'signs the API payload, approves, settles, and moves the funds',
+    async () => {
+      const h = harness();
+      const f = newFixture();
+      await registerFixture(h, f);
+      await enableApprover(h, f);
+      await fundAgent(h, f, 5000n);
+      const flow = await openFlow(h, f);
+
+      await signAndApprove(flow, f);
+      expect((await flow.approvals.findById(flow.approvalId))?.status).toBe(
+        'APPROVED',
+      );
+
+      const input = await settlementInput(h, f, flow);
+      await h.rpcManager.authorize(input);
+      expect(
+        (await h.adapters.manager.getAuthorization(f.paymentId)).approverCount,
+      ).toBe(1);
+
+      const paid = await h.vaultPayment.execute(
+        executeInput(h, f, await recordAuthorization(h, input), AMOUNT),
+      );
+      expect(paid).toMatchObject({ outcome: 'SETTLED' });
+      expect(await tokenBalance(h, f.payTo)).toBe(AMOUNT);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    'the chain refuses the signature for a tampered amount',
+    async () => {
+      const h = harness();
+      const f = newFixture();
+      await registerFixture(h, f);
+      await enableApprover(h, f);
+      await fundAgent(h, f, 5000n);
+      const flow = await openFlow(h, f);
+      await signAndApprove(flow, f);
+
+      const tampered = await settlementInput(h, f, flow, AMOUNT + 1n);
+      await expect(h.rpcManager.authorize(tampered)).rejects.toBeDefined();
+      expect(
+        (await h.adapters.manager.getAuthorization(f.paymentId)).status,
+      ).toBe(AUTH_STATUS.NONE);
+      expect(await tokenBalance(h, f.payTo)).toBe(0n);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    'settlement refuses a signer removed after signing, off chain and on chain',
+    async () => {
+      const h = harness();
+      const f = newFixture();
+      await registerFixture(h, f);
+      await enableApprover(h, f);
+      await fundAgent(h, f, 5000n);
+      const flow = await openFlow(h, f);
+      await signAndApprove(flow, f);
+      const signed = await settlementInput(h, f, flow);
+
+      // Off chain: the signer lost approvals:decide, so settlement stops before any chain write.
+      flow.access.clear();
+      await expect(
+        flow.evidence.loadVerifiedReviewEvidence({
+          workspaceId: f.workspaceId,
+          approvalId: flow.approvalId,
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.PAYMENT_SETTLEMENT_DENIED });
+
+      // On chain: with the approver deactivated, the stored signature no longer authorizes.
+      await h.registry.setWorkspaceApprover({
+        workspaceId: f.workspaceId,
+        approver: h.approver.address,
+        active: false,
+      });
+      await expect(h.rpcManager.authorize(signed)).rejects.toBeDefined();
+      expect(await tokenBalance(h, f.payTo)).toBe(0n);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    'an expired signing payload is refused at settlement and by the chain',
+    async () => {
+      const h = harness();
+      const f = newFixture();
+      await registerFixture(h, f);
+      await enableApprover(h, f);
+      await fundAgent(h, f, 5000n);
+      const flow = await openFlow(h, f);
+
+      // Issued and approved 61 minutes ago: the 60-minute signing payload has lapsed.
+      const issued = new Date(Date.now() - 61 * 60 * 1000);
+      await signAndApprove(flow, f, issued);
+      await expect(
+        flow.evidence.loadVerifiedReviewEvidence({
+          workspaceId: f.workspaceId,
+          approvalId: flow.approvalId,
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('DECISION_STALE'),
+      });
+
+      const approval = await flow.approvals.findById(flow.approvalId);
+      const [stored] = await flow.approvals.listSignatures(flow.approvalId);
+      await expect(
+        h.rpcManager.authorize({
+          ...authorizeInput(h, f, AMOUNT, {
+            requiresApproval: true,
+            expiresAt: approval!.authorizationExpiresAt!,
+          }),
+          approvalRef: flow.approvalId,
+          approvals: [
+            { approver: stored.approverAddress, signature: stored.signature },
+          ],
+        }),
+      ).rejects.toBeDefined();
+      expect(await tokenBalance(h, f.payTo)).toBe(0n);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    "refuses another workspace's approver at approve time and on chain",
+    async () => {
+      const h = harness();
+      const f = newFixture();
+      const other = newFixture();
+      await registerFixture(h, f);
+      await registerFixture(h, other);
+      // The approver serves the other workspace only.
+      await enableApprover(h, other);
+      await fundAgent(h, f, 5000n);
+      const flow = await openFlow(h, f);
+
+      const payload = await flow.service.getSigningPayload({
+        workspaceId: f.workspaceId,
+        userSubject: APPROVER_SUBJECT,
+        approvalId: flow.approvalId,
+      });
+      const signature = await h.approver.signTypedData(
+        payload.domain,
+        payload.types,
+        payload.message,
+      );
+      await expect(
+        flow.service.approve({
+          workspaceId: f.workspaceId,
+          userSubject: APPROVER_SUBJECT,
+          approvalId: flow.approvalId,
+          signature,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.APPROVER_NOT_REGISTERED,
+        httpStatus: 409,
+      });
+
+      // Even sent straight to the chain, that signature does not authorize this workspace.
+      const approval = await flow.approvals.findById(flow.approvalId);
+      await expect(
+        h.rpcManager.authorize({
+          ...authorizeInput(h, f, AMOUNT, {
+            requiresApproval: true,
+            expiresAt: approval!.authorizationExpiresAt!,
+          }),
+          approvalRef: flow.approvalId,
+          approvals: [{ approver: h.approver.address, signature }],
+        }),
+      ).rejects.toBeDefined();
+      expect(await tokenBalance(h, f.payTo)).toBe(0n);
     },
     TEST_TIMEOUT_MS,
   );

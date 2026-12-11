@@ -24,6 +24,6 @@ import { WalletsService } from './wallets.service';
       useClass: PrismaApproverStatusReader,
     },
   ],
-  exports: [WalletsService, WALLET_REPOSITORY],
+  exports: [WalletsService, WALLET_REPOSITORY, APPROVER_STATUS_READER],
 })
 export class WalletsModule {}

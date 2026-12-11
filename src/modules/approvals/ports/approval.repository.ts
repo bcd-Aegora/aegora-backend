@@ -21,12 +21,30 @@ export type CreateApprovalInput = {
   expiresAt: Date;
 };
 
+export type ApprovalSignatureInput = {
+  approverAddress: string;
+  signature: string;
+  digest: string;
+};
+
+/** A stored approver signature. Rows are insert-only. */
+export type ApprovalSignatureRecord = ApprovalSignatureInput & {
+  approvalId: string;
+  createdAt: Date;
+};
+
 export type DecideApprovalInput = {
   id: string;
   status: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED' | 'EXPIRED'>;
   decidedBySubject: string | null;
   decidedAt: Date;
   decisionNote: string | null;
+  signature?: ApprovalSignatureInput;
+  /**
+   * The signing-payload expiry the signature covers. The decision applies only if it is still
+   * the stored one, so a payload reissued meanwhile cannot leave a signature nothing can settle.
+   */
+  signedAuthorizationExpiresAt?: Date;
 };
 
 export type ApprovalRepository = {
@@ -36,5 +54,12 @@ export type ApprovalRepository = {
     workspaceId: string,
     status?: ApprovalStatus,
   ): Promise<ApprovalRecord[]>;
+  /** Sets the signing-payload expiry of a PENDING approval. False when it is no longer PENDING. */
+  setAuthorizationExpiresAt(id: string, expiresAt: Date): Promise<boolean>;
+  /**
+   * Decides a PENDING approval and stores its signature in the same transaction. Null when the
+   * approval does not exist, is no longer PENDING, or its signing payload was reissued.
+   */
   decide(input: DecideApprovalInput): Promise<ApprovalRecord | null>;
+  listSignatures(approvalId: string): Promise<ApprovalSignatureRecord[]>;
 };

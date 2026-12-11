@@ -2,9 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
 import type { ApprovalRecord } from '../domain/approval';
-import type { ApprovalStatus } from '../domain/approval-status';
+import {
+  ApprovalStatuses,
+  type ApprovalStatus,
+} from '../domain/approval-status';
 import type {
   ApprovalRepository,
+  ApprovalSignatureRecord,
   CreateApprovalInput,
   DecideApprovalInput,
 } from '../ports/approval.repository';
@@ -54,18 +58,69 @@ export class PrismaApprovalRepository implements ApprovalRepository {
     return rows.map(toRecord);
   }
 
+  async setAuthorizationExpiresAt(
+    id: string,
+    expiresAt: Date,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.approvalRequest.updateMany({
+      where: { id, status: ApprovalStatuses.PENDING },
+      data: { authorizationExpiresAt: expiresAt },
+    });
+    return count === 1;
+  }
+
+  async listSignatures(approvalId: string): Promise<ApprovalSignatureRecord[]> {
+    const rows = await this.prisma.approvalSignature.findMany({
+      where: { approvalId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((row) => ({
+      approvalId: row.approvalId,
+      approverAddress: row.approverAddress,
+      signature: row.signature,
+      digest: row.digest,
+      createdAt: row.createdAt,
+    }));
+  }
+
   async decide(input: DecideApprovalInput): Promise<ApprovalRecord | null> {
     try {
-      const row = await this.prisma.approvalRequest.update({
-        where: { id: input.id },
-        data: {
-          status: input.status,
-          decidedBySubject: input.decidedBySubject,
-          decidedAt: input.decidedAt,
-          decisionNote: input.decisionNote,
-        },
+      const row = await this.prisma.$transaction(async (tx) => {
+        // Compare-and-set: only a PENDING approval, and only against the payload that was signed.
+        const { count } = await tx.approvalRequest.updateMany({
+          where: {
+            id: input.id,
+            status: ApprovalStatuses.PENDING,
+            ...(input.signedAuthorizationExpiresAt
+              ? { authorizationExpiresAt: input.signedAuthorizationExpiresAt }
+              : {}),
+          },
+          data: {
+            status: input.status,
+            decidedBySubject: input.decidedBySubject,
+            decidedAt: input.decidedAt,
+            decisionNote: input.decisionNote,
+          },
+        });
+        if (count !== 1) {
+          return null;
+        }
+        const updated = await tx.approvalRequest.findUniqueOrThrow({
+          where: { id: input.id },
+        });
+        if (input.signature) {
+          await tx.approvalSignature.create({
+            data: {
+              approvalId: input.id,
+              approverAddress: input.signature.approverAddress,
+              signature: input.signature.signature,
+              digest: input.signature.digest,
+            },
+          });
+        }
+        return updated;
       });
-      return toRecord(row);
+      return row ? toRecord(row) : null;
     } catch {
       return null;
     }
@@ -88,6 +143,7 @@ function toRecord(row: {
   policyHash: string;
   status: ApprovalStatus;
   expiresAt: Date;
+  authorizationExpiresAt?: Date | null;
   decidedBySubject: string | null;
   decidedAt: Date | null;
   decisionNote: string | null;
@@ -109,6 +165,7 @@ function toRecord(row: {
     policyHash: row.policyHash,
     status: row.status,
     expiresAt: row.expiresAt,
+    authorizationExpiresAt: row.authorizationExpiresAt ?? null,
     decidedBySubject: row.decidedBySubject,
     decidedAt: row.decidedAt,
     decisionNote: row.decisionNote,
