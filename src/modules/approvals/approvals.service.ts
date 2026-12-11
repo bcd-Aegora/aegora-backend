@@ -141,6 +141,13 @@ export class ApprovalsService {
         500,
       );
     }
+    // Refuse before a payload is issued, so a wallet prompt never opens for a signature that cannot count.
+    if (
+      this.signingContext.isRpcV2Mode() &&
+      !(await this.signingContext.getCallerLinkedWallet(input.userSubject))
+    ) {
+      throw walletNotLinked();
+    }
 
     const ctx = await this.signingContext.loadSigningContext({
       approvalId: current.id,
@@ -265,11 +272,7 @@ export class ApprovalsService {
         command.userSubject,
       );
       if (!linkedWallet) {
-        throw new AppError(
-          ErrorCodes.APPROVAL_SIGNATURE_INVALID,
-          'Link your approval wallet in Settings before approving REVIEW payments.',
-          400,
-        );
+        throw walletNotLinked();
       }
 
       const ctx = await this.signingContext.loadSigningContext({
@@ -426,6 +429,14 @@ export class ApprovalsService {
     }
     return row;
   }
+}
+
+function walletNotLinked(): AppError {
+  return new AppError(
+    ErrorCodes.APPROVAL_WALLET_NOT_LINKED,
+    'Link your approval wallet in Settings before approving REVIEW payments.',
+    400,
+  );
 }
 
 /** The PaymentApproval message for this approval: built from the same input settlement sends. */
