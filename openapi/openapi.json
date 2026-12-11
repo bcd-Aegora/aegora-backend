@@ -169,6 +169,487 @@
         ]
       }
     },
+    "/v1/agents/{id}/vault": {
+      "get": {
+        "operationId": "AgentVaultsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentVaultResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The agent's on-chain AegoraSpendVault next to its active budget: balance, daily limit, spent today, what one payment can move now, and issues that would make an allowed payment fail on chain. Advisory: preflight still decides. Read-only, cached 10s. Requires agents:read.",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents": {
+      "post": {
+        "operationId": "AgentsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an agent in the current workspace",
+        "tags": [
+          "agents"
+        ]
+      },
+      "get": {
+        "operationId": "AgentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List agents in the current workspace",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}": {
+      "get": {
+        "operationId": "AgentsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one agent in the current workspace",
+        "tags": [
+          "agents"
+        ]
+      },
+      "patch": {
+        "operationId": "AgentsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update agent metadata (not status)",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/pause": {
+      "post": {
+        "operationId": "AgentsController_pause",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause an agent; preflight must fail closed",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/resume": {
+      "post": {
+        "operationId": "AgentsController_resume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume a paused agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/revoke": {
+      "post": {
+        "operationId": "AgentsController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke an agent permanently",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agents/{agentId}/policies": {
+      "post": {
+        "operationId": "PoliciesController_create",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an immutable policy version for an agent",
+        "tags": [
+          "policies"
+        ]
+      },
+      "get": {
+        "operationId": "PoliciesController_list",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PolicyResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List policy versions for an agent (newest first)",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/policies/simulate": {
+      "post": {
+        "operationId": "PoliciesController_simulate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulatePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatePolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dry-run draft policy rules against a sample payment request (no side effects)",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
+    "/v1/policies/{id}": {
+      "get": {
+        "operationId": "PoliciesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one policy version by id",
+        "tags": [
+          "policies"
+        ]
+      }
+    },
     "/v1/workspaces": {
       "post": {
         "operationId": "MembershipsController_createWorkspace",
@@ -868,448 +1349,6 @@
         "summary": "Revoke an API key",
         "tags": [
           "api-keys"
-        ]
-      }
-    },
-    "/v1/agents": {
-      "post": {
-        "operationId": "AgentsController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateAgentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create an agent in the current workspace",
-        "tags": [
-          "agents"
-        ]
-      },
-      "get": {
-        "operationId": "AgentsController_list",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AgentResponseDto"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List agents in the current workspace",
-        "tags": [
-          "agents"
-        ]
-      }
-    },
-    "/v1/agents/{id}": {
-      "get": {
-        "operationId": "AgentsController_get",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get one agent in the current workspace",
-        "tags": [
-          "agents"
-        ]
-      },
-      "patch": {
-        "operationId": "AgentsController_update",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateAgentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update agent metadata (not status)",
-        "tags": [
-          "agents"
-        ]
-      }
-    },
-    "/v1/agents/{id}/pause": {
-      "post": {
-        "operationId": "AgentsController_pause",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Pause an agent; preflight must fail closed",
-        "tags": [
-          "agents"
-        ]
-      }
-    },
-    "/v1/agents/{id}/resume": {
-      "post": {
-        "operationId": "AgentsController_resume",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Resume a paused agent",
-        "tags": [
-          "agents"
-        ]
-      }
-    },
-    "/v1/agents/{id}/revoke": {
-      "post": {
-        "operationId": "AgentsController_revoke",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Revoke an agent permanently",
-        "tags": [
-          "agents"
-        ]
-      }
-    },
-    "/v1/agents/{agentId}/policies": {
-      "post": {
-        "operationId": "PoliciesController_create",
-        "parameters": [
-          {
-            "name": "agentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreatePolicyDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create an immutable policy version for an agent",
-        "tags": [
-          "policies"
-        ]
-      },
-      "get": {
-        "operationId": "PoliciesController_list",
-        "parameters": [
-          {
-            "name": "agentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PolicyResponseDto"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List policy versions for an agent (newest first)",
-        "tags": [
-          "policies"
-        ]
-      }
-    },
-    "/v1/policies/simulate": {
-      "post": {
-        "operationId": "PoliciesController_simulate",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SimulatePolicyDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SimulatePolicyResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Dry-run draft policy rules against a sample payment request (no side effects)",
-        "tags": [
-          "policies"
-        ]
-      }
-    },
-    "/v1/policies/{id}": {
-      "get": {
-        "operationId": "PoliciesController_get",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "workspace-id": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get one policy version by id",
-        "tags": [
-          "policies"
         ]
       }
     },
@@ -2812,422 +2851,209 @@
           "payments"
         ]
       },
-      "CreateWorkspaceDto": {
+      "AgentVaultOnChainDto": {
         "type": "object",
         "properties": {
-          "name": {
+          "chainId": {
+            "type": "number"
+          },
+          "vaultAddress": {
+            "type": "string"
+          },
+          "vaultPaused": {
+            "type": "boolean"
+          },
+          "agentStatus": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 120,
-            "example": "Northwind finance"
+            "enum": [
+              "NONE",
+              "ACTIVE",
+              "PAUSED",
+              "REVOKED"
+            ]
+          },
+          "revokedLocally": {
+            "type": "boolean"
           }
         },
         "required": [
-          "name"
+          "chainId",
+          "vaultAddress",
+          "vaultPaused",
+          "agentStatus",
+          "revokedLocally"
         ]
       },
-      "WorkspaceSummaryDto": {
+      "AgentVaultPolicyDto": {
         "type": "object",
         "properties": {
-          "id": {
+          "version": {
+            "type": "number"
+          },
+          "dailyBudgetBaseUnits": {
             "type": "string"
           },
-          "name": {
-            "type": "string"
-          },
-          "role": {
-            "enum": [
-              "OWNER",
-              "ADMIN",
-              "DEVELOPER",
-              "REVIEWER"
-            ],
+          "perTransactionMaxBaseUnits": {
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "name",
-          "role"
+          "version",
+          "dailyBudgetBaseUnits",
+          "perTransactionMaxBaseUnits"
         ]
       },
-      "WorkspaceQuotaDto": {
+      "AgentVaultAssetDto": {
         "type": "object",
         "properties": {
-          "owned": {
-            "type": "number",
-            "description": "Workspaces the caller owns"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Most workspaces one person may own"
-          }
-        },
-        "required": [
-          "owned",
-          "limit"
-        ]
-      },
-      "MembershipResponseDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "workspaceId": {
-            "type": "string"
-          },
-          "userSubject": {
+          "symbol": {
             "type": "string",
-            "nullable": true
+            "example": "USDC"
           },
-          "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "role": {
-            "enum": [
-              "OWNER",
-              "ADMIN",
-              "DEVELOPER",
-              "REVIEWER"
-            ],
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "active"
-            ],
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "inviteEmail": {
-            "enum": [
-              "sent",
-              "skipped",
-              "failed"
-            ],
-            "type": "string",
-            "description": "Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually."
-          }
-        },
-        "required": [
-          "id",
-          "workspaceId",
-          "role",
-          "status",
-          "createdAt"
-        ]
-      },
-      "AddMemberDto": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 320,
-            "format": "email",
-            "example": "ada@example.com"
-          },
-          "role": {
-            "enum": [
-              "OWNER",
-              "ADMIN",
-              "DEVELOPER",
-              "REVIEWER"
-            ],
-            "type": "string",
-            "example": "DEVELOPER"
-          }
-        },
-        "required": [
-          "email",
-          "role"
-        ]
-      },
-      "UpdateMemberDto": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "enum": [
-              "OWNER",
-              "ADMIN",
-              "DEVELOPER",
-              "REVIEWER"
-            ],
-            "type": "string",
-            "example": "ADMIN"
-          }
-        },
-        "required": [
-          "role"
-        ]
-      },
-      "CreateWalletChallengeDto": {
-        "type": "object",
-        "properties": {
           "address": {
-            "type": "string",
-            "description": "Optional EVM address to bind into the EIP-4361 message. When provided, the submitted signature must recover to this address.",
-            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-          }
-        }
-      },
-      "WalletChallengeResponseDto": {
-        "type": "object",
-        "properties": {
-          "nonce": {
-            "type": "string",
-            "description": "One-time server nonce bound to this challenge"
+            "type": "string"
           },
-          "message": {
+          "balanceBaseUnits": {
             "type": "string",
-            "description": "Exact EIP-4361 text to sign with personal_sign in the browser wallet"
+            "description": "Base units held for this agent"
           },
-          "expiresAt": {
+          "dailyLimitBaseUnits": {
             "type": "string",
-            "description": "ISO-8601 timestamp when this challenge expires (10 minutes)"
+            "description": "On-chain cap per UTC day, base units"
+          },
+          "spentTodayBaseUnits": {
+            "type": "string"
+          },
+          "remainingTodayBaseUnits": {
+            "type": "string"
+          },
+          "spendableNowBaseUnits": {
+            "type": "string",
+            "description": "The most one payment can move on chain right now: min(balance, remaining today)"
           }
         },
         "required": [
-          "nonce",
-          "message",
-          "expiresAt"
+          "symbol",
+          "address",
+          "balanceBaseUnits",
+          "dailyLimitBaseUnits",
+          "spentTodayBaseUnits",
+          "remainingTodayBaseUnits",
+          "spendableNowBaseUnits"
         ]
       },
-      "ApiErrorDetailDto": {
+      "AgentVaultIssueDto": {
         "type": "object",
         "properties": {
+          "severity": {
+            "enum": [
+              "critical",
+              "warning"
+            ],
+            "type": "string"
+          },
           "code": {
             "type": "string",
-            "description": "Stable machine-readable error code",
-            "example": "POLICY_NOT_FOUND"
+            "example": "VAULT_EMPTY"
           },
-          "message": {
+          "asset": {
             "type": "string",
-            "description": "Human-readable explanation (no stack traces)"
+            "nullable": true,
+            "description": "Asset symbol, or null for the whole vault"
           },
-          "correlationId": {
+          "title": {
+            "type": "string"
+          },
+          "action": {
             "type": "string",
-            "description": "Correlation id for support and audit trails",
-            "format": "uuid"
+            "description": "What to do about it"
           }
         },
         "required": [
+          "severity",
           "code",
-          "message",
-          "correlationId"
+          "asset",
+          "title",
+          "action"
         ]
       },
-      "ApiErrorResponseDto": {
+      "AgentVaultResponseDto": {
         "type": "object",
         "properties": {
-          "error": {
-            "$ref": "#/components/schemas/ApiErrorDetailDto"
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "LinkWalletDto": {
-        "type": "object",
-        "properties": {
-          "signature": {
-            "type": "string",
-            "description": "Hex-encoded personal_sign signature over the challenge message",
-            "example": "0x..."
+          "agentId": {
+            "type": "string"
           },
-          "nonce": {
+          "checkedAt": {
             "type": "string",
-            "description": "Optional challenge nonce. When omitted, verifies against the caller most recent challenge."
-          }
-        },
-        "required": [
-          "signature"
-        ]
-      },
-      "LinkedWalletDto": {
-        "type": "object",
-        "properties": {
-          "address": {
-            "type": "string",
-            "description": "EIP-55 checksummed EVM address linked to this user",
-            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+            "format": "date-time"
           },
-          "approverStatus": {
+          "availability": {
             "enum": [
-              "none",
-              "pending",
-              "active",
-              "failed"
+              "ok",
+              "not_configured",
+              "unreachable"
             ],
             "type": "string",
-            "description": "On-chain approver registration status derived from chain-sync jobs"
-          }
-        },
-        "required": [
-          "address",
-          "approverStatus"
-        ]
-      },
-      "UnlinkWalletResponseDto": {
-        "type": "object",
-        "properties": {
-          "unlinked": {
-            "type": "boolean",
-            "description": "Whether a linked wallet was present and removed"
-          }
-        },
-        "required": [
-          "unlinked"
-        ]
-      },
-      "AccountStatusDto": {
-        "type": "object",
-        "properties": {
-          "subject": {
+            "description": "not_configured: payments do not use on-chain vaults here; unreachable: the chain could not be read"
+          },
+          "detail": {
             "type": "string",
-            "description": "IdP subject of the signed-in person"
+            "description": "Why the vault could not be read"
           },
-          "email": {
-            "type": "string",
+          "vault": {
             "nullable": true,
-            "description": "Email the IdP holds for this person, verified or not; null when the IdP shares none"
-          },
-          "emailVerified": {
-            "type": "boolean",
-            "description": "True only when the IdP says the email is verified, read live from the IdP when the access token does not already say so. Invites bind only to a verified email."
-          },
-          "workspaces": {
-            "description": "Workspaces this person belongs to, after binding any invites to a verified email",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WorkspaceSummaryDto"
-            }
-          },
-          "wallet": {
-            "nullable": true,
-            "description": "Linked approval wallet for EIP-712 REVIEW signatures, or null when none is linked",
             "type": "object",
             "allOf": [
               {
-                "$ref": "#/components/schemas/LinkedWalletDto"
+                "$ref": "#/components/schemas/AgentVaultOnChainDto"
               }
             ]
-          }
-        },
-        "required": [
-          "subject",
-          "email",
-          "emailVerified",
-          "workspaces",
-          "wallet"
-        ]
-      },
-      "CreateApiKeyDto": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100,
-            "example": "Trading bot production key"
           },
-          "agentId": {
+          "policy": {
+            "nullable": true,
+            "description": "Active budget, or null when none",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentVaultPolicyDto"
+              }
+            ]
+          },
+          "autoFundCapBaseUnits": {
             "type": "string",
             "nullable": true,
-            "example": "agent_123"
+            "description": "Per-agent top-up ceiling when automatic funding is on"
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentVaultAssetDto"
+            }
+          },
+          "issues": {
+            "description": "Worst first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentVaultIssueDto"
+            }
+          },
+          "dailyResetAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "When the on-chain daily counter resets (00:00 UTC)"
           }
         },
         "required": [
-          "name"
-        ]
-      },
-      "CreatedApiKeyDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "agentId": {
-            "type": "string",
-            "nullable": true
-          },
-          "keyPrefix": {
-            "type": "string",
-            "example": "agk_live_a1b2c3d"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "lastUsedAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "revokedAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "secretKey": {
-            "type": "string",
-            "description": "Full secret key. Shown once at creation and never persisted in plaintext."
-          }
-        },
-        "required": [
-          "id",
-          "name",
           "agentId",
-          "keyPrefix",
-          "createdAt",
-          "lastUsedAt",
-          "revokedAt",
-          "secretKey"
-        ]
-      },
-      "ApiKeySummaryDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "agentId": {
-            "type": "string",
-            "nullable": true
-          },
-          "keyPrefix": {
-            "type": "string",
-            "example": "agk_live_a1b2c3d"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "lastUsedAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "revokedAt": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "agentId",
-          "keyPrefix",
-          "createdAt",
-          "lastUsedAt",
-          "revokedAt"
+          "checkedAt",
+          "availability",
+          "vault",
+          "policy",
+          "autoFundCapBaseUnits",
+          "assets",
+          "issues",
+          "dailyResetAt"
         ]
       },
       "CreateAgentDto": {
@@ -3650,6 +3476,424 @@
           "reasonCodes",
           "policyHash",
           "evaluatedAt"
+        ]
+      },
+      "CreateWorkspaceDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Northwind finance"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "WorkspaceSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role"
+        ]
+      },
+      "WorkspaceQuotaDto": {
+        "type": "object",
+        "properties": {
+          "owned": {
+            "type": "number",
+            "description": "Workspaces the caller owns"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Most workspaces one person may own"
+          }
+        },
+        "required": [
+          "owned",
+          "limit"
+        ]
+      },
+      "MembershipResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "userSubject": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "active"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "inviteEmail": {
+            "enum": [
+              "sent",
+              "skipped",
+              "failed"
+            ],
+            "type": "string",
+            "description": "Only on member creation when an email was supplied. `sent` means the provider accepted the invite email (not that it was delivered); otherwise share the invite message manually."
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "role",
+          "status",
+          "createdAt"
+        ]
+      },
+      "AddMemberDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320,
+            "format": "email",
+            "example": "ada@example.com"
+          },
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string",
+            "example": "DEVELOPER"
+          }
+        },
+        "required": [
+          "email",
+          "role"
+        ]
+      },
+      "UpdateMemberDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "REVIEWER"
+            ],
+            "type": "string",
+            "example": "ADMIN"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "CreateWalletChallengeDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Optional EVM address to bind into the EIP-4361 message. When provided, the submitted signature must recover to this address.",
+            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+          }
+        }
+      },
+      "WalletChallengeResponseDto": {
+        "type": "object",
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "description": "One-time server nonce bound to this challenge"
+          },
+          "message": {
+            "type": "string",
+            "description": "Exact EIP-4361 text to sign with personal_sign in the browser wallet"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "ISO-8601 timestamp when this challenge expires (10 minutes)"
+          }
+        },
+        "required": [
+          "nonce",
+          "message",
+          "expiresAt"
+        ]
+      },
+      "ApiErrorDetailDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable error code",
+            "example": "POLICY_NOT_FOUND"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation (no stack traces)"
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Correlation id for support and audit trails",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId"
+        ]
+      },
+      "ApiErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetailDto"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "LinkWalletDto": {
+        "type": "object",
+        "properties": {
+          "signature": {
+            "type": "string",
+            "description": "Hex-encoded personal_sign signature over the challenge message",
+            "example": "0x..."
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Optional challenge nonce. When omitted, verifies against the caller most recent challenge."
+          }
+        },
+        "required": [
+          "signature"
+        ]
+      },
+      "LinkedWalletDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "EIP-55 checksummed EVM address linked to this user",
+            "example": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+          },
+          "approverStatus": {
+            "enum": [
+              "none",
+              "pending",
+              "active",
+              "failed"
+            ],
+            "type": "string",
+            "description": "On-chain approver registration status derived from chain-sync jobs"
+          }
+        },
+        "required": [
+          "address",
+          "approverStatus"
+        ]
+      },
+      "UnlinkWalletResponseDto": {
+        "type": "object",
+        "properties": {
+          "unlinked": {
+            "type": "boolean",
+            "description": "Whether a linked wallet was present and removed"
+          }
+        },
+        "required": [
+          "unlinked"
+        ]
+      },
+      "AccountStatusDto": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "IdP subject of the signed-in person"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "Email the IdP holds for this person, verified or not; null when the IdP shares none"
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "True only when the IdP says the email is verified, read live from the IdP when the access token does not already say so. Invites bind only to a verified email."
+          },
+          "workspaces": {
+            "description": "Workspaces this person belongs to, after binding any invites to a verified email",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummaryDto"
+            }
+          },
+          "wallet": {
+            "nullable": true,
+            "description": "Linked approval wallet for EIP-712 REVIEW signatures, or null when none is linked",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LinkedWalletDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "subject",
+          "email",
+          "emailVerified",
+          "workspaces",
+          "wallet"
+        ]
+      },
+      "CreateApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Trading bot production key"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "agent_123"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CreatedApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPrefix": {
+            "type": "string",
+            "example": "agk_live_a1b2c3d"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "secretKey": {
+            "type": "string",
+            "description": "Full secret key. Shown once at creation and never persisted in plaintext."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agentId",
+          "keyPrefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt",
+          "secretKey"
+        ]
+      },
+      "ApiKeySummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPrefix": {
+            "type": "string",
+            "example": "agk_live_a1b2c3d"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agentId",
+          "keyPrefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt"
         ]
       },
       "DecisionCountsResponseDto": {
