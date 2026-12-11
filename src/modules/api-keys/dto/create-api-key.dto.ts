@@ -8,7 +8,12 @@ export class CreateApiKeyDto {
   @MaxLength(100)
   name!: string;
 
-  @ApiProperty({ example: 'agent_123', required: false, nullable: true, type: String })
+  @ApiProperty({
+    example: 'agent_123',
+    required: false,
+    nullable: true,
+    type: String,
+  })
   @IsOptional()
   @IsString()
   agentId?: string | null;
@@ -39,7 +44,8 @@ export class ApiKeySummaryDto {
 
 export class CreatedApiKeyDto extends ApiKeySummaryDto {
   @ApiProperty({
-    description: 'Full secret key. Shown once at creation and never persisted in plaintext.',
+    description:
+      'Full secret key. Shown once at creation and never persisted in plaintext.',
   })
   secretKey!: string;
 }

@@ -1,11 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  ArrayNotEmpty,
-  IsArray,
-  IsIn,
-  IsString,
-  IsUrl,
-} from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsIn, IsString, IsUrl } from 'class-validator';
 
 export const WEBHOOK_EVENTS = [
   'approval.approved',
@@ -18,7 +12,11 @@ export type WebhookEventType = (typeof WEBHOOK_EVENTS)[number];
 export class CreateWebhookDto {
   @ApiProperty({ example: 'https://api.example.com/webhooks/aegora' })
   @IsString()
-  @IsUrl({ require_tld: false, protocols: ['http', 'https'], require_protocol: true })
+  @IsUrl({
+    require_tld: false,
+    protocols: ['http', 'https'],
+    require_protocol: true,
+  })
   url!: string;
 
   @ApiProperty({

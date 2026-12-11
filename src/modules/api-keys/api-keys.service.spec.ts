@@ -26,7 +26,11 @@ function createHarness() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: any = {
     workspaceApiKey: {
-      create: async ({ data }: { data: Omit<KeyRow, 'id' | 'lastUsedAt' | 'revokedAt' | 'createdAt'> }) => {
+      create: async ({
+        data,
+      }: {
+        data: Omit<KeyRow, 'id' | 'lastUsedAt' | 'revokedAt' | 'createdAt'>;
+      }) => {
         const row: KeyRow = {
           id: `key_${++seq}`,
           ...data,
@@ -39,11 +43,21 @@ function createHarness() {
       },
       findMany: async ({ where }: { where: { workspaceId: string } }) =>
         [...rows.values()].filter((r) => r.workspaceId === where.workspaceId),
-      findFirst: async ({ where }: { where: { id: string; workspaceId: string } }) => {
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; workspaceId: string };
+      }) => {
         const row = rows.get(where.id);
         return row && row.workspaceId === where.workspaceId ? row : null;
       },
-      update: async ({ where, data }: { where: { id: string }; data: { revokedAt: Date } }) => {
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { revokedAt: Date };
+      }) => {
         const row = rows.get(where.id)!;
         const updated = { ...row, ...data };
         rows.set(where.id, updated);
@@ -53,8 +67,16 @@ function createHarness() {
   };
 
   const access = new InMemoryWorkspaceAccess();
-  access.seed({ workspaceId: 'ws_1', userSubject: 'dev_1', role: WorkspaceRoles.DEVELOPER });
-  access.seed({ workspaceId: 'ws_1', userSubject: 'rev_1', role: WorkspaceRoles.REVIEWER });
+  access.seed({
+    workspaceId: 'ws_1',
+    userSubject: 'dev_1',
+    role: WorkspaceRoles.DEVELOPER,
+  });
+  access.seed({
+    workspaceId: 'ws_1',
+    userSubject: 'rev_1',
+    role: WorkspaceRoles.REVIEWER,
+  });
 
   const service = new ApiKeysService(prisma, access);
   return { service, rows };

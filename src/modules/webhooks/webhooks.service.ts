@@ -82,7 +82,10 @@ export class WebhooksService {
     };
   }
 
-  async list(workspaceId: string, actorSubject: string): Promise<WebhookSummary[]> {
+  async list(
+    workspaceId: string,
+    actorSubject: string,
+  ): Promise<WebhookSummary[]> {
     await this.workspaceAccess.assertCan(
       actorSubject,
       workspaceId,

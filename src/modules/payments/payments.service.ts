@@ -18,6 +18,10 @@ import {
 import { ReceiptsService } from '../receipts/receipts.service';
 import { BUDGET_PORT, type BudgetPort } from '../risk/ports/budget.port';
 import {
+  WEBHOOK_DISPATCHER,
+  type WebhookDispatcher,
+} from '../webhooks/ports/webhook-dispatcher.port';
+import {
   checkSettlementGuard,
   recipientChanged,
 } from './domain/settlement-guard';
@@ -103,6 +107,9 @@ export class PaymentsService {
     @Optional()
     @Inject(SERVICE_METRICS_PORT)
     private readonly serviceMetrics?: ServiceMetricsPort,
+    @Optional()
+    @Inject(WEBHOOK_DISPATCHER)
+    private readonly webhooks?: WebhookDispatcher,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -457,6 +464,21 @@ export class PaymentsService {
         providerId: context.providerId,
         correlationId: context.correlationId,
       });
+    }
+
+    if (nextStatus === TransactionStatuses.SETTLED && this.webhooks) {
+      void this.webhooks
+        .dispatchEvent(context.workspaceId, 'payment.settled', {
+          transactionId: completed.id,
+          paymentRequestId: context.paymentRequestId,
+          agentId: context.agentId,
+          providerId: context.providerId,
+          amountBaseUnits: context.amountBaseUnits,
+          asset: context.asset,
+          network: context.network,
+          settlementReference: completed.settlementReference,
+        })
+        .catch(() => {});
     }
 
     if (this.serviceMetrics) {

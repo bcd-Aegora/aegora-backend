@@ -36,7 +36,11 @@ function createHarness() {
       },
       findMany: async ({ where }: { where: { workspaceId: string } }) =>
         [...rows.values()].filter((r) => r.workspaceId === where.workspaceId),
-      findFirst: async ({ where }: { where: { id: string; workspaceId: string } }) => {
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; workspaceId: string };
+      }) => {
         const row = rows.get(where.id);
         return row && row.workspaceId === where.workspaceId ? row : null;
       },
@@ -47,8 +51,16 @@ function createHarness() {
   };
 
   const access = new InMemoryWorkspaceAccess();
-  access.seed({ workspaceId: 'ws_1', userSubject: 'dev_1', role: WorkspaceRoles.DEVELOPER });
-  access.seed({ workspaceId: 'ws_1', userSubject: 'rev_1', role: WorkspaceRoles.REVIEWER });
+  access.seed({
+    workspaceId: 'ws_1',
+    userSubject: 'dev_1',
+    role: WorkspaceRoles.DEVELOPER,
+  });
+  access.seed({
+    workspaceId: 'ws_1',
+    userSubject: 'rev_1',
+    role: WorkspaceRoles.REVIEWER,
+  });
 
   return { service: new WebhooksService(prisma, access), rows };
 }
@@ -75,7 +87,11 @@ describe('WebhooksService', () => {
   });
 
   it('produces deterministic HMAC-SHA256 webhook signatures', () => {
-    const sig = signWebhookPayload('whsec_test', '1700000000', '{"event":"payment.settled"}');
+    const sig = signWebhookPayload(
+      'whsec_test',
+      '1700000000',
+      '{"event":"payment.settled"}',
+    );
     expect(sig).toMatch(/^t=1700000000,v1=[a-f0-9]{64}$/);
   });
 });
