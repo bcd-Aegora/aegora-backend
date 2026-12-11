@@ -5,7 +5,9 @@ import { InMemoryChainSyncJobStore } from '../infrastructure/in-memory-chain-syn
 import { InMemoryPolicySnapshotReader } from '../infrastructure/in-memory-policy-snapshot.reader';
 import { InMemoryProviderSnapshotReader } from '../infrastructure/in-memory-provider-snapshot.reader';
 import { InlineChainSyncAdapter } from '../infrastructure/inline-chain-sync.adapter';
+import { InMemoryRegistryV2Writer } from '../infrastructure/in-memory-registry-v2.writer';
 import { ApplyChainSyncService } from './apply-chain-sync.service';
+import { RegistryV2SyncApplier } from './registry-v2-sync.applier';
 
 describe('ApplyChainSyncService', () => {
   const workspaceId = 'ws_1';
@@ -37,6 +39,7 @@ describe('ApplyChainSyncService', () => {
       {
         get: (key: string) => (key === 'CHAIN_ADAPTER' ? 'fake' : undefined),
       } as ConfigService,
+      unusedV2(),
     );
     sync = new InlineChainSyncAdapter(store, applier);
   });
@@ -61,6 +64,9 @@ describe('ApplyChainSyncService', () => {
       version: 1,
       policyHash: 'ab'.repeat(32),
       perTransactionMaxBaseUnits: '250000',
+      approvalThresholdBaseUnits: '0',
+      allowedAssets: ['USDC'],
+      allowedNetworks: ['eip155:84532'],
       expiresAt: new Date('2030-01-01T00:00:00.000Z'),
     });
 
@@ -82,6 +88,9 @@ describe('ApplyChainSyncService', () => {
       version: 1,
       policyHash: 'aa'.repeat(32),
       perTransactionMaxBaseUnits: '100',
+      approvalThresholdBaseUnits: '0',
+      allowedAssets: ['USDC'],
+      allowedNetworks: ['eip155:84532'],
       expiresAt: null,
     });
 
@@ -102,6 +111,9 @@ describe('ApplyChainSyncService', () => {
       version: 2,
       policyHash: 'bb'.repeat(32),
       perTransactionMaxBaseUnits: '999',
+      approvalThresholdBaseUnits: '0',
+      allowedAssets: ['USDC'],
+      allowedNetworks: ['eip155:84532'],
       expiresAt: null,
     });
     await sync.enqueuePublishPolicy({
@@ -195,6 +207,7 @@ describe('ApplyChainSyncService', () => {
         get: (key: string) =>
           key === 'CHAIN_ADAPTER' ? 'disabled' : undefined,
       } as ConfigService,
+      unusedV2(),
     );
     const disabledSync = new InlineChainSyncAdapter(store, disabledApplier);
     const job = await disabledSync.enqueueRegisterAgent({
@@ -204,3 +217,19 @@ describe('ApplyChainSyncService', () => {
     expect(job.status).toBe('SKIPPED');
   });
 });
+
+/** The V1 path never reaches the V2 applier: any call would fail the test. */
+function unusedV2(): RegistryV2SyncApplier {
+  return new RegistryV2SyncApplier(
+    new InMemoryRegistryV2Writer(),
+    {
+      network: () => {
+        throw new Error('V2 applier used on the V1 path');
+      },
+      assets: () => [],
+    },
+    { getStatus: async () => null },
+    { getById: async () => null, getActiveForAgent: async () => null },
+    { getByServiceId: async () => null },
+  );
+}

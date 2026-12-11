@@ -6,6 +6,10 @@ const TEST_WEBHOOK_KEY = Buffer.alloc(32, 7).toString('base64');
 const KEY_A = `0x${'a1'.repeat(32)}`;
 const KEY_B = `0x${'b2'.repeat(32)}`;
 const KEY_C = `0x${'c3'.repeat(32)}`;
+const KEY_D = `0x${'d4'.repeat(32)}`;
+const USDC_MAP = JSON.stringify({
+  'eip155:84532:USDC': '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+});
 
 const V2_BASE = {
   BLOCKCHAIN_RPC_URL: 'https://sepolia.base.org',
@@ -18,6 +22,8 @@ const V2_PAYMENTS = {
   PAYMENT_MANAGER_MODE: 'rpc-v2',
   PAYMENT_AUTHORIZER_PRIVATE_KEY: KEY_A,
   SETTLEMENT_SIGNER_PRIVATE_KEY: KEY_B,
+  REGISTRAR_PRIVATE_KEY: KEY_D,
+  AEGORA_ASSET_ADDRESS_MAP: USDC_MAP,
 };
 
 describe('validateEnv', () => {
@@ -199,7 +205,7 @@ describe('validateEnv', () => {
 
     it('names every missing setting for rpc-v2 payments', () => {
       expect(() => validateEnv({ PAYMENT_MANAGER_MODE: 'rpc-v2' })).toThrow(
-        'Invalid environment: PAYMENT_MANAGER_MODE=rpc-v2 requires BLOCKCHAIN_RPC_URL, CHAIN_ID, AEGORA_DEPLOYMENT_MANIFEST_PATH, PAYMENT_AUTHORIZER_PRIVATE_KEY, SETTLEMENT_SIGNER_PRIVATE_KEY',
+        'Invalid environment: PAYMENT_MANAGER_MODE=rpc-v2 requires BLOCKCHAIN_RPC_URL, CHAIN_ID, AEGORA_DEPLOYMENT_MANIFEST_PATH, PAYMENT_AUTHORIZER_PRIVATE_KEY, SETTLEMENT_SIGNER_PRIVATE_KEY, REGISTRAR_PRIVATE_KEY, AEGORA_ASSET_ADDRESS_MAP',
       );
     });
 
@@ -207,6 +213,55 @@ describe('validateEnv', () => {
       expect(() =>
         validateEnv({ ...V2_PAYMENTS, SETTLEMENT_SIGNER_PRIVATE_KEY: '  ' }),
       ).toThrow(/requires SETTLEMENT_SIGNER_PRIVATE_KEY$/);
+    });
+
+    it('rejects a registrar key equal to another payment key', () => {
+      expect(() =>
+        validateEnv({ ...V2_PAYMENTS, REGISTRAR_PRIVATE_KEY: KEY_A }),
+      ).toThrow(
+        'Invalid environment: PAYMENT_AUTHORIZER_PRIVATE_KEY and REGISTRAR_PRIVATE_KEY must be different keys',
+      );
+    });
+
+    it('rejects a registrar key equal to the evidence key', () => {
+      expect(() =>
+        validateEnv({
+          ...V2_PAYMENTS,
+          EVIDENCE_ANCHOR_MODE: 'rpc-v2',
+          EVIDENCE_ANCHOR_PRIVATE_KEY: KEY_D,
+        }),
+      ).toThrow(
+        'Invalid environment: REGISTRAR_PRIVATE_KEY and EVIDENCE_ANCHOR_PRIVATE_KEY must be different keys',
+      );
+    });
+
+    it.each([
+      ['not JSON', 'USDC=0xabc', 'must be a JSON object'],
+      [
+        'an array',
+        '["0x036CbD53842c5426634e7929541eC2318f3dCF7e"]',
+        'must be a JSON object',
+      ],
+      ['empty', '{}', 'must map at least one asset'],
+      [
+        'a bad address',
+        '{"eip155:84532:USDC":"0x1234"}',
+        'entry "eip155:84532:USDC" must be a 0x-prefixed 20-byte address',
+      ],
+    ])('rejects an asset address map that is %s', (_label, raw, detail) => {
+      expect(() =>
+        validateEnv({ ...V2_PAYMENTS, AEGORA_ASSET_ADDRESS_MAP: raw }),
+      ).toThrow(`Invalid environment: AEGORA_ASSET_ADDRESS_MAP ${detail}`);
+    });
+
+    it('does not require the registrar key or asset map for evidence only', () => {
+      expect(() =>
+        validateEnv({
+          ...V2_BASE,
+          EVIDENCE_ANCHOR_MODE: 'rpc-v2',
+          EVIDENCE_ANCHOR_PRIVATE_KEY: KEY_C,
+        }),
+      ).not.toThrow();
     });
 
     it('requires the evidence anchor key for rpc-v2 evidence', () => {

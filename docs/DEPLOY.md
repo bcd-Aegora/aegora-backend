@@ -57,15 +57,19 @@ npm run demo:smoke
    AEGORA_V2_DEPLOYMENT_BLOCK=<block of the deploy transaction>
    PAYMENT_AUTHORIZER_PRIVATE_KEY=<AUTHORIZER_ROLE account>
    SETTLEMENT_SIGNER_PRIVATE_KEY=<EXECUTOR_ROLE account>
+   REGISTRAR_PRIVATE_KEY=<REGISTRAR_ROLE account, funded with Base Sepolia ETH>
+   AEGORA_ASSET_ADDRESS_MAP={"eip155:84532:USDC":"0x036CbD53842c5426634e7929541eC2318f3dCF7e"}
    # Optional, for on-chain evidence:
    # EVIDENCE_ANCHOR_MODE=rpc-v2
    # EVIDENCE_ANCHOR_PRIVATE_KEY=<EVIDENCE_ANCHOR_ROLE account>
    ```
 
    Leave `CHAIN_ADAPTER=disabled`: `ethers` targets Protocol V1 and `validateEnv` rejects the mix. Each key must be distinct; `validateEnv` refuses to start on a missing, malformed or shared key.
-4. Redeploy (CD, or `docker compose up -d` in `$VPS_APP_DIR`). On first payment the adapters check the manifest chain id, the RPC chain id, contract code, wiring and that each key holds its role, and fail closed otherwise.
+4. Redeploy (CD, or `docker compose up -d` in `$VPS_APP_DIR`). At startup the API connects with `REGISTRAR_PRIVATE_KEY` and refuses to start unless the manifest, RPC chain id and contract code check out and the key holds `REGISTRAR_ROLE`. On first payment the payment adapters run the same checks for their own keys, and fail closed otherwise.
 
-**Not covered yet.** The app does not register agents, providers, policies, limits or approvers on the V2 registry, and it does not collect approver signatures. Until it does, the contracts reject settlement for any agent that was not set up on chain by hand, and every `REVIEW` payment (`ApprovalPolicyMissing` / `ApprovalsRequired`).
+**Chain-sync (ADR-0017).** With `PAYMENT_MANAGER_MODE=rpc-v2`, agent, policy and service changes are written to the V2 Registry in the background: agents and providers in their workspace, the policy hash, version and expiry, and per-asset limits (hard = `perTransactionMaxBaseUnits`, autonomous = the approval threshold). Limits go only on assets in `AEGORA_ASSET_ADDRESS_MAP` for `eip155:<CHAIN_ID>`, which governance must have allowed on the Registry. Failed jobs stay in `chain_sync_jobs` with `last_error`.
+
+**Not covered yet.** Agents created before this release are not backfilled (plan step B4); settlement does not yet wait for sync (B2); the app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`); and vaults must be funded separately.
 
 ## Honesty
 

@@ -4,7 +4,7 @@ import { AppError } from '../../../app/errors/app-error';
 import { ErrorCodes } from '../../../app/errors/error-codes';
 import { ProvidersService } from '../../providers/providers.service';
 import type { PayToResolverPort } from '../ports/payto.resolver.port';
-import { parseAddressMap } from './address-map';
+import { parseAddressMap } from '../../../infrastructure/blockchain/address-map';
 import { syntheticAddressFromId } from './in-process-payment-manager.adapter';
 
 /**

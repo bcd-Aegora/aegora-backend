@@ -16,6 +16,14 @@ import { ConfigService } from '@nestjs/config';
 import { BaseWallet, Contract, JsonRpcProvider, Wallet, ethers } from 'ethers';
 import path from 'node:path';
 import { ErrorCodes } from '../../../app/errors/error-codes';
+import { ApplyChainSyncService } from '../../../modules/chain-sync/application/apply-chain-sync.service';
+import { RegistryV2SyncApplier } from '../../../modules/chain-sync/application/registry-v2-sync.applier';
+import { InMemoryAgentStatusReader } from '../../../modules/chain-sync/infrastructure/in-memory-agent-status.reader';
+import { InMemoryChainSyncJobStore } from '../../../modules/chain-sync/infrastructure/in-memory-chain-sync-job.store';
+import { InMemoryPolicySnapshotReader } from '../../../modules/chain-sync/infrastructure/in-memory-policy-snapshot.reader';
+import { InMemoryProviderSnapshotReader } from '../../../modules/chain-sync/infrastructure/in-memory-provider-snapshot.reader';
+import { InlineChainSyncAdapter } from '../../../modules/chain-sync/infrastructure/inline-chain-sync.adapter';
+import { RpcRegistryV2Writer } from '../../../modules/chain-sync/infrastructure/rpc-registry-v2.writer';
 import { InMemoryPaymentAuthorizationRepository } from '../../../modules/payments/infrastructure/in-memory-payment-authorization.repository';
 import { PaymentV2Gateway } from '../../../modules/payments/infrastructure/payment-v2.gateway';
 import { RpcV2PaymentManagerAdapter } from '../../../modules/payments/infrastructure/rpc-v2-payment-manager.adapter';
@@ -885,6 +893,189 @@ describe('Protocol V2 payments against Anvil', () => {
         h.vaultPayment.execute(executeInput(h, f, authorizationId, 500n)),
       ).resolves.toMatchObject({ outcome: 'FAILED' });
       expect(await tokenBalance(h, f.payTo)).toBe(0n);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/**
+ * Chain-sync (ADR-0017) with the production writer: Postgres-shaped snapshots go
+ * through RegistryV2SyncApplier and RpcRegistryV2Writer, and the PaymentManager
+ * then accepts or refuses payments based only on what the sync wrote.
+ */
+describe('Chain-sync to the V2 Registry against Anvil', () => {
+  // Its own harness: the payments block above destroys its provider in afterAll.
+  beforeAll(async () => {
+    if (enabled) {
+      opened = await openHarness();
+    }
+  }, TEST_TIMEOUT_MS);
+
+  afterAll(() => {
+    opened?.provider.destroy();
+  });
+
+  function syncFor(h: Harness) {
+    const values = connectionValues();
+    const config = configFrom({
+      ...values,
+      PAYMENT_MANAGER_MODE: 'rpc-v2',
+      REGISTRAR_PRIVATE_KEY: requireEnv('V2_TEST_REGISTRAR_PRIVATE_KEY'),
+    });
+    const store = new InMemoryChainSyncJobStore();
+    const agents = new InMemoryAgentStatusReader();
+    const policies = new InMemoryPolicySnapshotReader();
+    const providers = new InMemoryProviderSnapshotReader();
+    const writer = new RpcRegistryV2Writer(config);
+    const v2 = new RegistryV2SyncApplier(
+      writer,
+      {
+        network: () => NETWORK,
+        assets: () => [{ symbol: ASSET_SYMBOL, address: h.asset }],
+      },
+      agents,
+      policies,
+      providers,
+    );
+    const applier = new ApplyChainSyncService(
+      store,
+      // V1 port: never reached in rpc-v2 mode.
+      {} as never,
+      agents,
+      policies,
+      providers,
+      config,
+      v2,
+    );
+    return {
+      writer,
+      store,
+      agents,
+      policies,
+      providers,
+      sync: new InlineChainSyncAdapter(store, applier),
+    };
+  }
+
+  testIf(
+    'verifies the registrar role at startup and refuses a key without it',
+    async () => {
+      const h = harness();
+      await expect(syncFor(h).writer.onApplicationBootstrap()).resolves.toBe(
+        undefined,
+      );
+
+      const withoutRole = new RpcRegistryV2Writer(
+        configFrom({
+          ...connectionValues(),
+          PAYMENT_MANAGER_MODE: 'rpc-v2',
+          REGISTRAR_PRIVATE_KEY: Wallet.createRandom().privateKey,
+        }),
+      );
+      await expect(withoutRole.onApplicationBootstrap()).rejects.toThrow(
+        /does not hold REGISTRAR_ROLE/,
+      );
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  testIf(
+    'an agent set up only through sync settles an ALLOW payment, and its pause reaches the chain',
+    async () => {
+      const h = harness();
+      const f = newFixture();
+      const s = syncFor(h);
+      const serviceId = `svc-${f.suffix}`;
+
+      s.agents.set(f.agentId, 'ACTIVE');
+      s.policies.set({
+        id: `pol-${f.suffix}`,
+        agentId: f.agentId,
+        workspaceId: f.workspaceId,
+        version: 1,
+        policyHash: f.policyHash,
+        perTransactionMaxBaseUnits: '5000',
+        approvalThresholdBaseUnits: '1000',
+        allowedAssets: [ASSET_SYMBOL],
+        allowedNetworks: [NETWORK],
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+      });
+      s.providers.set({
+        serviceId,
+        workspaceId: f.workspaceId,
+        providerKey: f.providerId,
+        payTo: f.payTo,
+        serviceStatus: 'ACTIVE',
+        providerStatus: 'ACTIVE',
+        providerVerified: true,
+      });
+
+      const jobs = [
+        await s.sync.enqueueRegisterAgent({
+          workspaceId: f.workspaceId,
+          agentId: f.agentId,
+        }),
+        await s.sync.enqueuePublishPolicy({
+          workspaceId: f.workspaceId,
+          agentId: f.agentId,
+          policyId: `pol-${f.suffix}`,
+        }),
+        await s.sync.enqueueRegisterProvider({
+          workspaceId: f.workspaceId,
+          providerKey: f.providerId,
+          serviceId,
+        }),
+      ];
+      expect(jobs.map((job) => job.status)).toEqual([
+        'SUCCEEDED',
+        'SUCCEEDED',
+        'SUCCEEDED',
+      ]);
+      expect(
+        await h.registry.getAgentAssetLimit({
+          agentId: f.agentId,
+          asset: h.asset,
+        }),
+      ).toEqual({
+        hardLimitBaseUnits: 5000n,
+        autonomousLimitBaseUnits: 1000n,
+        configured: true,
+      });
+
+      // Settles with nothing registered by hand.
+      await fundAgent(h, f, 5000n);
+      const input = authorizeInput(h, f, 500n);
+      await h.rpcManager.authorize(input);
+      const paid = await h.vaultPayment.execute(
+        executeInput(h, f, await recordAuthorization(h, input), 500n),
+      );
+      expect(paid.outcome).toBe('SETTLED');
+      expect(await tokenBalance(h, f.payTo)).toBe(500n);
+
+      // Above the synced autonomous limit, the chain demands approvals.
+      const above = await h.rpcManager
+        .authorize({
+          ...authorizeInput(h, f, 1500n),
+          paymentId: `${f.paymentId}-above`,
+        })
+        .catch((caught: unknown) => caught);
+      expect((above as Error).message).toMatch(/Approval/);
+
+      // A pause synced to the chain refuses the next payment.
+      s.agents.set(f.agentId, 'PAUSED');
+      const paused = await s.sync.enqueueSetAgentStatus({
+        workspaceId: f.workspaceId,
+        agentId: f.agentId,
+        status: 'PAUSED',
+      });
+      expect(paused.status).toBe('SUCCEEDED');
+      const error = await h.rpcManager
+        .authorize({
+          ...authorizeInput(h, f, 500n),
+          paymentId: `${f.paymentId}-2`,
+        })
+        .catch((caught: unknown) => caught);
+      expect((error as Error).message).toMatch(/AgentNotActive/);
     },
     TEST_TIMEOUT_MS,
   );

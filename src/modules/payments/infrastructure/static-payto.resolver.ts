@@ -6,7 +6,10 @@ import type {
   AssetAddressResolverPort,
   PayToResolverPort,
 } from '../ports/payto.resolver.port';
-import { parseAddressMap } from './address-map';
+import {
+  lookupAssetAddress,
+  parseAddressMap,
+} from '../../../infrastructure/blockchain/address-map';
 import { syntheticAddressFromId } from './in-process-payment-manager.adapter';
 
 /**
@@ -50,16 +53,12 @@ export class StaticAssetAddressResolver implements AssetAddressResolverPort {
   constructor(private readonly config: ConfigService) {}
 
   async resolve(asset: string, network: string): Promise<string> {
-    const key = `${network}:${asset}`.toLowerCase();
     const map = parseAddressMap(
       this.config.get<string>('AEGORA_ASSET_ADDRESS_MAP'),
     );
-    const exact = Object.entries(map).find(([k]) => k.toLowerCase() === key);
-    if (exact) {
-      return exact[1];
-    }
-    if (map[asset]) {
-      return map[asset];
+    const address = lookupAssetAddress(map, asset, network);
+    if (address) {
+      return address;
     }
 
     const mode = (

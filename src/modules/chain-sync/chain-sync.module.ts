@@ -3,17 +3,22 @@ import { Module } from '@nestjs/common';
 import { BlockchainModule } from '../../infrastructure/blockchain/blockchain.module';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { ApplyChainSyncService } from './application/apply-chain-sync.service';
+import { RegistryV2SyncApplier } from './application/registry-v2-sync.applier';
 import { CHAIN_SYNC_QUEUE } from './chain-sync.constants';
 import { BullmqChainSyncAdapter } from './infrastructure/bullmq-chain-sync.adapter';
+import { ConfigOnChainAssetCatalog } from './infrastructure/config-onchain-asset-catalog';
 import { PrismaAgentStatusReader } from './infrastructure/prisma-agent-status.reader';
 import { PrismaChainSyncJobStore } from './infrastructure/prisma-chain-sync-job.store';
 import { PrismaPolicySnapshotReader } from './infrastructure/prisma-policy-snapshot.reader';
 import { PrismaProviderSnapshotReader } from './infrastructure/prisma-provider-snapshot.reader';
+import { RpcRegistryV2Writer } from './infrastructure/rpc-registry-v2.writer';
 import { AGENT_STATUS_READER } from './ports/agent-status.reader';
 import { CHAIN_SYNC_JOB_STORE } from './ports/chain-sync-job.store';
 import { CHAIN_SYNC_PORT } from './ports/chain-sync.port';
+import { ONCHAIN_ASSET_CATALOG } from './ports/onchain-asset-catalog.port';
 import { POLICY_SNAPSHOT_READER } from './ports/policy-snapshot.reader';
 import { PROVIDER_SNAPSHOT_READER } from './ports/provider-snapshot.reader';
+import { REGISTRY_V2_WRITER } from './ports/registry-v2-writer.port';
 import { ChainSyncProcessor } from './workers/chain-sync.processor';
 
 @Module({
@@ -24,6 +29,9 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
   ],
   providers: [
     ApplyChainSyncService,
+    RegistryV2SyncApplier,
+    RpcRegistryV2Writer,
+    ConfigOnChainAssetCatalog,
     PrismaChainSyncJobStore,
     PrismaAgentStatusReader,
     PrismaPolicySnapshotReader,
@@ -45,6 +53,14 @@ import { ChainSyncProcessor } from './workers/chain-sync.processor';
     {
       provide: PROVIDER_SNAPSHOT_READER,
       useExisting: PrismaProviderSnapshotReader,
+    },
+    {
+      provide: REGISTRY_V2_WRITER,
+      useExisting: RpcRegistryV2Writer,
+    },
+    {
+      provide: ONCHAIN_ASSET_CATALOG,
+      useExisting: ConfigOnChainAssetCatalog,
     },
     {
       provide: CHAIN_SYNC_PORT,

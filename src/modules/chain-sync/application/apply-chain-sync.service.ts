@@ -1,10 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { id as keccakId } from 'ethers';
 import {
   CHAIN_PORT,
   type ChainPort,
-  type ManagedEntityStatus,
 } from '../../../infrastructure/blockchain/chain.port';
 import { ChainDisabledError } from '../../../infrastructure/blockchain/chain.errors';
 import {
@@ -14,6 +12,7 @@ import {
 import {
   CHAIN_SYNC_JOB_STORE,
   type ChainSyncJobStore,
+  type ChainSyncStoredJob,
 } from '../ports/chain-sync-job.store';
 import {
   POLICY_SNAPSHOT_READER,
@@ -23,9 +22,12 @@ import {
   PROVIDER_SNAPSHOT_READER,
   type ProviderSnapshotReader,
 } from '../ports/provider-snapshot.reader';
-
-const AGENT_METADATA_HASH = keccakId('aegora:agent-lifecycle');
-const PROVIDER_METADATA_HASH = keccakId('aegora:provider-lifecycle');
+import {
+  AGENT_METADATA_HASH,
+  PROVIDER_METADATA_HASH,
+  desiredProviderStatus,
+} from './registry-sync-shared';
+import { RegistryV2SyncApplier } from './registry-v2-sync.applier';
 
 /** Fallback when no active policy exists yet (REGISTER_AGENT before first publish). */
 const DEFAULT_REGISTER_HARD_LIMIT = 0n;
@@ -43,11 +45,19 @@ export class ApplyChainSyncService {
     @Inject(PROVIDER_SNAPSHOT_READER)
     private readonly providers: ProviderSnapshotReader,
     private readonly config: ConfigService,
+    private readonly v2: RegistryV2SyncApplier,
   ) {}
 
   async apply(syncJobId: string): Promise<void> {
     const job = await this.jobs.claimForProcessing(syncJobId);
     if (!job) {
+      return;
+    }
+
+    // V2 payments cannot settle without Registry records, so the payment mode
+    // selects the V2 Registry (ADR-0017); CHAIN_ADAPTER is V1 only.
+    if (this.protocolV2Selected()) {
+      await this.applyV2(job);
       return;
     }
 
@@ -104,6 +114,38 @@ export class ApplyChainSyncService {
         error instanceof Error ? error.message : 'Unknown chain sync failure';
       this.logger.warn(`Chain sync ${job.id} failed: ${message}`);
       await this.jobs.markFailed(job.id, message);
+      throw error;
+    }
+  }
+
+  private protocolV2Selected(): boolean {
+    return (
+      (this.config.get<string>('PAYMENT_MANAGER_MODE') ?? '')
+        .trim()
+        .toLowerCase() === 'rpc-v2'
+    );
+  }
+
+  private async applyV2(job: ChainSyncStoredJob): Promise<void> {
+    try {
+      const outcome = await this.v2.apply(
+        job,
+        () => this.stillClaimed(job.id),
+        new Date(),
+      );
+      if (outcome.kind === 'succeeded') {
+        await this.jobs.markSucceeded(job.id, outcome.txHash);
+      } else if (outcome.kind === 'failed') {
+        // Retrying cannot fix the data, so do not rethrow.
+        this.logger.error(`Chain sync ${job.id} failed: ${outcome.reason}`);
+        await this.jobs.markFailed(job.id, outcome.reason);
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unknown chain sync failure';
+      this.logger.warn(`Chain sync ${job.id} failed: ${message}`);
+      await this.jobs.markFailed(job.id, message);
+      // Rethrow so the worker retries with backoff.
       throw error;
     }
   }
@@ -262,25 +304,4 @@ export class ApplyChainSyncService {
     const current = await this.jobs.findById(syncJobId);
     return current?.status === 'PROCESSING';
   }
-}
-
-function desiredProviderStatus(snapshot: {
-  serviceStatus: string;
-  providerStatus: string;
-  providerVerified: boolean;
-}): ManagedEntityStatus {
-  if (
-    snapshot.providerStatus === 'REVOKED' ||
-    snapshot.serviceStatus === 'REVOKED'
-  ) {
-    return 'REVOKED';
-  }
-  if (
-    snapshot.serviceStatus === 'ACTIVE' &&
-    snapshot.providerStatus === 'ACTIVE' &&
-    snapshot.providerVerified
-  ) {
-    return 'ACTIVE';
-  }
-  return 'PAUSED';
 }
