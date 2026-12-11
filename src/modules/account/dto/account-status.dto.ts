@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { WorkspaceSummaryDto } from '../../memberships/dto/membership-response.dto';
+import { LinkedWalletDto } from '../../wallets/dto/wallet-response.dto';
 import type { AccountStatus } from '../account.service';
 
 export class AccountStatusDto {
@@ -27,6 +28,14 @@ export class AccountStatusDto {
       'Workspaces this person belongs to, after binding any invites to a verified email',
   })
   workspaces!: WorkspaceSummaryDto[];
+
+  @ApiProperty({
+    type: LinkedWalletDto,
+    nullable: true,
+    description:
+      'Linked approval wallet for EIP-712 REVIEW signatures, or null when none is linked',
+  })
+  wallet!: LinkedWalletDto | null;
 }
 
 export function toAccountStatusDto(status: AccountStatus): AccountStatusDto {
@@ -39,5 +48,11 @@ export function toAccountStatusDto(status: AccountStatus): AccountStatusDto {
       name: row.name,
       role: row.role,
     })),
+    wallet: status.wallet
+      ? {
+          address: status.wallet.address,
+          approverStatus: status.wallet.approverStatus,
+        }
+      : null,
   };
 }

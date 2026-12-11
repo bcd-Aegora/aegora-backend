@@ -6,6 +6,7 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import type { AccountProfileReader } from '../identity/ports/account-profile.port';
 import type { MembershipsService } from '../memberships/memberships.service';
+import type { WalletsService } from '../wallets/wallets.service';
 import { AccountService } from './account.service';
 
 describe('AccountService.status', () => {
@@ -14,15 +15,20 @@ describe('AccountService.status', () => {
     Parameters<AccountProfileReader['read']>
   >();
   const listMyWorkspaces = jest.fn();
-  const service = new AccountService({ read }, {
-    listMyWorkspaces,
-  } as unknown as MembershipsService);
+  const getLinkedWallet = jest.fn();
+  const service = new AccountService(
+    { read },
+    { listMyWorkspaces } as unknown as MembershipsService,
+    { getLinkedWallet } as unknown as WalletsService,
+  );
   const userAuth = { method: 'user_token' as const, bearerToken: 'at-1' };
 
   beforeEach(() => {
     read.mockReset();
     listMyWorkspaces.mockReset();
+    getLinkedWallet.mockReset();
     listMyWorkspaces.mockResolvedValue([]);
+    getLinkedWallet.mockResolvedValue(null);
   });
 
   it('trusts a verified email already in the token without asking the IdP', async () => {
@@ -45,6 +51,7 @@ describe('AccountService.status', () => {
       email: 'a@x.com',
       emailVerified: true,
       workspaces: [{ id: 'ws-1', name: 'Acme', role: 'VIEWER' }],
+      wallet: null,
     });
   });
 

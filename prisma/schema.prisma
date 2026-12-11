@@ -529,3 +529,32 @@ model WorkspaceWebhook {
   @@index([workspaceId, active])
   @@map("workspace_webhooks")
 }
+
+/// Active EOA wallet linked by a human user for EIP-712 REVIEW approvals (ADR-0018).
+/// One active wallet per user; an address belongs to at most one user.
+model UserWallet {
+  id          String   @id @default(cuid())
+  userSubject String   @unique @map("user_subject")
+  /// EIP-55 checksummed EVM address.
+  address     String   @unique
+  linkedAt    DateTime @default(now()) @map("linked_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("user_wallets")
+}
+
+/// One-time EIP-4361 challenge issued by the server to prove wallet ownership (ADR-0018).
+model WalletLinkChallenge {
+  id              String    @id @default(cuid())
+  userSubject     String    @map("user_subject")
+  /// Optional EIP-55 checksummed address bound into the EIP-4361 message.
+  expectedAddress String?   @map("expected_address")
+  nonce           String    @unique
+  message         String
+  expiresAt       DateTime  @map("expires_at")
+  usedAt          DateTime? @map("used_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@index([userSubject, createdAt])
+  @@map("wallet_link_challenges")
+}
