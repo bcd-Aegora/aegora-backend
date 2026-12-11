@@ -4,9 +4,7 @@ import type { WorkspaceApproverSet } from '../domain/approver-set';
 import type { WorkspaceApproverRepository } from '../ports/workspace-approver.repository';
 
 @Injectable()
-export class PrismaWorkspaceApproverRepository
-  implements WorkspaceApproverRepository
-{
+export class PrismaWorkspaceApproverRepository implements WorkspaceApproverRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async getApproverSet(workspaceId: string): Promise<WorkspaceApproverSet> {
@@ -30,10 +28,11 @@ export class PrismaWorkspaceApproverRepository
 
   async replaceApproverSet(input: {
     workspaceId: string;
+    actorSubject: string;
     approvers: string[];
     threshold: number;
   }): Promise<WorkspaceApproverSet> {
-    const { workspaceId, approvers, threshold } = input;
+    const { workspaceId, actorSubject, approvers, threshold } = input;
     await this.prisma.$transaction(async (tx) => {
       // Upserting the settings row first takes its row lock, so two concurrent
       // replacements for the same workspace run one after the other.
@@ -53,6 +52,10 @@ export class PrismaWorkspaceApproverRepository
           update: { active: true },
         });
       }
+      // Every replacement is audited, including no-op ones, in the same transaction as the write.
+      await tx.workspaceApproverChange.create({
+        data: { workspaceId, actorSubject, approvers, threshold },
+      });
     });
     return this.getApproverSet(workspaceId);
   }

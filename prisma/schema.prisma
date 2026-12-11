@@ -499,6 +499,20 @@ model WorkspaceApprovalSetting {
   @@map("workspace_approval_settings")
 }
 
+/// Append-only audit record of each approver-set replacement, written in the same transaction.
+model WorkspaceApproverChange {
+  id           String   @id @default(cuid())
+  workspaceId  String   @map("workspace_id")
+  actorSubject String   @map("actor_subject")
+  /// Active approver addresses after the change (EIP-55 checksummed).
+  approvers    String[]
+  threshold    Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([workspaceId, createdAt])
+  @@map("workspace_approver_changes")
+}
+
 /// Operational incident that fail-closes preflight for an agent or whole workspace.
 model RiskIncident {
   id          String             @id @default(cuid())

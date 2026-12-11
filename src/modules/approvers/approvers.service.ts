@@ -77,6 +77,7 @@ export class ApproversService {
 
     const set = await this.approvers.replaceApproverSet({
       workspaceId: command.workspaceId,
+      actorSubject: command.userSubject,
       approvers: next.approvers,
       threshold: next.threshold,
     });

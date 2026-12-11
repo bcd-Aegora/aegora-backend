@@ -43,6 +43,29 @@ describe('ApproversService', () => {
     });
     expect(result.chainSyncJob.operation).toBe('SET_WORKSPACE_APPROVERS');
     expect(chainSync.approverCalls).toEqual([{ workspaceId }]);
+    expect(repository.changes(workspaceId)).toEqual([
+      {
+        workspaceId,
+        actorSubject: owner,
+        approvers: [getAddress(approverA), getAddress(approverB)].sort(),
+        threshold: 2,
+      },
+    ]);
+  });
+
+  it('audits every replacement with its actor, including a no-op replacement', async () => {
+    const input = {
+      workspaceId,
+      userSubject: owner,
+      approvers: [approverA],
+      threshold: 1,
+    };
+    await service.replaceApproverSet(input);
+    await service.replaceApproverSet(input);
+
+    expect(
+      repository.changes(workspaceId).map((row) => row.actorSubject),
+    ).toEqual([owner, owner]);
   });
 
   it('deactivates an approver that is left out of the new set', async () => {
@@ -96,6 +119,7 @@ describe('ApproversService', () => {
     ).rejects.toMatchObject({ code: ErrorCodes.WORKSPACE_ROLE_DENIED });
 
     expect(repository.allRows(workspaceId)).toEqual([]);
+    expect(repository.changes(workspaceId)).toEqual([]);
     expect(chainSync.approverCalls).toEqual([]);
   });
 
