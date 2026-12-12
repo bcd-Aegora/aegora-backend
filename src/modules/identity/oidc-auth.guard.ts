@@ -8,7 +8,11 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
+import { AppError } from '../../app/errors/app-error';
+import { ErrorCodes } from '../../app/errors/error-codes';
 import type { AccessTokenClaims } from './access-token-claims';
+import { ALLOW_API_KEYS_KEY } from './allow-api-keys.decorator';
+import { isApiKeySubject } from './api-key-principal';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { TOKEN_VERIFIER, type TokenVerifier } from './token-verifier.port';
 
@@ -75,19 +79,41 @@ export class OidcAuthGuard implements CanActivate {
         request.user = await this.apiKeyVerifier.verify(token, headerWs);
         request.authMethod = 'api_key';
         request.bearerToken = token;
-        return true;
       } catch {
         throw new UnauthorizedException('Invalid or revoked API key');
       }
+      this.assertApiKeyRouteAllowed(context);
+      return true;
     }
 
     try {
-      request.user = await this.tokenVerifier.verify(token);
+      const claims = await this.tokenVerifier.verify(token);
+      // The `apikey:` subject space belongs to verified keys. An identity token
+      // must not be able to claim it.
+      if (isApiKeySubject(claims.subject)) {
+        throw new Error('reserved subject');
+      }
+      request.user = claims;
       request.authMethod = 'user_token';
       request.bearerToken = token;
       return true;
     } catch {
       throw new UnauthorizedException('Invalid bearer token');
+    }
+  }
+
+  /** Default deny: a key reaches only handlers explicitly marked @AllowApiKeys(). */
+  private assertApiKeyRouteAllowed(context: ExecutionContext): void {
+    const allowed = this.reflector.getAllAndOverride<boolean>(
+      ALLOW_API_KEYS_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (!allowed) {
+      throw new AppError(
+        ErrorCodes.WORKSPACE_ROLE_DENIED,
+        'API keys cannot call this endpoint',
+        403,
+      );
     }
   }
 }

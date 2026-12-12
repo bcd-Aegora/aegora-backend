@@ -9,6 +9,7 @@ import {
 } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { WebhookEventType } from './dto/webhook.dto';
+import { deliverSignedWebhook } from './webhook-delivery';
 import {
   decryptSigningSecret,
   encryptSigningSecret,
@@ -16,6 +17,11 @@ import {
   WEBHOOK_SECRET_KEY_VERSION,
 } from './webhook-secret-cipher';
 import { signWebhookPayload } from './webhook-signature';
+import {
+  parseWebhookUrl,
+  WEBHOOK_URL_POLICY,
+  type WebhookUrlPolicy,
+} from './webhook-url-policy';
 
 export type WebhookSummary = {
   id: string;
@@ -29,6 +35,22 @@ export type WebhookSummary = {
 export type CreatedWebhook = WebhookSummary & {
   signingSecret: string;
 };
+
+/**
+ * Reads a rejection reason without `instanceof Error`, which fails for errors
+ * created in another realm (for example under Jest's VM contexts).
+ */
+function errorMessage(error: unknown): string {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+  return 'unknown error';
+}
 
 /** The columns the signing path needs from a `workspace_webhooks` row. */
 type StoredWebhook = {
@@ -49,6 +71,7 @@ export class WebhooksService {
     private readonly prisma: PrismaService,
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Inject(WEBHOOK_SECRET_KEY) private readonly secretKey: Buffer | null,
+    @Inject(WEBHOOK_URL_POLICY) private readonly urlPolicy: WebhookUrlPolicy,
   ) {}
 
   async create(input: {
@@ -62,6 +85,9 @@ export class WebhooksService {
       input.workspaceId,
       WorkspacePermissions.PROVIDERS_WRITE,
     );
+
+    // Reject internal targets up front. Delivery re-checks DNS anyway.
+    parseWebhookUrl(input.url.trim(), this.urlPolicy);
 
     // Without the key we could only store a secret that can never be used
     // to sign, so refuse rather than create a silently broken webhook.
@@ -185,17 +211,21 @@ export class WebhooksService {
     const signature = signWebhookPayload(secret, timestamp, body);
 
     try {
-      const response = await fetch(row.url, {
-        method: 'POST',
+      const { statusCode } = await deliverSignedWebhook({
+        url: row.url,
         headers: {
           'content-type': 'application/json',
           'x-aegora-signature': signature,
           'x-aegora-event': 'webhook.test',
         },
         body,
-        signal: AbortSignal.timeout(5000),
+        policy: this.urlPolicy,
       });
-      return { ok: response.ok, statusCode: response.status, deliveredAt };
+      return {
+        ok: statusCode >= 200 && statusCode < 300,
+        statusCode,
+        deliveredAt,
+      };
     } catch {
       return { ok: false, statusCode: null, deliveredAt };
     }
@@ -238,16 +268,23 @@ export class WebhooksService {
           );
           return;
         }
-        await fetch(hook.url, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-aegora-signature': signWebhookPayload(secret, timestamp, body),
-            'x-aegora-event': event,
-          },
-          body,
-          signal: AbortSignal.timeout(5000),
-        });
+        try {
+          await deliverSignedWebhook({
+            url: hook.url,
+            headers: {
+              'content-type': 'application/json',
+              'x-aegora-signature': signWebhookPayload(secret, timestamp, body),
+              'x-aegora-event': event,
+            },
+            body,
+            policy: this.urlPolicy,
+          });
+        } catch (error) {
+          // Log the reason only. The URL can carry tokens, so it is omitted.
+          this.logger.warn(
+            `Webhook ${hook.id} delivery failed: ${errorMessage(error)}`,
+          );
+        }
       }),
     );
   }

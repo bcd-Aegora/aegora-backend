@@ -11,6 +11,7 @@ import {
   CurrentWorkspace,
   type WorkspaceContext,
 } from '../identity/workspace-context';
+import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import { AgentsService } from './agents.service';
 import { AgentResponseDto, toAgentResponse } from './dto/agent-response.dto';
 import { CreateAgentDto } from './dto/create-agent.dto';
@@ -44,6 +45,7 @@ export class AgentsController {
   }
 
   @Get()
+  @AllowApiKeys()
   @ApiOperation({ summary: 'List agents in the current workspace' })
   @ApiOkResponse({ type: AgentResponseDto, isArray: true })
   async list(
@@ -57,6 +59,7 @@ export class AgentsController {
   }
 
   @Get(':id')
+  @AllowApiKeys()
   @ApiOperation({ summary: 'Get one agent in the current workspace' })
   @ApiOkResponse({ type: AgentResponseDto })
   async get(

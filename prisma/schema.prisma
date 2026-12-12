@@ -523,6 +523,9 @@ model WorkspaceApiKey {
   /// SHA-256 hex digest of the full secret key. Raw key is never persisted.
   keyHash          String    @unique @map("key_hash")
   createdBySubject String    @map("created_by_subject")
+  /// Permissions this key may exercise, a subset of API_KEY_GRANTABLE_PERMISSIONS.
+  /// Empty means no permissions (fail closed).
+  scopes           String[]  @default([])
   lastUsedAt       DateTime? @map("last_used_at")
   revokedAt        DateTime? @map("revoked_at")
   createdAt        DateTime  @default(now()) @map("created_at")

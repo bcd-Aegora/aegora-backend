@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { isApiKeySubject } from './api-key-principal';
 import type { WorkspaceAccess } from './ports/workspace-access.port';
 import {
   roleAllows,
@@ -29,8 +30,12 @@ export class InMemoryWorkspaceAccess implements WorkspaceAccess {
     this.memberships.clear();
   }
 
+  /** Keys have no store here, so they are denied (fail closed). */
   async assertMember(userSubject: string, workspaceId: string): Promise<void> {
-    if (!this.memberships.has(key(workspaceId, userSubject))) {
+    if (
+      isApiKeySubject(userSubject) ||
+      !this.memberships.has(key(workspaceId, userSubject))
+    ) {
       throw new AppError(
         ErrorCodes.WORKSPACE_ACCESS_DENIED,
         'Caller is not a member of this workspace',
@@ -44,7 +49,9 @@ export class InMemoryWorkspaceAccess implements WorkspaceAccess {
     workspaceId: string,
     permission: WorkspacePermission,
   ): Promise<void> {
-    const role = this.memberships.get(key(workspaceId, userSubject));
+    const role = isApiKeySubject(userSubject)
+      ? undefined
+      : this.memberships.get(key(workspaceId, userSubject));
     if (!role) {
       throw new AppError(
         ErrorCodes.WORKSPACE_ACCESS_DENIED,

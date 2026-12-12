@@ -105,6 +105,6 @@ describe('Wallet linking endpoints (e2e)', () => {
       .send({})
       .expect(403);
 
-    expect(res.body.error.code).toBe(ErrorCodes.FORBIDDEN);
+    expect(res.body.error.code).toBe(ErrorCodes.WORKSPACE_ROLE_DENIED);
   });
 });
