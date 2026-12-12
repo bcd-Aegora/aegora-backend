@@ -1,16 +1,10 @@
 # Vendored Aegora contract ABIs
 
-Source: `aegora-contracts/artifacts-export/*.abi.json`.
+The contract repository owns the ABI exports. An ABI describes the callable functions, events and errors used by a blockchain client.
 
-Refreshed from `aegora-contracts` `artifacts-export/` (schema still version 1). These ABI-only files match deployment manifest
-`schemaVersion: 1` and the current `AegoraRegistry`, `AegoraPaymentManager`,
-`AegoraSpendVault`, and `MockERC20` contract interfaces.
+| Directory | Source | Backend consumer |
+| --- | --- | --- |
+| This directory | [Legacy V1 ABI exports](https://github.com/bcd-Aegora/aegora-contracts/tree/main/artifacts-export) | V1 ethers adapter and schema V1 deployment metadata |
+| [v2](v2) | [Protocol V2 ABI exports](https://github.com/bcd-Aegora/aegora-contracts/tree/main/artifacts-export/v2) | V2 registry, payment, vault and evidence adapters using a schema V2 deployment manifest |
 
-Refresh after contract interface changes by running `npm run export:abis` in `aegora-contracts`, then copying:
-
-- `AegoraRegistry.abi.json`
-- `AegoraPaymentManager.abi.json`
-- `AegoraSpendVault.abi.json`
-- `MockERC20.abi.json`
-
-into this directory. Do not copy full bytecode artifacts; keep only ABI-only files here.
+For V2 changes, run `npm run export:abis` in the contracts checkout after compiling. Copy the V2 ABI JSON files and the export `manifest.json` into `v2/`. That export manifest describes the ABI artifacts. Deployment manifests separately supply network and contract addresses. Keep full bytecode artifacts in the contracts repository.

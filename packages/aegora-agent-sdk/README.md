@@ -70,4 +70,4 @@ if (result.preflight.decision === 'ALLOW' && result.settled) {
 
 ## Honesty
 
-Default Aegora demos use `PAYMENT_ADAPTER=stub` and in-process payment manager / evidence modes unless you configure Hardhat or an x402 facilitator. A successful SDK settle still means whatever the **server** is configured to do.
+The default backend uses `PAYMENT_ADAPTER=stub` and simulates settlement. A successful SDK result reflects the backend's selected mode. See the [backend payment modes](../../README.md#payment-lifecycle) for Protocol V2, legacy V1 and x402 configuration.

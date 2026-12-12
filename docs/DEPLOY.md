@@ -124,7 +124,7 @@ unset V2_FUND_MANAGER_PRIVATE_KEY
 - It sends only what is missing (approve, deposit, set daily limit) and prints the transaction links and the balances after.
 - It refuses any chain other than 84532 and 31337. `V2_FUND_ASSET` overrides the token (default Base Sepolia USDC).
 
-**Not covered yet.** The app does not register approvers or collect approver signatures (ADR-0018), so every `REVIEW` payment is rejected on chain (`ApprovalPolicyMissing` / `ApprovalsRequired`).
+**Wallet-signed approvals (ADR-0018).** In `rpc-v2`, owners and admins link a wallet under Settings. Wallet and membership changes queue approver registration or removal. Once the wallet is active in the V2 Registry, the console can request the approval signing payload and submit the EIP-712 signature. Settlement uses the stored signature and expiry, and checks that the signer still has approval permission and the same linked wallet.
 
 ## Honesty
 
