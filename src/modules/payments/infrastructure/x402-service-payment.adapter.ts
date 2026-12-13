@@ -185,9 +185,11 @@ function settlementTx(response: GuardedResponse): string | null {
 
 function delivery(response: GuardedResponse, tx: string | null) {
   const contentType = response.headers['content-type'] ?? null;
+  // Postgres text cannot hold a NUL byte, and real text has none.
   const textual =
-    !contentType ||
-    /^(text\/|application\/(json|[\w.-]+\+json))/i.test(contentType);
+    !response.body.includes(0) &&
+    (!contentType ||
+      /^(text\/|application\/(json|[\w.-]+\+json))/i.test(contentType));
   const deliveryError = response.truncated
     ? 'Response is larger than 256 KB'
     : !textual

@@ -18,6 +18,8 @@ export class GuardedPaidServiceClient implements PaidServiceClient {
       headers,
       production: this.config.get<string>('NODE_ENV') === 'production',
       maxBytes: MAX_BODY_BYTES,
+      // The service settles on chain before answering a paid request.
+      timeoutMs: headers ? 30_000 : 10_000,
     });
   }
 }

@@ -190,6 +190,19 @@ describe('X402ServicePaymentAdapter', () => {
     });
   });
 
+  it('does not store a text body holding a NUL byte', async () => {
+    responses = [
+      asks(),
+      reply(200, { 'content-type': 'text/plain' }, 'a\u0000b'),
+    ];
+    chain = { used: true, blockTime: new Date() };
+    await run();
+    await expect(attempts.find('prq')).resolves.toMatchObject({
+      responseBody: null,
+      deliveryError: 'Response is not text or JSON',
+    });
+  });
+
   it('sends nothing when another caller holds the attempt', async () => {
     await attempts.claim({
       paymentRequestId: 'prq',

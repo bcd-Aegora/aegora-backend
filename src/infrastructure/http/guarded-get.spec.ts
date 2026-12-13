@@ -18,6 +18,12 @@ describe('guardedGet', () => {
           .end('x'.repeat(100));
         return;
       }
+      if (req.url === '/trickle') {
+        res.writeHead(200);
+        const timer = setInterval(() => res.write('x'), 20);
+        res.on('close', () => clearInterval(timer));
+        return;
+      }
       res.writeHead(402, { 'PAYMENT-REQUIRED': 'abc' }).end('pay');
     }).listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -47,6 +53,17 @@ describe('guardedGet', () => {
     const res = await get('/big', 10);
     expect(res.truncated).toBe(true);
     expect(res.body.length).toBe(10);
+  });
+
+  it('gives up on a response that only trickles', async () => {
+    await expect(
+      guardedGet({
+        url: `${base}/trickle`,
+        production: false,
+        maxBytes: 100_000,
+        timeoutMs: 200,
+      }),
+    ).rejects.toThrow();
   });
 
   it('refuses loopback and http in production', async () => {

@@ -50,7 +50,13 @@ export async function guardedGet(input: {
   const url = parseOutboundUrl(input.url, input.production);
   const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
 
+  const timeoutMs = input.timeoutMs ?? 10_000;
+
   return new Promise((resolve, reject) => {
+    const fail = (error: Error) => {
+      clearTimeout(deadline);
+      reject(error);
+    };
     const req = send(
       {
         protocol: url.protocol,
@@ -65,7 +71,7 @@ export async function guardedGet(input: {
           input.resolve ?? defaultResolver,
           !input.production,
         ),
-        timeout: input.timeoutMs ?? 10_000,
+        timeout: timeoutMs,
       },
       (response) => {
         const chunks: Buffer[] = [];
@@ -74,13 +80,15 @@ export async function guardedGet(input: {
         for (const [key, value] of Object.entries(response.headers)) {
           if (typeof value === 'string') headers[key] = value;
         }
-        const done = (truncated: boolean) =>
+        const done = (truncated: boolean) => {
+          clearTimeout(deadline);
           resolve({
             status: response.statusCode ?? 0,
             headers,
             body: Buffer.concat(chunks).subarray(0, input.maxBytes),
             truncated,
           });
+        };
         response.on('data', (chunk: Buffer) => {
           chunks.push(chunk);
           size += chunk.length;
@@ -90,11 +98,16 @@ export async function guardedGet(input: {
           }
         });
         response.on('end', () => done(false));
-        response.on('error', reject);
+        response.on('error', fail);
       },
     );
+    // `timeout` above only measures silence; a slow trickle needs a total limit.
+    const deadline = setTimeout(
+      () => req.destroy(new Error('Request timed out')),
+      timeoutMs,
+    );
     req.on('timeout', () => req.destroy(new Error('Request timed out')));
-    req.on('error', reject);
+    req.on('error', fail);
     req.end();
   });
 }
