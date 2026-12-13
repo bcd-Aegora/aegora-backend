@@ -33,6 +33,7 @@ import { StaticAssetAddressResolver } from '../src/modules/payments/infrastructu
 import { StubPaymentAdapter } from '../src/modules/payments/infrastructure/stub-payment.adapter';
 import { PaymentsController } from '../src/modules/payments/payments.controller';
 import { PaymentsService } from '../src/modules/payments/payments.service';
+import { X402ServicesService } from '../src/modules/payments/x402-services.service';
 import { PAYMENT_AUTHORIZATION_PORT } from '../src/modules/payments/ports/payment-authorization.port';
 import { PAYMENT_MANAGER_PORT } from '../src/modules/payments/ports/payment-manager.port';
 import { PAYMENT_PORT } from '../src/modules/payments/ports/payment.port';
@@ -95,6 +96,7 @@ const sampleRules = {
     PoliciesService,
     PreflightService,
     PaymentsService,
+    { provide: X402ServicesService, useValue: {} },
     ReceiptsService,
     RecordingChainSyncAdapter,
     { provide: CHAIN_SYNC_PORT, useExisting: RecordingChainSyncAdapter },

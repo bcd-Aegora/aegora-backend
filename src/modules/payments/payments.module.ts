@@ -39,6 +39,8 @@ import {
 } from './payment-reconcile';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { X402QuoteController } from './x402-quote.controller';
+import { X402ServicesService } from './x402-services.service';
 import { APPROVAL_EVIDENCE_READER } from './ports/approval-evidence.port';
 import { GOVERNANCE_STATE_PORT } from './ports/governance-state.port';
 import { PAYMENT_AUTHORIZATION_PORT } from './ports/payment-authorization.port';
@@ -94,9 +96,10 @@ import {
     PreflightModule,
     BullModule.registerQueue({ name: PAYMENT_RECONCILE_QUEUE }),
   ],
-  controllers: [PaymentsController],
+  controllers: [PaymentsController, X402QuoteController],
   providers: [
     PaymentsService,
+    X402ServicesService,
     PaymentReconcileScheduler,
     PaymentReconcileProcessor,
     PrismaApprovalEvidenceReader,
