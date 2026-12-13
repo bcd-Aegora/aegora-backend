@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
+import { providerTrustSnapshot } from '../../src/modules/policies/domain/evaluate-policy';
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { PrismaPreflightDecisionRepository } from '../../src/modules/preflight/infrastructure/prisma-preflight-decision.repository';
 import type { Decision } from '../../src/modules/policies/domain/decision';
@@ -65,6 +66,7 @@ describe('Decision counts (database)', () => {
       reasonCodes: [],
       evaluatedAt: new Date(evaluatedAt),
       approvalExpiresAt: null,
+      trustEvidence: providerTrustSnapshot(),
     });
   }
 

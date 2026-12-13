@@ -1,20 +1,26 @@
 import { Injectable } from '@nestjs/common';
-import type { ProviderTrustSnapshot } from '../../policies/domain/evaluate-policy';
+import {
+  providerTrustSnapshot,
+  type ProviderTrustSnapshot,
+} from '../../policies/domain/evaluate-policy';
 import type { TrustPort } from '../ports/trust.port';
 
 /**
  * Temporary adapter until the provider registry / trust module lands.
  *
  * Demo convention: provider ids that contain `unverified` (case-insensitive)
- * report `{ verified: false }` so live preflight can exercise PROVIDER_NOT_VERIFIED.
- * All other ids remain verified.
+ * report unverified evidence so live preflight can exercise PROVIDER_NOT_VERIFIED.
+ * All other ids remain verified with a stub ownership bind.
  */
 export function stubTrustForProviderId(
   providerId: string,
 ): ProviderTrustSnapshot {
-  return {
-    verified: !providerId.toLowerCase().includes('unverified'),
-  };
+  const verified = !providerId.toLowerCase().includes('unverified');
+  return providerTrustSnapshot({
+    verified,
+    adminVerified: verified,
+    ownershipBound: verified,
+  });
 }
 
 @Injectable()

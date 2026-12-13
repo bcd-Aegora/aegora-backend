@@ -1,4 +1,5 @@
 import type { Decision } from '../../policies/domain/decision';
+import type { ProviderTrustSnapshot } from '../../policies/domain/evaluate-policy';
 import type { ApprovalStatus } from '../../approvals/domain/approval-status';
 import type { TransactionStatus } from '../../payments/domain/transaction-status';
 import type { ReceiptAnchorStatus } from '../../receipts/domain/receipt-anchor-status';
@@ -42,6 +43,7 @@ export type AuditTimelineInput = {
     policyVersion: number;
     policyHash: string;
     evaluatedAt: Date;
+    trustEvidence?: ProviderTrustSnapshot | null;
   } | null;
   approval: {
     id: string;
@@ -125,15 +127,19 @@ export function buildAuditTimeline(input: AuditTimelineInput): AuditTimeline {
     });
   } else {
     const blocked = decision.decision === 'BLOCK';
+    const reasonSummary =
+      decision.reasonCodes.length > 0
+        ? decision.reasonCodes.join(', ')
+        : `Policy v${decision.policyVersion}`;
+    const trustSummary = formatTrustEvidenceSummary(decision.trustEvidence);
     steps.push({
       id: AuditStepIds.PREFLIGHT,
       state: blocked ? AuditStepStates.FAILED : AuditStepStates.DONE,
       title: `Preflight: ${decision.decision}`,
       occurredAt: decision.evaluatedAt,
-      summary:
-        decision.reasonCodes.length > 0
-          ? decision.reasonCodes.join(', ')
-          : `Policy v${decision.policyVersion}`,
+      summary: trustSummary
+        ? `${reasonSummary}. Trust: ${trustSummary}`
+        : reasonSummary,
     });
   }
 
@@ -285,4 +291,18 @@ function receiptSummary(
     parts.push(receipt.anchorDetail ?? 'anchor failed');
   }
   return parts.join(' · ');
+}
+
+function formatTrustEvidenceSummary(
+  trust: ProviderTrustSnapshot | null | undefined,
+): string | null {
+  if (!trust) {
+    return null;
+  }
+  return [
+    `admin=${trust.adminVerified ? 'yes' : 'no'}`,
+    `ownership=${trust.ownershipBound ? 'bound' : 'unbound'}`,
+    `settled=${trust.settledCount}`,
+    `failed=${trust.failedCount}`,
+  ].join(', ');
 }

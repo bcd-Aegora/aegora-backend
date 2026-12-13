@@ -6,8 +6,11 @@ import { InMemoryAgentRepository } from '../agents/infrastructure/in-memory-agen
 import { RecordingChainSyncAdapter } from '../chain-sync/infrastructure/recording-chain-sync.adapter';
 import { InMemoryWorkspaceAccess } from '../identity/in-memory-workspace-access';
 import { Decisions } from '../policies/domain/decision';
-import type { ProviderTrustSnapshot } from '../policies/domain/evaluate-policy';
-import type { RiskSnapshot } from '../policies/domain/evaluate-policy';
+import {
+  providerTrustSnapshot,
+  type ProviderTrustSnapshot,
+  type RiskSnapshot,
+} from '../policies/domain/evaluate-policy';
 import { ReasonCodes } from '../policies/domain/reason-codes';
 import { InMemoryPolicyRepository } from '../policies/infrastructure/in-memory-policy.repository';
 import { PoliciesService } from '../policies/policies.service';
@@ -30,7 +33,11 @@ class ControllableTrust implements TrustPort {
     if (this.delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     }
-    return { verified: this.verified };
+    return providerTrustSnapshot({
+      verified: this.verified,
+      adminVerified: this.verified,
+      ownershipBound: this.verified,
+    });
   }
 }
 

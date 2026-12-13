@@ -12,9 +12,40 @@ export type PolicyEvaluationRequest = {
   category: string | null;
 };
 
+/**
+ * Provider trust evidence profile used at preflight.
+ * Fail-closed gate is `verified`; other fields are audit/explainability evidence,
+ * not absolute guarantees of future delivery.
+ */
 export type ProviderTrustSnapshot = {
+  /** ACTIVE catalog provider with admin verification — policy fail-closed gate. */
   verified: boolean;
+  /** Workspace admin marked this provider verified in the catalog. */
+  adminVerified: boolean;
+  /** Successful settlements recorded for this provider/service key. */
+  settledCount: number;
+  /** Failed settlements recorded for this provider/service key. */
+  failedCount: number;
+  /**
+   * Catalog recipient binding present (non-empty payTo on an ACTIVE service).
+   * Workspace registry binding only — not a cryptographic ownership proof.
+   */
+  ownershipBound: boolean;
 };
+
+/** Empty/fail-closed evidence profile. */
+export function providerTrustSnapshot(
+  overrides: Partial<ProviderTrustSnapshot> = {},
+): ProviderTrustSnapshot {
+  return {
+    verified: false,
+    adminVerified: false,
+    settledCount: 0,
+    failedCount: 0,
+    ownershipBound: false,
+    ...overrides,
+  };
+}
 
 /** How many FAILED settlements in the lookback window trip REPEATED_FAILURES. */
 export const REPEATED_FAILURE_THRESHOLD = 3;

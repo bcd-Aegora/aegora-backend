@@ -4,7 +4,9 @@ import { ProvidersService } from '../../providers/providers.service';
 import type { ProviderTrustLookup, TrustPort } from '../ports/trust.port';
 
 /**
- * Catalog-backed trust: `providers.verified` + ACTIVE status.
+ * Catalog-backed trust evidence profile:
+ * admin verification (`providers.verified` + ACTIVE), settlement metrics,
+ * and catalog recipient binding (`payTo`).
  * Unknown / paused / revoked providers fail closed as unverified.
  */
 @Injectable()

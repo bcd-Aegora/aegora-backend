@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
+import { providerTrustSnapshot } from '../../src/modules/policies/domain/evaluate-policy';
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { AgentsService } from '../../src/modules/agents/agents.service';
 import { PrismaAgentRepository } from '../../src/modules/agents/infrastructure/prisma-agent.repository';
@@ -53,7 +54,10 @@ describe('Releasing budget that can no longer be spent (database)', () => {
       agents,
       policies,
       new PrismaPreflightDecisionRepository(prisma),
-      { getProviderTrust: () => Promise.resolve({ verified: true }) },
+      {
+        getProviderTrust: () =>
+          Promise.resolve(providerTrustSnapshot({ verified: true })),
+      },
       new PrismaRiskAdapter(prisma),
       access,
       budget,

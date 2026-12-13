@@ -6,6 +6,7 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { Decisions, type Decision } from '../../policies/domain/decision';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
 import { noDecisions, type DecisionCounts } from '../domain/decision-counts';
+import { parseTrustEvidence } from '../domain/parse-trust-evidence';
 import type { PreflightResult } from '../domain/preflight-result';
 import type {
   PersistPreflightInput,
@@ -53,6 +54,7 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
         approvalId: row.approval?.id ?? null,
         evaluatedAt: row.decision.evaluatedAt.toISOString(),
         correlationId: row.correlationId,
+        trustEvidence: parseTrustEvidence(row.decision.trustEvidence),
       },
     };
   }
@@ -87,6 +89,7 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
                 policyHash: input.policyHash,
                 decision: input.decision,
                 reasonCodes: input.reasonCodes,
+                trustEvidence: input.trustEvidence,
                 evaluatedAt: input.evaluatedAt,
               },
             },
@@ -143,6 +146,7 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
         approvalId: created.approvalId,
         evaluatedAt: decision.evaluatedAt.toISOString(),
         correlationId: created.paymentRequest.correlationId,
+        trustEvidence: parseTrustEvidence(decision.trustEvidence),
       };
     } catch (error) {
       if (

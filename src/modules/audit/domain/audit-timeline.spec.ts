@@ -31,6 +31,13 @@ describe('buildAuditTimeline', () => {
         policyVersion: 1,
         policyHash: 'ph',
         evaluatedAt: new Date('2026-11-12T10:00:01.000Z'),
+        trustEvidence: {
+          verified: true,
+          adminVerified: true,
+          settledCount: 2,
+          failedCount: 0,
+          ownershipBound: true,
+        },
       },
       approval: null,
       transaction: {
@@ -61,6 +68,9 @@ describe('buildAuditTimeline', () => {
       [AuditStepIds.RECEIPT, AuditStepStates.DONE],
     ]);
     expect(timeline.decision).toBe(Decisions.ALLOW);
+    expect(
+      timeline.steps.find((s) => s.id === AuditStepIds.PREFLIGHT)?.summary,
+    ).toContain('Trust: admin=yes, ownership=bound, settled=2, failed=0');
   });
 
   it('marks BLOCK preflight as failed and skips payment/receipt', () => {

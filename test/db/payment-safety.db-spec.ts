@@ -9,6 +9,7 @@ import {
   Decisions,
   type Decision,
 } from '../../src/modules/policies/domain/decision';
+import { providerTrustSnapshot } from '../../src/modules/policies/domain/evaluate-policy';
 import { PrismaPolicyRepository } from '../../src/modules/policies/infrastructure/prisma-policy.repository';
 import { PrismaPreflightDecisionRepository } from '../../src/modules/preflight/infrastructure/prisma-preflight-decision.repository';
 import { PrismaRiskAdapter } from '../../src/modules/preflight/infrastructure/prisma-risk.adapter';
@@ -88,6 +89,7 @@ describe('Payment safety queries (database)', () => {
       decision,
       reasonCodes: [],
       evaluatedAt: new Date(),
+      trustEvidence: providerTrustSnapshot(),
       approvalExpiresAt:
         decision === Decisions.REVIEW
           ? new Date(Date.now() + 60 * 60 * 1000)
