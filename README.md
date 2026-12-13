@@ -91,9 +91,9 @@ Transaction outcomes:
 
 - `SETTLED`: the vault transferred the amount.
 - `FAILED`: the chain shows nothing was paid (for example, the vault balance was too low). The budget is released.
-- `UNCERTAIN`: the outcome could not be read. The budget stays held, and nothing retries it automatically.
+- `UNCERTAIN`: the outcome could not be read. The budget stays held until reconciliation reads the outcome from the chain. It never retries the payment.
 
-To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays. A used authorization becomes `SETTLED`. A revoked one, or one past its expiry by block time, becomes `FAILED`. Anything else is left as it is. Nothing calls this endpoint automatically. The stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
+To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays. A used authorization becomes `SETTLED`. A revoked one, or one past its expiry by block time, becomes `FAILED`. Anything else is left as it is. The API also does this itself every minute for payments unfinished for more than 2 minutes. The stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
 
 ### Agent vault view
 

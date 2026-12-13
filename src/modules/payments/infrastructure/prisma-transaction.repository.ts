@@ -49,6 +49,26 @@ export class PrismaTransactionRepository implements TransactionRepository {
     return rows.map(toRecord);
   }
 
+  async listUnfinished(input: {
+    submittedBefore: Date;
+    createdAfter: Date | null;
+    limit: number;
+  }): Promise<TransactionRecord[]> {
+    const rows = await this.prisma.transaction.findMany({
+      where: {
+        status: { in: ['SUBMITTED', 'UNCERTAIN'] },
+        submittedAt: { lte: input.submittedBefore },
+        ...(input.createdAfter
+          ? { createdAt: { gt: input.createdAfter } }
+          : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      take: input.limit,
+      include: decisionInclude,
+    });
+    return rows.map(toRecord);
+  }
+
   async create(input: CreateTransactionInput): Promise<TransactionRecord> {
     try {
       const row = await this.prisma.transaction.create({

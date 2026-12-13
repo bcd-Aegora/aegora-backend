@@ -1,3 +1,4 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChainSyncModule } from '../chain-sync/chain-sync.module';
@@ -31,6 +32,11 @@ import { ChainSyncVaultRefill } from './infrastructure/vault-refill.adapter';
 import { VaultPaymentAdapter } from './infrastructure/vault-payment.adapter';
 import { VaultV2PaymentAdapter } from './infrastructure/vault-v2-payment.adapter';
 import { X402SandboxPaymentAdapter } from './infrastructure/x402-sandbox-payment.adapter';
+import {
+  PAYMENT_RECONCILE_QUEUE,
+  PaymentReconcileProcessor,
+  PaymentReconcileScheduler,
+} from './payment-reconcile';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 import { APPROVAL_EVIDENCE_READER } from './ports/approval-evidence.port';
@@ -62,10 +68,13 @@ import { WalletsModule } from '../wallets/wallets.module';
     AgentsModule,
     PoliciesModule,
     PreflightModule,
+    BullModule.registerQueue({ name: PAYMENT_RECONCILE_QUEUE }),
   ],
   controllers: [PaymentsController],
   providers: [
     PaymentsService,
+    PaymentReconcileScheduler,
+    PaymentReconcileProcessor,
     PrismaApprovalEvidenceReader,
     {
       provide: APPROVAL_EVIDENCE_READER,

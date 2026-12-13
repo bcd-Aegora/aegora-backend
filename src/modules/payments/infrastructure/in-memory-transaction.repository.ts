@@ -43,6 +43,25 @@ export class InMemoryTransactionRepository implements TransactionRepository {
       .map(clone);
   }
 
+  async listUnfinished(input: {
+    submittedBefore: Date;
+    createdAfter: Date | null;
+    limit: number;
+  }): Promise<TransactionRecord[]> {
+    return [...this.byId.values()]
+      .filter(
+        (row) =>
+          (row.status === TransactionStatuses.SUBMITTED ||
+            row.status === TransactionStatuses.UNCERTAIN) &&
+          row.submittedAt !== null &&
+          row.submittedAt <= input.submittedBefore &&
+          (!input.createdAfter || row.createdAt > input.createdAfter),
+      )
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, input.limit)
+      .map(clone);
+  }
+
   async create(input: CreateTransactionInput): Promise<TransactionRecord> {
     const existing = this.byPaymentRequestId.get(input.paymentRequestId);
     if (existing) {
