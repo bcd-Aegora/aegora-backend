@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { providerTrustSnapshot } from '../src/modules/policies/domain/evaluate-policy';
 import { configureApp } from '../src/app/http/configure-app';
 import { ErrorCodes } from '../src/app/errors/error-codes';
 import { AgentsController } from '../src/modules/agents/agents.controller';
@@ -446,7 +447,7 @@ describe('Payments API (e2e)', () => {
 
     const trust = jest
       .spyOn(app.get(StubTrustAdapter), 'getProviderTrust')
-      .mockResolvedValue({ verified: false });
+      .mockResolvedValue(providerTrustSnapshot());
 
     await request(app.getHttpServer())
       .post('/v1/payments/settle')

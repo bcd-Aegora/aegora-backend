@@ -11,7 +11,8 @@ export class ProviderTrustEvidenceDto {
   verified!: boolean;
 
   @ApiProperty({
-    description: 'Workspace admin marked this provider verified in the catalog.',
+    description:
+      'Workspace admin marked this provider verified in the catalog.',
   })
   adminVerified!: boolean;
 

@@ -4338,8 +4338,9 @@
             "nullable": true
           },
           "trustEvidence": {
-            "description": "Provider trust evidence profile snapshotted at decision time (null on legacy rows).",
             "nullable": true,
+            "description": "Provider trust evidence profile snapshotted at decision time (null on legacy rows).",
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ProviderTrustEvidenceDto"
@@ -4357,8 +4358,7 @@
           "policyHash",
           "approvalId",
           "evaluatedAt",
-          "correlationId",
-          "trustEvidence"
+          "correlationId"
         ]
       },
       "CreateProviderDto": {

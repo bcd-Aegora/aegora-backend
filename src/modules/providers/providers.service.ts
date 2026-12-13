@@ -335,8 +335,7 @@ export class ProvidersService {
     }
     const adminVerified = provider.verified;
     return providerTrustSnapshot({
-      verified:
-        provider.status === ProviderStatuses.ACTIVE && adminVerified,
+      verified: provider.status === ProviderStatuses.ACTIVE && adminVerified,
       adminVerified,
       settledCount,
       failedCount,
