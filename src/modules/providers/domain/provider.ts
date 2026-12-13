@@ -19,6 +19,9 @@ export type PaidServiceRecord = {
   payTo: string;
   network: string;
   category: string | null;
+  /** x402 endpoint; null for services paid directly. */
+  endpointUrl: string | null;
+  maxPriceBaseUnits: string | null;
   status: ServiceStatus;
   createdAt: Date;
   updatedAt: Date;

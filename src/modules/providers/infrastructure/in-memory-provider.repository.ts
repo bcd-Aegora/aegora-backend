@@ -110,6 +110,8 @@ export class InMemoryProviderRepository implements ProviderRepository {
       payTo: input.payTo.toLowerCase(),
       network: input.network,
       category: input.category ?? null,
+      endpointUrl: input.endpointUrl ?? null,
+      maxPriceBaseUnits: input.maxPriceBaseUnits ?? null,
       status: ServiceStatuses.ACTIVE,
       createdAt: now,
       updatedAt: now,

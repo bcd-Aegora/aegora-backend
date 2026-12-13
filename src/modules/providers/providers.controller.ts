@@ -79,6 +79,8 @@ export class ProvidersController {
       payTo: body.payTo,
       network: body.network,
       category: body.category,
+      endpointUrl: body.endpointUrl,
+      maxPriceBaseUnits: body.maxPriceBaseUnits,
     });
     return toPaidServiceResponse(row);
   }

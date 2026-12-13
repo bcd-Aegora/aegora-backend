@@ -14,6 +14,8 @@ export const WorkspacePermissions = {
   PAYMENTS_EXECUTE: 'payments:execute',
   PROVIDERS_READ: 'providers:read',
   PROVIDERS_WRITE: 'providers:write',
+  /** Create or resume a service Aegora pays through a URL. OWNER and ADMIN only. */
+  PROVIDERS_WRITE_URL_SERVICE: 'providers:write-url-service',
   MEMBERS_READ: 'members:read',
   MEMBERS_WRITE: 'members:write',
   /** See and retry failed on-chain Registry sync jobs (ADR-0017). OWNER and ADMIN only. */
@@ -49,6 +51,7 @@ const ALL_READ_WRITE_LIFECYCLE: readonly WorkspacePermission[] = [
   WorkspacePermissions.MEMBERS_READ,
   WorkspacePermissions.MEMBERS_WRITE,
   WorkspacePermissions.CHAIN_SYNC_MANAGE,
+  WorkspacePermissions.PROVIDERS_WRITE_URL_SERVICE,
 ];
 
 export const ROLE_PERMISSIONS: Record<
@@ -69,6 +72,7 @@ export const ROLE_PERMISSIONS: Record<
     WorkspacePermissions.PROVIDERS_WRITE,
     WorkspacePermissions.MEMBERS_READ,
     WorkspacePermissions.CHAIN_SYNC_MANAGE,
+    WorkspacePermissions.PROVIDERS_WRITE_URL_SERVICE,
   ],
   DEVELOPER: [
     WorkspacePermissions.AGENTS_READ,
