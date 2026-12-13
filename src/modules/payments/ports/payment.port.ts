@@ -33,6 +33,12 @@ export type PaymentOutcomeQuery = {
   amountBaseUnits: string;
 };
 
+/** What the port is asked with: enough to tell which path paid. */
+export type RoutedOutcomeQuery = PaymentOutcomeQuery & {
+  workspaceId: string;
+  providerId: string;
+};
+
 export type PaymentPort = {
   execute(input: PaymentExecuteInput): Promise<PaymentExecuteResult>;
   /**
@@ -40,5 +46,7 @@ export type PaymentPort = {
    * `UNKNOWN` while it can still go either way. Absent when the adapter keeps
    * no record to ask.
    */
-  findOutcome?(query: PaymentOutcomeQuery): Promise<PaymentExecuteResult>;
+  findOutcome?(query: RoutedOutcomeQuery): Promise<PaymentExecuteResult>;
+  /** False when this payment's path keeps no record. Absent means yes. */
+  canReconcile?(query: RoutedOutcomeQuery): Promise<boolean>;
 };

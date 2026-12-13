@@ -490,11 +490,7 @@ export class PaymentsService {
       );
     }
 
-    const result = await this.payments.findOutcome!({
-      paymentRequestId: row.paymentRequestId,
-      agentId: row.agentId,
-      amountBaseUnits: row.amountBaseUnits,
-    });
+    const result = await this.payments.findOutcome!(outcomeQuery(row));
     if (result.outcome === 'UNKNOWN') {
       return this.withDecisionEvidence(row, context);
     }
@@ -809,4 +805,14 @@ export class PaymentsService {
       409,
     );
   }
+}
+
+function outcomeQuery(row: TransactionRecord) {
+  return {
+    workspaceId: row.workspaceId,
+    providerId: row.providerId,
+    paymentRequestId: row.paymentRequestId,
+    agentId: row.agentId,
+    amountBaseUnits: row.amountBaseUnits,
+  };
 }
