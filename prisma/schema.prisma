@@ -552,8 +552,38 @@ model WorkspaceWebhook {
   createdBySubject     String   @map("created_by_subject")
   createdAt            DateTime @default(now()) @map("created_at")
 
+  deliveries WebhookDelivery[]
+
   @@index([workspaceId, active])
   @@map("workspace_webhooks")
+}
+
+/// One event queued for one endpoint. Kept 30 days.
+model WebhookDelivery {
+  id             String                @id @default(cuid())
+  webhookId      String                @map("webhook_id")
+  workspaceId    String                @map("workspace_id")
+  event          String
+  /// The exact JSON body, so every retry sends the same bytes.
+  body           String
+  status         WebhookDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  lastStatusCode Int?                  @map("last_status_code")
+  lastError      String?               @map("last_error")
+  nextAttemptAt  DateTime              @map("next_attempt_at")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  deliveredAt    DateTime?             @map("delivered_at")
+  webhook        WorkspaceWebhook      @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([webhookId, createdAt])
+  @@map("webhook_deliveries")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
 }
 
 /// Active EOA wallet linked by a human user for EIP-712 REVIEW approvals (ADR-0018).

@@ -11,6 +11,12 @@ import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { WebhookEventType } from './dto/webhook.dto';
 import { deliverSignedWebhook } from './webhook-delivery';
 import {
+  DELIVERY_LEASE_MS,
+  DELIVERY_RETENTION_MS,
+  MAX_DELIVERY_ATTEMPTS,
+  RETRY_DELAYS_MS,
+} from './webhook-retry.constants';
+import {
   decryptSigningSecret,
   encryptSigningSecret,
   WEBHOOK_SECRET_KEY,
@@ -35,6 +41,41 @@ export type WebhookSummary = {
 export type CreatedWebhook = WebhookSummary & {
   signingSecret: string;
 };
+
+type StoredDelivery = {
+  id: string;
+  webhookId: string;
+  workspaceId: string;
+  event: string;
+  body: string;
+  status: string;
+  attempts: number;
+  lastStatusCode: number | null;
+  lastError: string | null;
+  nextAttemptAt: Date;
+  createdAt: Date;
+  deliveredAt: Date | null;
+};
+
+export type DeliverySummary = Omit<
+  StoredDelivery,
+  'body' | 'workspaceId' | 'webhookId'
+>;
+
+/** The body is left out: it carries payment details the list does not need. */
+function toDeliverySummary(row: StoredDelivery): DeliverySummary {
+  return {
+    id: row.id,
+    event: row.event,
+    status: row.status,
+    attempts: row.attempts,
+    lastStatusCode: row.lastStatusCode,
+    lastError: row.lastError,
+    nextAttemptAt: row.nextAttemptAt,
+    createdAt: row.createdAt,
+    deliveredAt: row.deliveredAt,
+  };
+}
 
 /**
  * Reads a rejection reason without `instanceof Error`, which fails for errors
@@ -232,9 +273,9 @@ export class WebhooksService {
   }
 
   /**
-   * Best-effort fan-out of a signed webhook event to all active workspace
-   * endpoints subscribed to `event`. Never throws into the caller's flow.
-   * Endpoints whose secret cannot be opened are skipped, never sent unsigned.
+   * Records one delivery per subscribed endpoint and makes the first attempt.
+   * Failures are retried by {@link retryDue}. Endpoints whose secret cannot be
+   * opened are never sent unsigned.
    */
   async dispatchEvent(
     workspaceId: string,
@@ -251,7 +292,6 @@ export class WebhooksService {
     });
     if (hooks.length === 0) return;
 
-    const timestamp = String(Math.floor(Date.now() / 1000));
     const body = JSON.stringify({
       event,
       workspaceId,
@@ -259,34 +299,206 @@ export class WebhooksService {
       data: payload,
     });
 
-    await Promise.allSettled(
+    const outcomes = await Promise.allSettled(
       hooks.map(async (hook) => {
-        const secret = this.openSigningSecret(hook);
-        if (!secret) {
-          this.logger.warn(
-            `Skipping webhook ${hook.id}: signing secret unavailable`,
-          );
-          return;
-        }
-        try {
-          await deliverSignedWebhook({
-            url: hook.url,
-            headers: {
-              'content-type': 'application/json',
-              'x-aegora-signature': signWebhookPayload(secret, timestamp, body),
-              'x-aegora-event': event,
-            },
+        const delivery = await this.prisma.webhookDelivery.create({
+          data: {
+            webhookId: hook.id,
+            workspaceId,
+            event,
             body,
-            policy: this.urlPolicy,
-          });
-        } catch (error) {
-          // Log the reason only. The URL can carry tokens, so it is omitted.
-          this.logger.warn(
-            `Webhook ${hook.id} delivery failed: ${errorMessage(error)}`,
-          );
-        }
+            // Already claimed, so the sweep does not race this first attempt.
+            nextAttemptAt: new Date(Date.now() + DELIVERY_LEASE_MS),
+          },
+        });
+        await this.attempt(delivery, hook);
       }),
     );
+    this.warnRejected(outcomes);
+  }
+
+  /** Sends every delivery whose retry time has come. */
+  async retryDue(now: Date): Promise<void> {
+    await this.prisma.webhookDelivery.deleteMany({
+      where: {
+        createdAt: { lt: new Date(now.getTime() - DELIVERY_RETENTION_MS) },
+      },
+    });
+    const due = await this.prisma.webhookDelivery.findMany({
+      where: { status: 'PENDING', nextAttemptAt: { lte: now } },
+      orderBy: { nextAttemptAt: 'asc' },
+      take: 50,
+    });
+
+    const outcomes = await Promise.allSettled(
+      due.map(async (delivery) => {
+        // Only one worker wins this, so a delivery is not sent twice at once.
+        const claimed = await this.prisma.webhookDelivery.updateMany({
+          where: {
+            id: delivery.id,
+            status: 'PENDING',
+            nextAttemptAt: { lte: now },
+          },
+          data: {
+            nextAttemptAt: new Date(now.getTime() + DELIVERY_LEASE_MS),
+          },
+        });
+        if (claimed.count !== 1) return;
+        const hook = await this.prisma.workspaceWebhook.findFirst({
+          where: { id: delivery.webhookId, workspaceId: delivery.workspaceId },
+        });
+        if (!hook || !hook.active) {
+          await this.giveUp(delivery.id, 'webhook is no longer active');
+          return;
+        }
+        await this.attempt(delivery, hook);
+      }),
+    );
+    this.warnRejected(outcomes);
+  }
+
+  async listDeliveries(
+    workspaceId: string,
+    actorSubject: string,
+    webhookId: string,
+  ): Promise<DeliverySummary[]> {
+    await this.workspaceAccess.assertCan(
+      actorSubject,
+      workspaceId,
+      WorkspacePermissions.PROVIDERS_READ,
+    );
+    const rows = await this.prisma.webhookDelivery.findMany({
+      where: { workspaceId, webhookId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return rows.map(toDeliverySummary);
+  }
+
+  async redeliver(
+    workspaceId: string,
+    actorSubject: string,
+    webhookId: string,
+    deliveryId: string,
+  ): Promise<DeliverySummary> {
+    await this.workspaceAccess.assertCan(
+      actorSubject,
+      workspaceId,
+      WorkspacePermissions.PROVIDERS_WRITE,
+    );
+    const notFound = () =>
+      new AppError(
+        ErrorCodes.NOT_FOUND,
+        'No failed delivery to send again',
+        404,
+      );
+    const hook = await this.prisma.workspaceWebhook.findFirst({
+      where: { id: webhookId, workspaceId },
+    });
+    if (!hook) throw notFound();
+
+    const where = { id: deliveryId, webhookId, workspaceId };
+    const claimed = await this.prisma.webhookDelivery.updateMany({
+      where: { ...where, status: 'FAILED' },
+      data: {
+        status: 'PENDING',
+        attempts: 0,
+        nextAttemptAt: new Date(Date.now() + DELIVERY_LEASE_MS),
+      },
+    });
+    if (claimed.count !== 1) throw notFound();
+
+    const delivery = await this.prisma.webhookDelivery.findFirst({ where });
+    if (!delivery) throw notFound();
+    return toDeliverySummary(await this.attempt(delivery, hook));
+  }
+
+  /** One signed POST of a stored delivery, then records what happened. */
+  private async attempt(
+    delivery: StoredDelivery,
+    hook: StoredWebhook,
+  ): Promise<StoredDelivery> {
+    const secret = this.openSigningSecret(hook);
+    if (!secret) {
+      this.logger.warn(
+        `Not sending webhook ${hook.id}: signing secret unavailable`,
+      );
+      return this.giveUp(delivery.id, 'signing secret unavailable');
+    }
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    let statusCode: number | null = null;
+    let failure: string | null = null;
+    try {
+      ({ statusCode } = await deliverSignedWebhook({
+        url: hook.url,
+        headers: {
+          'content-type': 'application/json',
+          'x-aegora-signature': signWebhookPayload(
+            secret,
+            timestamp,
+            delivery.body,
+          ),
+          'x-aegora-event': delivery.event,
+          // The same on every retry, so receivers can ignore repeats.
+          'x-aegora-delivery': delivery.id,
+        },
+        body: delivery.body,
+        policy: this.urlPolicy,
+      }));
+      if (statusCode < 200 || statusCode >= 300) {
+        failure = `HTTP ${statusCode}`;
+      }
+    } catch (error) {
+      // Our own messages name no URL; anything else could.
+      const message = errorMessage(error);
+      failure = /timed out|blocked address/.test(message)
+        ? message
+        : 'network error';
+    }
+
+    const attempts = delivery.attempts + 1;
+    const delay = RETRY_DELAYS_MS[attempts - 1];
+    const status = !failure
+      ? 'DELIVERED'
+      : attempts >= MAX_DELIVERY_ATTEMPTS
+        ? 'FAILED'
+        : 'PENDING';
+    if (failure) {
+      this.logger.warn(
+        `Webhook ${hook.id} delivery ${delivery.id} attempt ${attempts} failed: ${failure}`,
+      );
+    }
+    return this.prisma.webhookDelivery.update({
+      where: { id: delivery.id },
+      data: {
+        status,
+        attempts,
+        lastStatusCode: statusCode,
+        lastError: failure,
+        deliveredAt: failure ? null : new Date(),
+        ...(status === 'PENDING'
+          ? { nextAttemptAt: new Date(Date.now() + delay) }
+          : {}),
+      },
+    });
+  }
+
+  private giveUp(id: string, reason: string): Promise<StoredDelivery> {
+    return this.prisma.webhookDelivery.update({
+      where: { id },
+      data: { status: 'FAILED', lastError: reason },
+    });
+  }
+
+  private warnRejected(outcomes: PromiseSettledResult<unknown>[]): void {
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') {
+        this.logger.warn(
+          `Webhook delivery bookkeeping failed: ${errorMessage(outcome.reason)}`,
+        );
+      }
+    }
   }
 
   private requireSigningSecret(row: StoredWebhook): string {

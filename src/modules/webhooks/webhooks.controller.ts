@@ -23,9 +23,14 @@ import {
 import {
   CreatedWebhookDto,
   CreateWebhookDto,
+  WebhookDeliveryDto,
   WebhookSummaryDto,
 } from './dto/webhook.dto';
-import { WebhooksService, type WebhookSummary } from './webhooks.service';
+import {
+  WebhooksService,
+  type DeliverySummary,
+  type WebhookSummary,
+} from './webhooks.service';
 
 function toDto(row: WebhookSummary): WebhookSummaryDto {
   return {
@@ -35,6 +40,16 @@ function toDto(row: WebhookSummary): WebhookSummaryDto {
     secretPrefix: row.secretPrefix,
     active: row.active,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toDeliveryDto(row: DeliverySummary): WebhookDeliveryDto {
+  return {
+    ...row,
+    nextAttemptAt:
+      row.status === 'PENDING' ? row.nextAttemptAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    deliveredAt: row.deliveredAt?.toISOString() ?? null,
   };
 }
 
@@ -83,6 +98,39 @@ export class WebhooksController {
       workspace.userSubject,
     );
     return rows.map(toDto);
+  }
+
+  @Get(':id/deliveries')
+  @ApiOperation({ summary: 'Latest 20 deliveries for a webhook' })
+  @ApiOkResponse({ type: WebhookDeliveryDto, isArray: true })
+  async deliveries(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<WebhookDeliveryDto[]> {
+    const rows = await this.webhooks.listDeliveries(
+      workspace.workspaceId,
+      workspace.userSubject,
+      id,
+    );
+    return rows.map(toDeliveryDto);
+  }
+
+  @Post(':id/deliveries/:deliveryId/retry')
+  @ApiOperation({ summary: 'Send a failed delivery again' })
+  @ApiOkResponse({ type: WebhookDeliveryDto })
+  async retry(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+    @Param('deliveryId') deliveryId: string,
+  ): Promise<WebhookDeliveryDto> {
+    return toDeliveryDto(
+      await this.webhooks.redeliver(
+        workspace.workspaceId,
+        workspace.userSubject,
+        id,
+        deliveryId,
+      ),
+    );
   }
 
   @Delete(':id')

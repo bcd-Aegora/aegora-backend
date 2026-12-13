@@ -57,3 +57,32 @@ export class CreatedWebhookDto extends WebhookSummaryDto {
   })
   signingSecret!: string;
 }
+
+export class WebhookDeliveryDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  event!: string;
+
+  @ApiProperty({ enum: ['PENDING', 'DELIVERED', 'FAILED'] })
+  status!: string;
+
+  @ApiProperty()
+  attempts!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  lastStatusCode!: number | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastError!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  nextAttemptAt!: string | null;
+
+  @ApiProperty()
+  createdAt!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  deliveredAt!: string | null;
+}
