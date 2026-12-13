@@ -3019,12 +3019,31 @@
             "items": {
               "$ref": "#/components/schemas/OpsUncertainPaymentDto"
             }
+          },
+          "stuckSubmitted": {
+            "type": "number"
           }
         },
         "required": [
           "windowHours",
           "byStatus",
-          "uncertain"
+          "uncertain",
+          "stuckSubmitted"
+        ]
+      },
+      "OpsWebhooksDto": {
+        "type": "object",
+        "properties": {
+          "failed": {
+            "type": "number"
+          },
+          "retrying": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "failed",
+          "retrying"
         ]
       },
       "OpsStatusResponseDto": {
@@ -3063,6 +3082,9 @@
           },
           "payments": {
             "$ref": "#/components/schemas/OpsPaymentsDto"
+          },
+          "webhooks": {
+            "$ref": "#/components/schemas/OpsWebhooksDto"
           }
         },
         "required": [
@@ -3072,7 +3094,8 @@
           "dependencies",
           "chain",
           "chainSync",
-          "payments"
+          "payments",
+          "webhooks"
         ]
       },
       "AgentVaultOnChainDto": {

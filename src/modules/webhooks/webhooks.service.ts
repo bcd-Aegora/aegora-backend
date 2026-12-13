@@ -9,6 +9,7 @@ import {
 } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
 import type { WebhookEventType } from './dto/webhook.dto';
+import { countWebhookAttempt } from '../../app/observability/metrics';
 import { deliverSignedWebhook } from './webhook-delivery';
 import {
   DELIVERY_LEASE_MS,
@@ -469,6 +470,7 @@ export class WebhooksService {
         `Webhook ${hook.id} delivery ${delivery.id} attempt ${attempts} failed: ${failure}`,
       );
     }
+    countWebhookAttempt(status);
     return this.prisma.webhookDelivery.update({
       where: { id: delivery.id },
       data: {

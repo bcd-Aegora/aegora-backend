@@ -139,6 +139,17 @@ export class OpsPaymentsDto {
     description: 'UNCERTAIN payments of any age, newest first (at most 10)',
   })
   uncertain!: OpsUncertainPaymentDto[];
+
+  @ApiProperty()
+  stuckSubmitted!: number;
+}
+
+export class OpsWebhooksDto {
+  @ApiProperty()
+  failed!: number;
+
+  @ApiProperty()
+  retrying!: number;
 }
 
 export class OpsStatusResponseDto {
@@ -162,6 +173,9 @@ export class OpsStatusResponseDto {
 
   @ApiProperty({ type: OpsPaymentsDto })
   payments!: OpsPaymentsDto;
+
+  @ApiProperty({ type: OpsWebhooksDto })
+  webhooks!: OpsWebhooksDto;
 }
 
 export function toOpsStatusResponse(status: OpsStatus): OpsStatusResponseDto {
@@ -207,6 +221,8 @@ export function toOpsStatusResponse(status: OpsStatus): OpsStatusResponseDto {
         ...p,
         createdAt: p.createdAt.toISOString(),
       })),
+      stuckSubmitted: status.payments.stuckSubmitted,
     },
+    webhooks: status.webhooks,
   };
 }

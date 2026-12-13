@@ -55,8 +55,10 @@ describe('OpsStatusService', () => {
             UNCERTAIN: 0,
           },
           uncertain: [],
+          stuckSubmitted: 0,
         };
       },
+      webhooks: async () => ({ failed: 0, retrying: 0 }),
     };
     service = new OpsStatusService(
       access,
