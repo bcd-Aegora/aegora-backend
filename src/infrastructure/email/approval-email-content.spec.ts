@@ -1,4 +1,5 @@
-import { buildApprovalText, formatAmount } from './approval-email-content';
+import { formatAmount } from '../../modules/payments/domain/format-amount';
+import { buildApprovalText } from './approval-email-content';
 
 describe('approval email content', () => {
   it('shows USDC with 6 decimals', () => {

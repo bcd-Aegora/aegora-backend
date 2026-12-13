@@ -1,21 +1,9 @@
 import type { ApprovalEmail } from '../../modules/approvals/ports/approval-email.port';
+import { formatAmount } from '../../modules/payments/domain/format-amount';
 import { sanitizeWorkspaceName } from './invite-email-content';
 
 // Fixed subject on purpose: no user-controlled text.
 export const APPROVAL_SUBJECT = 'A payment is waiting for your approval';
-
-const USDC_DECIMALS = 6;
-
-/** String arithmetic only: money never goes through a JS number. */
-export function formatAmount(baseUnits: string, asset: string): string {
-  if (asset !== 'USDC' || !/^\d+$/.test(baseUnits)) {
-    return `${baseUnits} base units of ${asset}`;
-  }
-  const padded = baseUnits.padStart(USDC_DECIMALS + 1, '0');
-  const whole = padded.slice(0, -USDC_DECIMALS);
-  const fraction = padded.slice(-USDC_DECIMALS).replace(/0+$/, '');
-  return `${fraction ? `${whole}.${fraction}` : whole} ${asset}`;
-}
 
 export function approvalsUrl(consoleBaseUrl: string): string {
   return `${consoleBaseUrl.trim().replace(/\/+$/, '')}/approvals`;
