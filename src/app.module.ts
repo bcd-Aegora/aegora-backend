@@ -28,6 +28,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { ReceiptsModule } from './modules/receipts/receipts.module';
 import { RiskModule } from './modules/risk/risk.module';
 import { WalletsModule } from './modules/wallets/wallets.module';
+import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { WalletsModule } from './modules/wallets/wallets.module';
     AuditModule,
     RiskModule,
     DevModule,
+    WebhooksModule,
   ],
   providers: [
     {
