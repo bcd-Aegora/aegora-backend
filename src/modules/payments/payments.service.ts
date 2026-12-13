@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
+import { countPayment } from '../../app/observability/metrics';
 import {
   APPROVAL_REPOSITORY,
   type ApprovalRepository,
@@ -362,6 +363,7 @@ export class PaymentsService {
       if (!uncertain) {
         return this.finishedElsewhere(submitted.id, context);
       }
+      countPayment('UNCERTAIN');
       this.logger.warn(
         formatGovernanceEvent({
           event: 'payment.uncertain',
@@ -598,6 +600,9 @@ export class PaymentsService {
       });
     }
 
+    countPayment(
+      nextStatus === TransactionStatuses.SETTLED ? 'SETTLED' : 'FAILED',
+    );
     this.logger.log(
       formatGovernanceEvent({
         event:

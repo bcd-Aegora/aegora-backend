@@ -47,6 +47,7 @@ const quietSync: OpsChainSyncSummary = {
 const quietPayments: OpsPaymentSummary = {
   byStatus: { CREATED: 0, SUBMITTED: 0, SETTLED: 3, FAILED: 0, UNCERTAIN: 0 },
   uncertain: [],
+  stuckSubmitted: 0,
 };
 
 const input = (
@@ -59,6 +60,7 @@ const input = (
   chain: healthyChain(),
   chainSync: quietSync,
   payments: quietPayments,
+  webhooks: { failed: 0, retrying: 0 },
   ...overrides,
 });
 
@@ -205,6 +207,19 @@ describe('assessOpsStatus', () => {
       'CHAIN_SYNC_FAILED',
       'CHAIN_SYNC_STUCK',
       'PAYMENTS_FAILED',
+    ]);
+  });
+
+  it('warns about payments stuck in SUBMITTED', () => {
+    expect(
+      codes(input({ payments: { ...quietPayments, stuckSubmitted: 2 } })),
+    ).toEqual(['PAYMENTS_STUCK']);
+  });
+
+  it('warns about webhooks that gave up, not ones still retrying', () => {
+    expect(codes(input({ webhooks: { failed: 0, retrying: 3 } }))).toEqual([]);
+    expect(codes(input({ webhooks: { failed: 1, retrying: 0 } }))).toEqual([
+      'WEBHOOKS_FAILED',
     ]);
   });
 

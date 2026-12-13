@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
+import { countDecision } from '../../app/observability/metrics';
 import { AgentsService } from '../agents/agents.service';
 import {
   APPROVAL_ALERTS,
@@ -287,6 +288,7 @@ export class PreflightService {
         });
     }
 
+    countDecision(result.decision);
     this.logger.log(
       formatGovernanceEvent({
         event: 'preflight.evaluated',

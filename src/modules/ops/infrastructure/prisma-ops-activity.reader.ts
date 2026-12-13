@@ -4,6 +4,7 @@ import type {
   OpsActivityReader,
   OpsChainSyncSummary,
   OpsPaymentSummary,
+  OpsWebhookSummary,
 } from '../ports/ops-activity.reader';
 
 /** Matches the chain-sync recovery view: open jobs untouched this long are stuck. */
@@ -54,8 +55,12 @@ export class PrismaOpsActivityReader implements OpsActivityReader {
     };
   }
 
-  async payments(workspaceId: string, since: Date): Promise<OpsPaymentSummary> {
-    const [counts, uncertain] = await Promise.all([
+  async payments(
+    workspaceId: string,
+    since: Date,
+    now: Date,
+  ): Promise<OpsPaymentSummary> {
+    const [counts, uncertain, stuckSubmitted] = await Promise.all([
       this.prisma.transaction.groupBy({
         by: ['status'],
         where: { workspaceId, createdAt: { gte: since } },
@@ -74,6 +79,13 @@ export class PrismaOpsActivityReader implements OpsActivityReader {
           createdAt: true,
         },
       }),
+      this.prisma.transaction.count({
+        where: {
+          workspaceId,
+          status: 'SUBMITTED',
+          submittedAt: { lt: new Date(now.getTime() - STUCK_JOB_MS) },
+        },
+      }),
     ]);
     const count = (status: string) =>
       counts.find((c) => c.status === status)?._count._all ?? 0;
@@ -86,6 +98,20 @@ export class PrismaOpsActivityReader implements OpsActivityReader {
         UNCERTAIN: count('UNCERTAIN'),
       },
       uncertain,
+      stuckSubmitted,
     };
+  }
+
+  async webhooks(workspaceId: string, since: Date): Promise<OpsWebhookSummary> {
+    const window = { workspaceId, createdAt: { gte: since } };
+    const [failed, retrying] = await Promise.all([
+      this.prisma.webhookDelivery.count({
+        where: { ...window, status: 'FAILED' },
+      }),
+      this.prisma.webhookDelivery.count({
+        where: { ...window, status: 'PENDING', attempts: { gt: 0 } },
+      }),
+    ]);
+    return { failed, retrying };
   }
 }

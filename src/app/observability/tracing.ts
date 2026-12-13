@@ -8,9 +8,16 @@ export async function startTelemetry(): Promise<void> {
     await import('@opentelemetry/auto-instrumentations-node');
   const { OTLPTraceExporter } =
     await import('@opentelemetry/exporter-trace-otlp-http');
+  const { OTLPMetricExporter } =
+    await import('@opentelemetry/exporter-metrics-otlp-http');
+  const { PeriodicExportingMetricReader } =
+    await import('@opentelemetry/sdk-metrics');
 
   const sdk = new NodeSDK({
     traceExporter: new OTLPTraceExporter(),
+    metricReaders: [
+      new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter() }),
+    ],
     instrumentations: [
       getNodeAutoInstrumentations({
         '@opentelemetry/instrumentation-fs': { enabled: false },

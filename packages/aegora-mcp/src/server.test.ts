@@ -22,7 +22,11 @@ async function connect(
   decision: 'ALLOW' | 'REVIEW' | 'BLOCK',
   settleStatus = 'SETTLED',
 ) {
-  const calls = { keys: [] as string[], settled: [] as string[] };
+  const calls = {
+    keys: [] as string[],
+    settled: [] as string[],
+    logs: [] as string[],
+  };
   const fake: PaymentClient = {
     preflight: (body) => {
       calls.keys.push(body.idempotencyKey);
@@ -63,7 +67,9 @@ async function connect(
       ),
   };
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createServer(readConfig(env), fake).connect(serverSide);
+  await createServer(readConfig(env), fake, (line) =>
+    calls.logs.push(line),
+  ).connect(serverSide);
   const client = new Client({ name: 'test', version: '1' });
   await client.connect(clientSide);
   const call = async (name: string, args: Record<string, unknown>) => {
@@ -75,6 +81,18 @@ async function connect(
 }
 
 describe('aegora MCP server', () => {
+  it('logs each call without the API key or the arguments', async () => {
+    const { call, calls } = await connect('ALLOW');
+    await call('request_payment', purchase);
+
+    assert.equal(calls.logs.length, 1);
+    const line = JSON.parse(calls.logs[0]) as Record<string, unknown>;
+    assert.equal(line.tool, 'request_payment');
+    assert.equal(line.paid, true);
+    assert.equal(line.paymentRequestId, 'prq_1');
+    assert.doesNotMatch(calls.logs[0], /agk_test|order-1|prov_demo/);
+  });
+
   it('pays an allowed request and reports the transaction hash', async () => {
     const { call, calls } = await connect('ALLOW');
 

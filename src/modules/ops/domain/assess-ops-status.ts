@@ -2,6 +2,7 @@ import type { ReadinessCheck } from '../../health/readiness.service';
 import type {
   OpsChainSyncSummary,
   OpsPaymentSummary,
+  OpsWebhookSummary,
 } from '../ports/ops-activity.reader';
 import type {
   OpsChainSnapshot,
@@ -43,6 +44,7 @@ export type OpsAssessmentInput = {
   chain: OpsChainSnapshot;
   chainSync: OpsChainSyncSummary;
   payments: OpsPaymentSummary;
+  webhooks: OpsWebhookSummary;
 };
 
 /**
@@ -137,7 +139,25 @@ export function assessOpsStatus(input: OpsAssessmentInput): {
       code: 'PAYMENTS_UNCERTAIN',
       title: `${input.payments.uncertain.length} payment(s) have an unknown outcome`,
       action:
-        'Do not pay them again. Open each in Payments and reconcile it against the chain.',
+        'Do not pay them again. The API checks the chain every minute; if one stays here, reconcile it from Payments.',
+    });
+  }
+  if (input.payments.stuckSubmitted > 0) {
+    issues.push({
+      severity: 'warning',
+      code: 'PAYMENTS_STUCK',
+      title: `${input.payments.stuckSubmitted} payment(s) have been submitted for over 5 minutes`,
+      action:
+        'Do not pay them again. Check the RPC and that the background worker is running.',
+    });
+  }
+  if (input.webhooks.failed > 0) {
+    issues.push({
+      severity: 'warning',
+      code: 'WEBHOOKS_FAILED',
+      title: `${input.webhooks.failed} webhook delivery(ies) gave up in the last 24 hours`,
+      action:
+        'Open Developers, check the endpoint under Deliveries, then send them again.',
     });
   }
   if (input.chainSync.failed > 0) {
