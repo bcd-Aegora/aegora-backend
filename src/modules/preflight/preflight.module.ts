@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 import { AgentsModule } from '../agents/agents.module';
+import { ApprovalAlertsModule } from '../approvals/approval-alerts.module';
 import { WorkspaceAccessModule } from '../identity/workspace-access.module';
 import { PoliciesModule } from '../policies/policies.module';
 import { ProvidersModule } from '../providers/providers.module';
@@ -23,6 +24,7 @@ import { TRUST_PORT } from './ports/trust.port';
     WorkspaceAccessModule,
     ProvidersModule,
     RiskModule,
+    ApprovalAlertsModule,
   ],
 
   controllers: [PreflightController],

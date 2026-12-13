@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { ArrayNotEmpty, IsArray, IsIn, IsString, IsUrl } from 'class-validator';
 
 export const WEBHOOK_EVENTS = [
+  'approval.requested',
   'approval.approved',
   'approval.rejected',
   'payment.settled',

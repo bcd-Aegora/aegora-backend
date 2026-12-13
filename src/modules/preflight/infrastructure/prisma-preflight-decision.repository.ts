@@ -128,6 +128,9 @@ export class PrismaPreflightDecisionRepository implements PreflightDecisionRepos
         return { paymentRequest, approvalId };
       });
 
+      // After the commit, so nobody is told about a rolled-back approval.
+      if (created.approvalId) input.onApprovalCreated?.(created.approvalId);
+
       const decision = created.paymentRequest.decision!;
       return {
         requestId: created.paymentRequest.id,

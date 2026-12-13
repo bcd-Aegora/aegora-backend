@@ -101,6 +101,7 @@ services:
       FUND_MANAGER_PRIVATE_KEY: "${FUND_MANAGER_PRIVATE_KEY:-}"
       AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS: "${AEGORA_V2_AUTO_FUND_MAX_BASE_UNITS:-}"
       INVITE_EMAIL_ADAPTER: "${INVITE_EMAIL_ADAPTER:-disabled}"
+      APPROVAL_EMAIL_ADAPTER: "${APPROVAL_EMAIL_ADAPTER:-disabled}"
       # Required when INVITE_EMAIL_ADAPTER=mailgun (validateEnv fails startup if missing).
       # MAILGUN_API_KEY is a secret: keep it only in the git-ignored .env.production / secret store.
       INVITE_EMAIL_FROM: "${INVITE_EMAIL_FROM:-}"
