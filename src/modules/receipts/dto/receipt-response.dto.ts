@@ -116,3 +116,50 @@ export function toReceiptResponse(row: ReceiptRecord): ReceiptResponseDto {
     createdAt: row.createdAt.toISOString(),
   };
 }
+
+export class ReceiptBatchResponseDto {
+  @ApiProperty({
+    enum: [...Object.values(ReceiptAnchorStatuses), 'NOTHING_PENDING'],
+  })
+  status!: ReceiptAnchorStatus | 'NOTHING_PENDING';
+
+  @ApiProperty({ description: 'Receipts in this batch' })
+  count!: number;
+
+  @ApiProperty({ nullable: true, type: String })
+  merkleRoot!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  reference!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  detail!: string | null;
+}
+
+export class ReceiptProofResponseDto {
+  @ApiProperty()
+  paymentRequestId!: string;
+
+  @ApiProperty()
+  receiptHash!: string;
+
+  @ApiProperty()
+  merkleRoot!: string;
+
+  @ApiProperty({ type: [String] })
+  proof!: string[];
+
+  @ApiProperty()
+  leafCount!: number;
+
+  @ApiProperty({ nullable: true, type: String })
+  reference!: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: Boolean,
+    description:
+      'Result of verifyReceiptProof on the EvidenceRegistry. Null if the chain could not be read.',
+  })
+  verifiedOnChain!: boolean | null;
+}

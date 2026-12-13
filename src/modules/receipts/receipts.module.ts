@@ -38,7 +38,7 @@ import { ReceiptsService } from './receipts.service';
         if (mode === 'rpc') {
           return rpc;
         }
-        if (mode === 'rpc-v2') {
+        if (mode === 'rpc-v2' || mode === 'rpc-v2-batch') {
           return rpcV2;
         }
         if (mode === 'off') {

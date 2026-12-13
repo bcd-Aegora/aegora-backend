@@ -1,13 +1,19 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChainUncertainError } from '../../../infrastructure/blockchain/chain.errors';
 import { createEvidenceRegistryV2Adapter } from '../../../infrastructure/blockchain/v2/evidence-registry-v2.factory';
 import type { EvidenceRegistryV2Adapter } from '../../../infrastructure/blockchain/v2/evidence-registry-v2.adapter';
+import { buildReceiptBatch } from '../../../infrastructure/blockchain/v2/merkle-receipt-batch';
 import { ReceiptAnchorStatuses } from '../domain/receipt-anchor-status';
 import type {
   EvidenceAnchorContext,
   EvidenceAnchorPort,
   EvidenceAnchorResult,
+  EvidenceBatchAnchor,
+  EvidenceBatchEntry,
+  EvidenceBatchResult,
+  EvidenceProof,
 } from '../ports/evidence-anchor.port';
 
 /**
@@ -18,9 +24,14 @@ import type {
  *
  * Deliberately has no fallback to PAYMENT_AUTHORIZER_PRIVATE_KEY: evidence anchoring is its own role.
  * Missing or invalid config → UNANCHORED (no attempt). Chain errors → FAILED, with no invented tx hash.
+ *
+ * `EVIDENCE_ANCHOR_MODE=rpc-v2-batch` sends nothing per receipt. Receipts wait until `anchorBatch` writes one
+ * Merkle root for all of them.
  */
 @Injectable()
-export class RpcEvidenceAnchorV2Adapter implements EvidenceAnchorPort {
+export class RpcEvidenceAnchorV2Adapter
+  implements EvidenceAnchorPort, EvidenceBatchAnchor
+{
   private adapter: EvidenceRegistryV2Adapter | null = null;
   private pending: Promise<EvidenceRegistryV2Adapter> | null = null;
   private injected: EvidenceRegistryV2Adapter | null = null;
@@ -33,13 +44,24 @@ export class RpcEvidenceAnchorV2Adapter implements EvidenceAnchorPort {
   }
 
   mode(): string {
-    return 'rpc-v2';
+    const configured = this.config.get<string>('EVIDENCE_ANCHOR_MODE');
+    return configured?.trim().toLowerCase() === 'rpc-v2-batch'
+      ? 'rpc-v2-batch'
+      : 'rpc-v2';
   }
 
   async anchor(
     receiptHash: string,
     context?: EvidenceAnchorContext,
   ): Promise<EvidenceAnchorResult> {
+    if (this.mode() === 'rpc-v2-batch') {
+      return {
+        status: ReceiptAnchorStatuses.UNANCHORED,
+        reference: null,
+        detail: 'Waiting for the next receipt batch',
+      };
+    }
+
     if (!context?.paymentRequestId) {
       return {
         status: ReceiptAnchorStatuses.UNANCHORED,
@@ -85,6 +107,78 @@ export class RpcEvidenceAnchorV2Adapter implements EvidenceAnchorPort {
     }
   }
 
+  async anchorBatch(
+    workspaceId: string,
+    entries: readonly EvidenceBatchEntry[],
+  ): Promise<EvidenceBatchResult> {
+    let evidence: EvidenceRegistryV2Adapter;
+    try {
+      evidence = await this.getAdapter();
+    } catch (err) {
+      return {
+        status: ReceiptAnchorStatuses.UNANCHORED,
+        reference: null,
+        merkleRoot: null,
+        detail: safeMessage(
+          err,
+          'Protocol V2 evidence registry not configured',
+        ),
+      };
+    }
+
+    try {
+      const batch = buildReceiptBatch(entries);
+      const result = await evidence.anchorBatch({
+        batchId: batchIdFor(workspaceId, batch.merkleRoot),
+        workspaceId,
+        merkleRoot: batch.merkleRoot,
+        leafCount: batch.leafCount,
+        manifestHash: manifestHashFor(entries),
+      });
+      return {
+        status: ReceiptAnchorStatuses.ANCHORED,
+        reference: result.txHash ?? `evidence-v2:existing:${batch.merkleRoot}`,
+        merkleRoot: batch.merkleRoot,
+        detail: null,
+      };
+    } catch (err) {
+      // The batch id comes from the content, so retrying the same receipts is safe.
+      const prefix = err instanceof ChainUncertainError ? 'UNCERTAIN: ' : '';
+      return {
+        status: ReceiptAnchorStatuses.FAILED,
+        reference: null,
+        merkleRoot: null,
+        detail: `${prefix}${safeMessage(err, 'anchorReceiptBatch failed')}`,
+      };
+    }
+  }
+
+  async proveReceipt(
+    workspaceId: string,
+    entries: readonly EvidenceBatchEntry[],
+    paymentRequestId: string,
+  ): Promise<EvidenceProof> {
+    const batch = buildReceiptBatch(entries);
+    const proof = batch.proofFor(paymentRequestId);
+    const target = entries.find(
+      (e) => e.paymentRequestId === paymentRequestId,
+    )!;
+
+    let verifiedOnChain: boolean | null;
+    try {
+      const evidence = await this.getAdapter();
+      verifiedOnChain = await evidence.verifyReceiptProof({
+        batchId: batchIdFor(workspaceId, batch.merkleRoot),
+        paymentRequestId,
+        receiptHash: target.receiptHash,
+        proof,
+      });
+    } catch {
+      verifiedOnChain = null;
+    }
+    return { merkleRoot: batch.merkleRoot, proof, verifiedOnChain };
+  }
+
   private async getAdapter(): Promise<EvidenceRegistryV2Adapter> {
     if (this.injected) return this.injected;
     if (this.adapter) return this.adapter;
@@ -106,6 +200,18 @@ export class RpcEvidenceAnchorV2Adapter implements EvidenceAnchorPort {
       });
     return this.pending;
   }
+}
+
+function batchIdFor(workspaceId: string, merkleRoot: string): string {
+  return `${workspaceId}:${merkleRoot}`;
+}
+
+/** Commits to the list of receipts in a batch, independent of their order. */
+function manifestHashFor(entries: readonly EvidenceBatchEntry[]): string {
+  const lines = entries
+    .map((e) => `${e.paymentRequestId}:${e.receiptHash}`)
+    .sort();
+  return createHash('sha256').update(lines.join('\n')).digest('hex');
 }
 
 function required(config: ConfigService, key: string): string {

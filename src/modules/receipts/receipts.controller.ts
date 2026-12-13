@@ -1,6 +1,7 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Post } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiSecurity,
@@ -12,6 +13,8 @@ import {
 } from '../identity/workspace-context';
 import { AllowApiKeys } from '../identity/allow-api-keys.decorator';
 import {
+  ReceiptBatchResponseDto,
+  ReceiptProofResponseDto,
   ReceiptResponseDto,
   toReceiptResponse,
 } from './dto/receipt-response.dto';
@@ -36,6 +39,36 @@ export class ReceiptsController {
       workspace.userSubject,
     );
     return rows.map(toReceiptResponse);
+  }
+
+  @Post('anchor-batch')
+  @ApiOperation({
+    summary:
+      'Anchor pending receipts under one Merkle root. Requires chain-sync:manage and EVIDENCE_ANCHOR_MODE=rpc-v2-batch.',
+  })
+  @ApiCreatedResponse({ type: ReceiptBatchResponseDto })
+  async anchorBatch(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+  ): Promise<ReceiptBatchResponseDto> {
+    return this.receiptsService.anchorPending(
+      workspace.workspaceId,
+      workspace.userSubject,
+    );
+  }
+
+  @Get(':id/proof')
+  @AllowApiKeys()
+  @ApiOperation({ summary: 'Merkle proof for a batch-anchored receipt' })
+  @ApiOkResponse({ type: ReceiptProofResponseDto })
+  async getProof(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<ReceiptProofResponseDto> {
+    return this.receiptsService.getProof(
+      workspace.workspaceId,
+      workspace.userSubject,
+      id,
+    );
   }
 
   @Get('by-payment-request/:paymentRequestId')

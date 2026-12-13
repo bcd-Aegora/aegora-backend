@@ -2349,6 +2349,75 @@
         ]
       }
     },
+    "/v1/receipts/anchor-batch": {
+      "post": {
+        "operationId": "ReceiptsController_anchorBatch",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptBatchResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Anchor pending receipts under one Merkle root. Requires chain-sync:manage and EVIDENCE_ANCHOR_MODE=rpc-v2-batch.",
+        "tags": [
+          "receipts"
+        ]
+      }
+    },
+    "/v1/receipts/{id}/proof": {
+      "get": {
+        "operationId": "ReceiptsController_getProof",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptProofResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Merkle proof for a batch-anchored receipt",
+        "tags": [
+          "receipts"
+        ]
+      }
+    },
     "/v1/receipts/by-payment-request/{paymentRequestId}": {
       "get": {
         "operationId": "ReceiptsController_getByPaymentRequest",
@@ -5263,6 +5332,84 @@
           "anchorDetail",
           "anchoredAt",
           "createdAt"
+        ]
+      },
+      "ReceiptBatchResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "UNANCHORED",
+              "ANCHORED",
+              "FAILED",
+              "NOTHING_PENDING"
+            ],
+            "type": "string"
+          },
+          "count": {
+            "type": "number",
+            "description": "Receipts in this batch"
+          },
+          "merkleRoot": {
+            "type": "string",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "status",
+          "count",
+          "merkleRoot",
+          "reference",
+          "detail"
+        ]
+      },
+      "ReceiptProofResponseDto": {
+        "type": "object",
+        "properties": {
+          "paymentRequestId": {
+            "type": "string"
+          },
+          "receiptHash": {
+            "type": "string"
+          },
+          "merkleRoot": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leafCount": {
+            "type": "number"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "verifiedOnChain": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Result of verifyReceiptProof on the EvidenceRegistry. Null if the chain could not be read."
+          }
+        },
+        "required": [
+          "paymentRequestId",
+          "receiptHash",
+          "merkleRoot",
+          "proof",
+          "leafCount",
+          "reference",
+          "verifiedOnChain"
         ]
       },
       "AuditTimelineStepDto": {

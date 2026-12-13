@@ -14,6 +14,38 @@ export type EvidenceAnchorContext = {
   paymentRequestId: string;
 };
 
+export type EvidenceBatchEntry = {
+  paymentRequestId: string;
+  receiptHash: string;
+};
+
+export type EvidenceBatchResult = {
+  status: ReceiptAnchorStatus;
+  reference: string | null;
+  /** Null unless the batch was anchored. */
+  merkleRoot: string | null;
+  detail: string | null;
+};
+
+export type EvidenceProof = {
+  merkleRoot: string;
+  proof: string[];
+  /** Null when the chain could not be read. */
+  verifiedOnChain: boolean | null;
+};
+
+export type EvidenceBatchAnchor = {
+  anchorBatch(
+    workspaceId: string,
+    entries: readonly EvidenceBatchEntry[],
+  ): Promise<EvidenceBatchResult>;
+  proveReceipt(
+    workspaceId: string,
+    entries: readonly EvidenceBatchEntry[],
+    paymentRequestId: string,
+  ): Promise<EvidenceProof>;
+};
+
 export type EvidenceAnchorPort = {
   mode(): string;
   /**

@@ -85,7 +85,7 @@ Protected routes also need `X-Workspace-Id: ws_demo`.
 | `PAYMENT_MANAGER_MODE=rpc-v2` | Authorizes on the Protocol V2 PaymentManager and settles from the SpendVault. Uses separate authorizer and executor roles, a schema V2 deployment manifest and an asset-address map. Reads `BLOCKCHAIN_RPC_URL`, `CHAIN_ID` and the manifest, not `CHAIN_ADAPTER`. |
 | `PAYMENT_MANAGER_MODE=rpc` | Legacy V1 path with `CHAIN_ADAPTER=ethers` and a V1 deployment manifest. |
 
-`rpc-v2` rejects `PAYMENT_ADAPTER=x402`. Creating or changing an agent, provider or policy enqueues a Registry sync ([ADR-0011](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0011-sync-lifecycle-to-registry.md)). With `CHAIN_ADAPTER=disabled` (the default), those jobs do not write to a chain. Funding the vault is a separate step. Configure `EVIDENCE_ANCHOR_MODE=rpc-v2` separately to anchor receipts on chain.
+`rpc-v2` rejects `PAYMENT_ADAPTER=x402`. Creating or changing an agent, provider or policy enqueues a Registry sync ([ADR-0011](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0011-sync-lifecycle-to-registry.md)). With `CHAIN_ADAPTER=disabled` (the default), those jobs do not write to a chain. Funding the vault is a separate step. Configure `EVIDENCE_ANCHOR_MODE=rpc-v2` separately to anchor receipts on chain, one transaction per receipt. With `rpc-v2-batch`, receipts wait until `POST /v1/receipts/anchor-batch` writes one Merkle root for up to 200 of them; `GET /v1/receipts/:id/proof` then returns the proof and checks it on chain.
 
 Transaction outcomes:
 
