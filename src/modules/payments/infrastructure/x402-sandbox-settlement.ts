@@ -5,6 +5,11 @@ import type {
   SettleResponse,
   VerifyResponse,
 } from '@x402/core/types';
+import {
+  X402_NETWORK,
+  X402_USDC,
+  X402_USDC_EXTRA,
+} from '../domain/x402-service';
 import type { PaymentExecuteOutcome } from '../ports/payment.port';
 
 export type X402BoundSettleInput = {
@@ -44,7 +49,12 @@ export function buildBoundPaymentRequired(
     amount: input.amountBaseUnits,
     payTo: input.payTo,
     maxTimeoutSeconds: input.maxTimeoutSeconds ?? 300,
-    extra: {},
+    // The EVM exact scheme needs the token's EIP-712 name and version to sign.
+    extra:
+      input.network === X402_NETWORK &&
+      input.assetAddress.toLowerCase() === X402_USDC.toLowerCase()
+        ? { ...X402_USDC_EXTRA }
+        : {},
   };
 
   return {
