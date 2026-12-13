@@ -53,6 +53,30 @@ import { VAULT_REFILL_PORT } from './ports/vault-refill.port';
 import { SETTLEMENT_CONTEXT_PORT } from './ports/settlement-context.port';
 import { TRANSACTION_REPOSITORY } from './ports/transaction.repository';
 import { WalletsModule } from '../wallets/wallets.module';
+import { ProvidersService } from '../providers/providers.service';
+import { PrismaX402AttemptRepository } from './infrastructure/prisma-x402-attempt.repository';
+import { RoutedPaymentAdapter } from './infrastructure/routed-payment.adapter';
+import { ViemAuthorizationStateReader } from './infrastructure/viem-authorization-state.reader';
+import { X402PaidServiceGate } from './infrastructure/x402-paid-service.gate';
+import {
+  EnvPaymentSigner,
+  GuardedPaidServiceClient,
+} from './infrastructure/x402-service.clients';
+import { X402ServicePaymentAdapter } from './infrastructure/x402-service-payment.adapter';
+import { PAID_SERVICE_GATE } from './ports/paid-service-gate.port';
+import type { PaymentAuthorizationPort } from './ports/payment-authorization.port';
+import {
+  X402_ATTEMPT_REPOSITORY,
+  type X402AttemptRepository,
+} from './ports/x402-attempt.repository';
+import {
+  AUTHORIZATION_STATE_READER,
+  PAID_SERVICE_CLIENT,
+  PAYMENT_SIGNER,
+  type AuthorizationStateReader,
+  type PaidServiceClient,
+  type PaymentSigner,
+} from './ports/x402-service.ports';
 
 @Module({
   imports: [
@@ -76,6 +100,49 @@ import { WalletsModule } from '../wallets/wallets.module';
     PaymentReconcileScheduler,
     PaymentReconcileProcessor,
     PrismaApprovalEvidenceReader,
+    PrismaX402AttemptRepository,
+    GuardedPaidServiceClient,
+    EnvPaymentSigner,
+    ViemAuthorizationStateReader,
+    X402PaidServiceGate,
+    {
+      provide: X402_ATTEMPT_REPOSITORY,
+      useExisting: PrismaX402AttemptRepository,
+    },
+    { provide: PAID_SERVICE_CLIENT, useExisting: GuardedPaidServiceClient },
+    { provide: PAYMENT_SIGNER, useExisting: EnvPaymentSigner },
+    {
+      provide: AUTHORIZATION_STATE_READER,
+      useExisting: ViemAuthorizationStateReader,
+    },
+    { provide: PAID_SERVICE_GATE, useExisting: X402PaidServiceGate },
+    {
+      provide: X402ServicePaymentAdapter,
+      useFactory: (
+        authorizations: PaymentAuthorizationPort,
+        providers: ProvidersService,
+        attempts: X402AttemptRepository,
+        client: PaidServiceClient,
+        signer: PaymentSigner,
+        reader: AuthorizationStateReader,
+      ) =>
+        new X402ServicePaymentAdapter(
+          authorizations,
+          providers,
+          attempts,
+          client,
+          signer,
+          reader,
+        ),
+      inject: [
+        PAYMENT_AUTHORIZATION_PORT,
+        ProvidersService,
+        X402_ATTEMPT_REPOSITORY,
+        PAID_SERVICE_CLIENT,
+        PAYMENT_SIGNER,
+        AUTHORIZATION_STATE_READER,
+      ],
+    },
     {
       provide: APPROVAL_EVIDENCE_READER,
       useExisting: PrismaApprovalEvidenceReader,
@@ -164,6 +231,8 @@ import { WalletsModule } from '../wallets/wallets.module';
         x402: X402SandboxPaymentAdapter,
         vault: VaultPaymentAdapter,
         vaultV2: VaultV2PaymentAdapter,
+        providers: ProvidersService,
+        urlPath: X402ServicePaymentAdapter,
       ) => {
         // On chain, the SpendVault transfer is the payment: no other adapter
         // may pay, or the provider would be paid twice.
@@ -177,7 +246,12 @@ import { WalletsModule } from '../wallets/wallets.module';
         const adapter = (config.get<string>('PAYMENT_ADAPTER') ?? 'stub')
           .trim()
           .toLowerCase();
-        return adapter === 'x402' ? x402 : stub;
+        return new RoutedPaymentAdapter(
+          async (workspaceId, providerId) =>
+            !!(await providers.findUrlService(workspaceId, providerId)),
+          urlPath,
+          adapter === 'x402' ? x402 : stub,
+        );
       },
       inject: [
         ConfigService,
@@ -185,6 +259,8 @@ import { WalletsModule } from '../wallets/wallets.module';
         X402SandboxPaymentAdapter,
         VaultPaymentAdapter,
         VaultV2PaymentAdapter,
+        ProvidersService,
+        X402ServicePaymentAdapter,
       ],
     },
   ],

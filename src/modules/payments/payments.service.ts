@@ -56,6 +56,10 @@ import {
   PAYMENT_MANAGER_PORT,
   type PaymentManagerPort,
 } from './ports/payment-manager.port';
+import {
+  PAID_SERVICE_GATE,
+  type PaidServiceGate,
+} from './ports/paid-service-gate.port';
 import { PAYMENT_PORT, type PaymentPort } from './ports/payment.port';
 import {
   ASSET_ADDRESS_RESOLVER_PORT,
@@ -137,6 +141,9 @@ export class PaymentsService {
     @Optional()
     @Inject(APPROVAL_EVIDENCE_READER)
     private readonly approvalEvidence?: ApprovalEvidenceReader,
+    @Optional()
+    @Inject(PAID_SERVICE_GATE)
+    private readonly paidServiceGate?: PaidServiceGate,
   ) {}
 
   async settle(command: SettlePaymentCommand): Promise<TransactionRecord> {
@@ -209,6 +216,9 @@ export class PaymentsService {
     // rpc-v2: the contracts refuse anything the Registry does not hold yet.
     // Refuse first with a clear, retryable error, before any chain write.
     await this.assertRegistryReady(context);
+
+    // A URL service that cannot be paid is refused while nothing is claimed.
+    await this.paidServiceGate?.assertPayable(context);
 
     // Pay only against a live reservation, and keep it until the outcome.
     if (
@@ -317,12 +327,9 @@ export class PaymentsService {
     }
 
     const submitted = await this.transactions.markSubmitted(created.id, now);
+    // A concurrent settle submitted it first: report theirs and pay nothing.
     if (!submitted) {
-      throw new AppError(
-        ErrorCodes.TRANSACTION_NOT_FOUND,
-        'Transaction not found',
-        404,
-      );
+      return this.finishedElsewhere(created.id, context);
     }
 
     const ready = await this.paymentManager.isReady(bound, now);
@@ -433,7 +440,11 @@ export class PaymentsService {
         409,
       );
     }
-    if (!this.payments.findOutcome) {
+    if (
+      !this.payments.findOutcome ||
+      (this.payments.canReconcile &&
+        !(await this.payments.canReconcile(outcomeQuery(row))))
+    ) {
       throw new AppError(
         ErrorCodes.PAYMENT_RECONCILIATION_UNAVAILABLE,
         'This payment adapter keeps no record to reconcile against',
@@ -460,6 +471,12 @@ export class PaymentsService {
       // One at a time, to go easy on the RPC endpoint.
       for (const row of rows) {
         try {
+          if (
+            this.payments.canReconcile &&
+            !(await this.payments.canReconcile(outcomeQuery(row)))
+          ) {
+            continue;
+          }
           await this.resolveFromRecord(row, now);
         } catch (error) {
           this.logger.warn(
