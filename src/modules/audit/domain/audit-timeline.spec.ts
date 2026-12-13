@@ -22,6 +22,20 @@ describe('buildAuditTimeline', () => {
     createdAt: new Date('2026-11-12T10:00:00.000Z'),
   };
 
+  it('shows the requested amount in USDC, not in base units', () => {
+    const timeline = buildAuditTimeline({
+      paymentRequest: baseRequest,
+      decision: null,
+      approval: null,
+      transaction: null,
+      receipt: null,
+    });
+
+    expect(
+      timeline.steps.find((s) => s.id === AuditStepIds.REQUEST)?.summary,
+    ).toBe('0.05 USDC to prov_demo on eip155:84532');
+  });
+
   it('reconstructs ALLOW → settle → receipt path', () => {
     const timeline = buildAuditTimeline({
       paymentRequest: baseRequest,
