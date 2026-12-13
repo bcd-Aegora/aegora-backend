@@ -18,13 +18,18 @@ import {
   toTransactionResponse,
 } from './dto/transaction-response.dto';
 import { PaymentsService } from './payments.service';
+import { DeliveryResponseDto } from './dto/x402.dto';
+import { X402ServicesService } from './x402-services.service';
 
 @ApiTags('payments')
 @ApiBearerAuth()
 @ApiSecurity('workspace-id')
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly paymentsService: PaymentsService) {}
+  constructor(
+    private readonly paymentsService: PaymentsService,
+    private readonly x402Services: X402ServicesService,
+  ) {}
 
   @Post('settle')
   @AllowApiKeys()
@@ -50,7 +55,7 @@ export class PaymentsController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Finish a SUBMITTED or UNCERTAIN transaction from the chain record. Never pays. Needs on-chain settlement.',
+      'Finish a SUBMITTED or UNCERTAIN transaction from the chain record. Never pays. Needs a payment path that keeps a record.',
   })
   @ApiOkResponse({ type: TransactionResponseDto })
   async reconcile(
@@ -93,5 +98,23 @@ export class PaymentsController {
       id,
     );
     return toTransactionResponse(row);
+  }
+
+  @Get('transactions/:id/delivery')
+  @AllowApiKeys()
+  @ApiOperation({
+    summary: 'The response a URL service returned for this payment',
+  })
+  @ApiOkResponse({ type: DeliveryResponseDto })
+  delivery(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ): Promise<DeliveryResponseDto> {
+    return this.x402Services.delivery({
+      workspaceId: workspace.workspaceId,
+      userSubject: workspace.userSubject,
+      transactionId: id,
+      apiKeyAgentId: workspace.apiKeyAgentId ?? null,
+    });
   }
 }

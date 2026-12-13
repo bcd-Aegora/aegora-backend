@@ -18,6 +18,7 @@ import {
   type OpsActivityReader,
   type OpsChainSyncSummary,
   type OpsPaymentSummary,
+  type OpsWebhookSummary,
 } from '../ports/ops-activity.reader';
 import {
   OPS_CHAIN_PROBE,
@@ -35,6 +36,7 @@ export type OpsStatus = {
   chain: OpsChainSnapshot;
   chainSync: OpsChainSyncSummary;
   payments: OpsPaymentSummary & { windowHours: number };
+  webhooks: OpsWebhookSummary;
 };
 
 /** "Is settlement healthy right now, and if not, what do I fix?" for one workspace. */
@@ -59,20 +61,21 @@ export class OpsStatusService {
       WorkspacePermissions.CHAIN_SYNC_MANAGE,
     );
     const now = input.now ?? new Date();
-    const [dependencies, chain, chainSync, payments] = await Promise.all([
-      this.dependencies(),
-      this.chain.snapshot(),
-      this.activity.chainSync(input.workspaceId, now),
-      this.activity.payments(
-        input.workspaceId,
-        new Date(now.getTime() - PAYMENT_WINDOW_MS),
-      ),
-    ]);
+    const since = new Date(now.getTime() - PAYMENT_WINDOW_MS);
+    const [dependencies, chain, chainSync, payments, webhooks] =
+      await Promise.all([
+        this.dependencies(),
+        this.chain.snapshot(),
+        this.activity.chainSync(input.workspaceId, now),
+        this.activity.payments(input.workspaceId, since, now),
+        this.activity.webhooks(input.workspaceId, since),
+      ]);
     const { overall, issues } = assessOpsStatus({
       readiness: dependencies,
       chain,
       chainSync,
       payments,
+      webhooks,
     });
     return {
       overall,
@@ -82,6 +85,7 @@ export class OpsStatusService {
       chain,
       chainSync,
       payments: { ...payments, windowHours: PAYMENT_WINDOW_MS / 3_600_000 },
+      webhooks,
     };
   }
 

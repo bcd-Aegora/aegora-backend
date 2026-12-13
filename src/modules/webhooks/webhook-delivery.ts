@@ -1,58 +1,19 @@
-import { promises as dnsPromises, type LookupAddress } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import type { LookupFunction } from 'node:net';
 import {
-  isBlockedAddress,
-  parseWebhookUrl,
-  type WebhookUrlPolicy,
-} from './webhook-url-policy';
+  defaultResolver,
+  guardedLookup,
+  type HostResolver,
+} from '../../infrastructure/http/guarded-lookup';
+import { parseWebhookUrl, type WebhookUrlPolicy } from './webhook-url-policy';
 
-export type HostResolver = (hostname: string) => Promise<LookupAddress[]>;
+export type { HostResolver };
 
 export class WebhookTargetBlockedError extends Error {
   constructor() {
     super('Webhook host resolves to a blocked address');
     this.name = 'WebhookTargetBlockedError';
   }
-}
-
-const defaultResolver: HostResolver = (hostname) =>
-  dnsPromises.lookup(hostname, { all: true, verbatim: true });
-
-/**
- * Runs inside the socket setup, so the check applies to the address actually
- * connected to. A hostname that resolves to any blocked address (for example
- * a rebinding attack) is refused. Every answer is checked, not only the first.
- */
-function guardedLookup(
-  resolve: HostResolver,
-  allowLoopback: boolean,
-): LookupFunction {
-  return (hostname, options, callback) => {
-    const wantsAll = typeof options === 'object' && options.all === true;
-    resolve(hostname).then(
-      (addresses) => {
-        if (
-          addresses.length === 0 ||
-          addresses.some((entry) =>
-            isBlockedAddress(entry.address, { allowLoopback }),
-          )
-        ) {
-          const error = new WebhookTargetBlockedError();
-          if (wantsAll) callback(error, []);
-          else callback(error, '', 0);
-          return;
-        }
-        if (wantsAll) callback(null, addresses);
-        else callback(null, addresses[0].address, addresses[0].family);
-      },
-      (error: Error) => {
-        if (wantsAll) callback(error, []);
-        else callback(error, '', 0);
-      },
-    );
-  };
 }
 
 /**
@@ -86,7 +47,11 @@ export async function deliverSignedWebhook(input: {
           ...input.headers,
           'content-length': Buffer.byteLength(input.body),
         },
-        lookup: guardedLookup(input.resolve ?? defaultResolver, allowLoopback),
+        lookup: guardedLookup(
+          input.resolve ?? defaultResolver,
+          allowLoopback,
+          () => new WebhookTargetBlockedError(),
+        ),
         timeout: input.timeoutMs ?? 5000,
       },
       (response) => {

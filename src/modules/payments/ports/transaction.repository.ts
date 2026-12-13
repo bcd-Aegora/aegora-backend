@@ -39,6 +39,7 @@ export type TransactionRepository = {
     limit: number;
   }): Promise<TransactionRecord[]>;
   create(input: CreateTransactionInput): Promise<TransactionRecord>;
+  /** Null unless the transaction was still `CREATED`. */
   markSubmitted(
     id: string,
     submittedAt: Date,

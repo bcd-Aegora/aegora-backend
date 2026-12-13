@@ -110,6 +110,11 @@ services:
       MAILGUN_API_KEY: "${MAILGUN_API_KEY:-}"
       CONSOLE_BASE_URL: "${CONSOLE_BASE_URL:-}"
       OTEL_ENABLED: "${OTEL_ENABLED:-false}"
+      # Where traces and metrics go when OTEL_ENABLED=true. The headers usually hold the
+      # monitoring service's API key: a secret, kept only in .env.production.
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_EXPORTER_OTLP_HEADERS: "${OTEL_EXPORTER_OTLP_HEADERS:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-aegora-api}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       # Authenticated requests per workspace per minute. Blank uses the defaults (600 reads, 60 writes).
       RATE_LIMIT_READS_PER_MINUTE: "${RATE_LIMIT_READS_PER_MINUTE:-}"

@@ -21,6 +21,8 @@ export type CreatePaidServiceInput = {
   payTo: string;
   network: string;
   category?: string | null;
+  endpointUrl?: string | null;
+  maxPriceBaseUnits?: string | null;
   actorSubject: string;
 };
 

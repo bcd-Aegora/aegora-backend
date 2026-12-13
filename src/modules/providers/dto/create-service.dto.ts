@@ -40,4 +40,23 @@ export class CreatePaidServiceDto {
   @IsString()
   @MaxLength(64)
   category?: string;
+
+  @ApiPropertyOptional({
+    example: 'https://service.example/rates',
+    description:
+      'x402 endpoint Aegora calls and pays. Set with maxPriceBaseUnits. Owner or Admin only.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  endpointUrl?: string;
+
+  @ApiPropertyOptional({
+    example: '5000',
+    description: 'Highest price in USDC base units',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[1-9]\d{0,38}$/)
+  maxPriceBaseUnits?: string;
 }

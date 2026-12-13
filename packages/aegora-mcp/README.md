@@ -49,3 +49,9 @@ Keep the API key in your MCP client's secret settings, never in a prompt or a co
 With the default backend (`PAYMENT_ADAPTER=stub`), `SETTLED` is simulated and no tokens move. See [payment modes](../../README.md#payment-lifecycle).
 
 The production compose file does not publish the API, so an agent outside that private network cannot reach it.
+
+## Logs
+
+Each tool call writes one JSON line to stderr: the tool, how long it took, the outcome and the
+payment, approval and transaction IDs. It never includes the API key or what was asked for. Your
+MCP client decides where stderr is kept.

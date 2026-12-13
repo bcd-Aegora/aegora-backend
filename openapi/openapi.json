@@ -2160,7 +2160,7 @@
             "bearer": []
           }
         ],
-        "summary": "Finish a SUBMITTED or UNCERTAIN transaction from the chain record. Never pays. Needs on-chain settlement.",
+        "summary": "Finish a SUBMITTED or UNCERTAIN transaction from the chain record. Never pays. Needs a payment path that keeps a record.",
         "tags": [
           "payments"
         ]
@@ -2233,6 +2233,84 @@
           }
         ],
         "summary": "Get one settlement transaction by id",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/transactions/{id}/delivery": {
+      "get": {
+        "operationId": "PaymentsController_delivery",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The response a URL service returned for this payment",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/services/{serviceId}/quote": {
+      "post": {
+        "operationId": "X402QuoteController_quote",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/X402QuoteResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "workspace-id": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask a URL service its current price. Signs and stores nothing.",
         "tags": [
           "payments"
         ]
@@ -3088,12 +3166,31 @@
             "items": {
               "$ref": "#/components/schemas/OpsUncertainPaymentDto"
             }
+          },
+          "stuckSubmitted": {
+            "type": "number"
           }
         },
         "required": [
           "windowHours",
           "byStatus",
-          "uncertain"
+          "uncertain",
+          "stuckSubmitted"
+        ]
+      },
+      "OpsWebhooksDto": {
+        "type": "object",
+        "properties": {
+          "failed": {
+            "type": "number"
+          },
+          "retrying": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "failed",
+          "retrying"
         ]
       },
       "OpsStatusResponseDto": {
@@ -3132,6 +3229,9 @@
           },
           "payments": {
             "$ref": "#/components/schemas/OpsPaymentsDto"
+          },
+          "webhooks": {
+            "$ref": "#/components/schemas/OpsWebhooksDto"
           }
         },
         "required": [
@@ -3141,7 +3241,8 @@
           "dependencies",
           "chain",
           "chainSync",
-          "payments"
+          "payments",
+          "webhooks"
         ]
       },
       "AgentVaultOnChainDto": {
@@ -4520,6 +4621,18 @@
             "type": "string",
             "maxLength": 64,
             "example": "data"
+          },
+          "endpointUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "example": "https://service.example/rates",
+            "description": "x402 endpoint Aegora calls and pays. Set with maxPriceBaseUnits. Owner or Admin only."
+          },
+          "maxPriceBaseUnits": {
+            "type": "string",
+            "pattern": "^[1-9]\\d{0,38}$",
+            "example": "5000",
+            "description": "Highest price in USDC base units"
           }
         },
         "required": [
@@ -4554,6 +4667,14 @@
             "type": "string"
           },
           "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "endpointUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "maxPriceBaseUnits": {
             "type": "string",
             "nullable": true
           },
@@ -4593,6 +4714,8 @@
           "payTo",
           "network",
           "category",
+          "endpointUrl",
+          "maxPriceBaseUnits",
           "status",
           "settledCount",
           "failedCount",
@@ -5038,6 +5161,56 @@
           "policyVersion",
           "policyHash",
           "approvalId"
+        ]
+      },
+      "DeliveryResponseDto": {
+        "type": "object",
+        "properties": {
+          "httpStatus": {
+            "type": "number"
+          },
+          "contentType": {
+            "type": "string",
+            "nullable": true
+          },
+          "body": {
+            "type": "string",
+            "nullable": true,
+            "description": "Untrusted data from the third party"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "httpStatus",
+          "contentType",
+          "body",
+          "error"
+        ]
+      },
+      "X402QuoteResponseDto": {
+        "type": "object",
+        "properties": {
+          "amountBaseUnits": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "payTo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amountBaseUnits",
+          "asset",
+          "network",
+          "payTo"
         ]
       },
       "ReceiptResponseDto": {

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
+import { parseOutboundUrl } from '../../infrastructure/http/guarded-get';
 import {
   CHAIN_SYNC_PORT,
   type ChainSyncPort,
@@ -75,12 +76,25 @@ export class ProvidersService {
     payTo: string;
     network: string;
     category?: string | null;
+    endpointUrl?: string;
+    maxPriceBaseUnits?: string;
   }): Promise<PaidServiceRecord> {
     await this.workspaceAccess.assertCan(
       command.userSubject,
       command.workspaceId,
       WorkspacePermissions.PROVIDERS_WRITE,
     );
+    if (
+      command.endpointUrl !== undefined ||
+      command.maxPriceBaseUnits !== undefined
+    ) {
+      await this.workspaceAccess.assertCan(
+        command.userSubject,
+        command.workspaceId,
+        WorkspacePermissions.PROVIDERS_WRITE_URL_SERVICE,
+      );
+      assertUrlService(command);
+    }
 
     const provider = await this.providers.findProviderById(
       command.workspaceId,
@@ -121,6 +135,8 @@ export class ProvidersService {
       payTo: command.payTo,
       network: command.network,
       category: command.category,
+      endpointUrl: command.endpointUrl,
+      maxPriceBaseUnits: command.maxPriceBaseUnits,
       actorSubject: command.userSubject,
     });
 
@@ -242,6 +258,20 @@ export class ProvidersService {
       command.workspaceId,
       WorkspacePermissions.PROVIDERS_WRITE,
     );
+    // Resuming a URL service makes it payable again; pausing only stops it.
+    if (status === ServiceStatuses.ACTIVE) {
+      const current = await this.providers.findServiceById(
+        command.workspaceId,
+        command.serviceId,
+      );
+      if (current?.endpointUrl) {
+        await this.workspaceAccess.assertCan(
+          command.userSubject,
+          command.workspaceId,
+          WorkspacePermissions.PROVIDERS_WRITE_URL_SERVICE,
+        );
+      }
+    }
     const updated = await this.providers.setServiceStatus(
       command.workspaceId,
       command.serviceId,
@@ -284,6 +314,28 @@ export class ProvidersService {
       return null;
     }
     return service.payTo;
+  }
+
+  /**
+   * Internal lookup of a service Aegora pays through its URL, in any status.
+   * Null for every other key. No RBAC: callers authorize first.
+   */
+  async findUrlService(
+    workspaceId: string,
+    key: string,
+  ): Promise<{ service: PaidServiceRecord; providerActive: boolean } | null> {
+    const service = await this.findServiceByKey(workspaceId, key.trim());
+    if (!service?.endpointUrl) {
+      return null;
+    }
+    const provider = await this.providers.findProviderById(
+      workspaceId,
+      service.providerId,
+    );
+    return {
+      service,
+      providerActive: provider?.status === ProviderStatuses.ACTIVE,
+    };
   }
 
   /**
@@ -365,4 +417,28 @@ function isNonEmptyPayTo(payTo: string | null | undefined): boolean {
   }
   // Zero address is not a useful recipient binding.
   return !/^0x0{40}$/i.test(trimmed);
+}
+
+function assertUrlService(command: {
+  endpointUrl?: string;
+  maxPriceBaseUnits?: string;
+  network: string;
+}): void {
+  const invalid = (message: string) =>
+    new AppError(ErrorCodes.VALIDATION_ERROR, message, 400);
+  const { endpointUrl, maxPriceBaseUnits, network } = command;
+  if (!endpointUrl || !maxPriceBaseUnits) {
+    throw invalid('Set both endpointUrl and maxPriceBaseUnits, or neither');
+  }
+  if (network !== 'eip155:84532') {
+    throw invalid('A URL service must use network eip155:84532');
+  }
+  if (!/^[1-9]\d*$/.test(maxPriceBaseUnits)) {
+    throw invalid('maxPriceBaseUnits must be a positive integer');
+  }
+  try {
+    parseOutboundUrl(endpointUrl, process.env.NODE_ENV === 'production');
+  } catch (error) {
+    throw invalid(`endpointUrl: ${(error as Error).message}`);
+  }
 }
