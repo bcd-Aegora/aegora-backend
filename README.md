@@ -105,9 +105,11 @@ To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments
 
 ## Webhooks
 
-`POST /v1/webhooks` registers an HTTP(S) endpoint for one or more of `approval.approved`, `approval.rejected` and `payment.settled`. Each delivery is signed with HMAC-SHA256 over `<unix seconds>.<body>` and sent in the `x-aegora-signature` header as `t=<unix seconds>,v1=<hex>`. Signing secrets are encrypted at rest with `WEBHOOK_SECRET_ENCRYPTION_KEY`. `POST /v1/webhooks/:id/test` sends a signed test event.
+`POST /v1/webhooks` registers an HTTP(S) endpoint for one or more of `approval.requested`, `approval.approved`, `approval.rejected` and `payment.settled`. Each delivery is signed with HMAC-SHA256 over `<unix seconds>.<body>` and sent in the `x-aegora-signature` header as `t=<unix seconds>,v1=<hex>`. Signing secrets are encrypted at rest with `WEBHOOK_SECRET_ENCRYPTION_KEY`. `POST /v1/webhooks/:id/test` sends a signed test event.
 
-Known gaps on `main`: delivery is best-effort, with no retries and no delivery log yet. Endpoint URLs are checked for `http` or `https` form only. There is no private-network (SSRF) guard yet.
+A failed delivery is retried after 1 min, 5 min, 30 min, 2 h and 6 h, then marked `FAILED`. Delivery is at least once: ignore repeats by the `x-aegora-delivery` header. `GET /v1/webhooks/:id/deliveries` lists recent ones and `POST …/deliveries/:deliveryId/retry` sends a failed one again. Private, link-local and metadata addresses are blocked, both when a URL is saved and again at delivery.
+
+Set `APPROVAL_EMAIL_ADAPTER=mailgun` to also email approvers when a payment needs review (at most 20 alerts per workspace per hour).
 
 ## Chain adapter modes
 

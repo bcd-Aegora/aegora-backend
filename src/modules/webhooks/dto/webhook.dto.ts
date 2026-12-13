@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { ArrayNotEmpty, IsArray, IsIn, IsString, IsUrl } from 'class-validator';
 
 export const WEBHOOK_EVENTS = [
+  'approval.requested',
   'approval.approved',
   'approval.rejected',
   'payment.settled',
@@ -55,4 +56,33 @@ export class CreatedWebhookDto extends WebhookSummaryDto {
     description: 'HMAC-SHA256 signing secret. Shown once at creation.',
   })
   signingSecret!: string;
+}
+
+export class WebhookDeliveryDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  event!: string;
+
+  @ApiProperty({ enum: ['PENDING', 'DELIVERED', 'FAILED'] })
+  status!: string;
+
+  @ApiProperty()
+  attempts!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  lastStatusCode!: number | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastError!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  nextAttemptAt!: string | null;
+
+  @ApiProperty()
+  createdAt!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  deliveredAt!: string | null;
 }

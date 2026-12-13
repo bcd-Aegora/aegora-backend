@@ -39,8 +39,67 @@ function createHarness(
   const rows = new Map<string, HookRow>();
   let seq = 0;
 
+  const deliveries: DeliveryRow[] = [];
+  const matches = (row: DeliveryRow, where: Record<string, unknown>) =>
+    Object.entries(where).every(([key, expected]) => {
+      const actual = row[key as keyof DeliveryRow];
+      if (expected && typeof expected === 'object') {
+        const range = expected as { lte?: Date; lt?: Date };
+        const time = (actual as Date).getTime();
+        return range.lte
+          ? time <= range.lte.getTime()
+          : time < range.lt!.getTime();
+      }
+      return actual === expected;
+    });
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: any = {
+    webhookDelivery: {
+      create: async ({ data }: { data: Partial<DeliveryRow> }) => {
+        const row = {
+          id: `dlv_${deliveries.length + 1}`,
+          status: 'PENDING',
+          attempts: 0,
+          lastStatusCode: null,
+          lastError: null,
+          deliveredAt: null,
+          createdAt: new Date(),
+          ...data,
+        } as DeliveryRow;
+        deliveries.push(row);
+        return { ...row };
+      },
+      findMany: async ({ where }: { where: Record<string, unknown> }) =>
+        deliveries.filter((r) => matches(r, where)).map((r) => ({ ...r })),
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+        const row = deliveries.find((r) => matches(r, where));
+        return row ? { ...row } : null;
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<DeliveryRow>;
+      }) => {
+        const row = deliveries.find((r) => r.id === where.id)!;
+        Object.assign(row, data);
+        return { ...row };
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Partial<DeliveryRow>;
+      }) => {
+        const found = deliveries.filter((r) => matches(r, where));
+        found.forEach((r) => Object.assign(r, data));
+        return { count: found.length };
+      },
+      deleteMany: async () => ({ count: 0 }),
+    },
     workspaceWebhook: {
       create: async ({ data }: { data: Omit<HookRow, 'id' | 'createdAt'> }) => {
         const row: HookRow = {
@@ -82,6 +141,7 @@ function createHarness(
   return {
     service: new WebhooksService(prisma, access, secretKey, policy),
     rows,
+    deliveries,
   };
 }
 
@@ -103,6 +163,21 @@ function legacyRow(overrides: Partial<HookRow> = {}): HookRow {
     ...overrides,
   };
 }
+
+type DeliveryRow = {
+  id: string;
+  webhookId: string;
+  workspaceId: string;
+  event: string;
+  body: string;
+  status: string;
+  attempts: number;
+  lastStatusCode: number | null;
+  lastError: string | null;
+  nextAttemptAt: Date;
+  createdAt: Date;
+  deliveredAt: Date | null;
+};
 
 type Received = { headers: IncomingHttpHeaders; body: string };
 
@@ -357,5 +432,107 @@ describe('WebhooksService', () => {
     await expect(
       service.dispatchEvent('ws_1', 'payment.settled', {}),
     ).resolves.toBeUndefined();
+  });
+
+  async function failingDelivery(statusCode = 500) {
+    const hook = await receiver(statusCode);
+    const harness = createHarness();
+    const created = await harness.service.create({
+      workspaceId: 'ws_1',
+      actorSubject: 'dev_1',
+      url: hook.url,
+      events: ['payment.settled'],
+    });
+    await harness.service.dispatchEvent('ws_1', 'payment.settled', {});
+    return { ...harness, hook, created };
+  }
+
+  const later = (ms: number) => new Date(Date.now() + ms);
+
+  it('keeps a failed delivery and retries it only once it is due', async () => {
+    const { service, hook, deliveries } = await failingDelivery();
+    expect(deliveries[0]).toMatchObject({
+      status: 'PENDING',
+      attempts: 1,
+      lastStatusCode: 500,
+      lastError: 'HTTP 500',
+    });
+
+    await service.retryDue(later(30_000));
+    expect(hook.received).toHaveLength(1);
+
+    await service.retryDue(later(61_000));
+    expect(hook.received).toHaveLength(2);
+    expect(deliveries[0].attempts).toBe(2);
+    expect(hook.received[1].headers['x-aegora-delivery']).toBe(
+      hook.received[0].headers['x-aegora-delivery'],
+    );
+    expect(hook.received[1].body).toBe(hook.received[0].body);
+  });
+
+  it('gives up after six attempts', async () => {
+    const { service, hook, deliveries } = await failingDelivery();
+
+    for (let day = 1; day <= 8; day += 1) {
+      await service.retryDue(later(day * 86_400_000));
+    }
+
+    expect(hook.received).toHaveLength(6);
+    expect(deliveries[0]).toMatchObject({ status: 'FAILED', attempts: 6 });
+  });
+
+  it('marks a 2xx response delivered and never resends it', async () => {
+    const { service, hook, deliveries } = await failingDelivery(204);
+
+    await service.retryDue(later(86_400_000));
+
+    expect(hook.received).toHaveLength(1);
+    expect(deliveries[0].status).toBe('DELIVERED');
+    expect(deliveries[0].deliveredAt).toBeInstanceOf(Date);
+  });
+
+  it('does not send twice when two workers retry at once', async () => {
+    const { service, hook } = await failingDelivery();
+    const due = later(61_000);
+
+    await Promise.all([service.retryDue(due), service.retryDue(due)]);
+
+    expect(hook.received).toHaveLength(2);
+  });
+
+  it('lists deliveries without their bodies and resends only failed ones', async () => {
+    const { service, hook, deliveries, created } = await failingDelivery();
+    const listed = await service.listDeliveries('ws_1', 'rev_1', created.id);
+    expect(listed).toHaveLength(1);
+    expect('body' in listed[0]).toBe(false);
+
+    const resend = () =>
+      service.redeliver('ws_1', 'dev_1', created.id, deliveries[0].id);
+    await expect(resend()).rejects.toMatchObject({ httpStatus: 404 });
+
+    deliveries[0].status = 'FAILED';
+    await resend();
+    expect(hook.received).toHaveLength(2);
+  });
+
+  it('does not resend to a webhook that is no longer active', async () => {
+    const { service, hook, rows, deliveries, created } =
+      await failingDelivery();
+    deliveries[0].status = 'FAILED';
+    rows.get(created.id)!.active = false;
+
+    await expect(
+      service.redeliver('ws_1', 'dev_1', created.id, deliveries[0].id),
+    ).rejects.toMatchObject({ httpStatus: 404 });
+    expect(hook.received).toHaveLength(1);
+  });
+
+  it('does not let a reviewer resend a delivery', async () => {
+    const { service, deliveries, created } = await failingDelivery();
+    deliveries[0].status = 'FAILED';
+
+    await expect(
+      service.redeliver('ws_1', 'rev_1', created.id, deliveries[0].id),
+    ).rejects.toMatchObject({ httpStatus: 403 });
   });
 });

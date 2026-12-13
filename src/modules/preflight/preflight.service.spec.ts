@@ -723,4 +723,42 @@ describe('PreflightService', () => {
       expect(next.decision).toBe(Decisions.ALLOW);
     });
   });
+
+  it('alerts approvers once for a REVIEW, not again on a replay', async () => {
+    const alerted: string[] = [];
+    const alerting = new PreflightService(
+      (service as any).agentsService,
+      (service as any).policiesService,
+      decisions,
+      trust,
+      risk,
+      (service as any).workspaceAccess,
+      undefined,
+      undefined,
+      {
+        requested: (input) => {
+          alerted.push(input.amountBaseUnits);
+          return Promise.resolve();
+        },
+      },
+    );
+    const command = {
+      workspaceId,
+      userSubject,
+      agentId,
+      idempotencyKey: 'idem-alert',
+      amountBaseUnits: '150000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      category: 'data',
+      now,
+    };
+
+    const first = await alerting.run(command);
+    await alerting.run(command);
+
+    expect(first.decision).toBe(Decisions.REVIEW);
+    expect(alerted).toEqual(['150000']);
+  });
 });
