@@ -1,6 +1,7 @@
 import type { Decision } from '../../policies/domain/decision';
 import type { ProviderTrustSnapshot } from '../../policies/domain/evaluate-policy';
 import type { ApprovalStatus } from '../../approvals/domain/approval-status';
+import { formatAmount } from '../../payments/domain/format-amount';
 import type { TransactionStatus } from '../../payments/domain/transaction-status';
 import type { ReceiptAnchorStatus } from '../../receipts/domain/receipt-anchor-status';
 
@@ -113,7 +114,7 @@ export function buildAuditTimeline(input: AuditTimelineInput): AuditTimeline {
       state: AuditStepStates.DONE,
       title: 'Request received',
       occurredAt: pr.createdAt,
-      summary: `${pr.amountBaseUnits} ${pr.asset} to ${pr.providerId} on ${pr.network}`,
+      summary: `${formatAmount(pr.amountBaseUnits, pr.asset)} to ${pr.providerId} on ${pr.network}`,
     },
   ];
 
