@@ -43,7 +43,7 @@ export class CreateAgentDto {
   })
   walletAddress?: string;
 
-  @ApiPropertyOptional({ example: 'hardhat' })
+  @ApiPropertyOptional({ example: 'aegora-test-wallet' })
   @IsOptional()
   @IsString()
   @MaxLength(64)

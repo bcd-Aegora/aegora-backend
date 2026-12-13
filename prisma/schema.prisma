@@ -232,6 +232,8 @@ model PolicyDecision {
   policyHash       String           @map("policy_hash")
   decision         Decision
   reasonCodes      String[]         @map("reason_codes")
+  /** Immutable provider trust evidence snapshot at decision time (JSON). */
+  trustEvidence    Json?            @map("trust_evidence")
   evaluatedAt      DateTime         @map("evaluated_at")
   createdAt        DateTime         @default(now()) @map("created_at")
   paymentRequest   PaymentRequest   @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)

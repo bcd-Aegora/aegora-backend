@@ -3,6 +3,7 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { ApprovalStatus } from '../../approvals/domain/approval-status';
 import type { Decision } from '../../policies/domain/decision';
 import type { TransactionStatus } from '../../payments/domain/transaction-status';
+import { parseTrustEvidence } from '../../preflight/domain/parse-trust-evidence';
 import type { ReceiptAnchorStatus } from '../../receipts/domain/receipt-anchor-status';
 import type { AuditTimelineInput } from '../domain/audit-timeline';
 import type { AuditTimelinePort } from '../ports/audit-timeline.port';
@@ -48,6 +49,7 @@ export class PrismaAuditTimelineAdapter implements AuditTimelinePort {
             policyVersion: row.decision.policyVersion,
             policyHash: row.decision.policyHash,
             evaluatedAt: row.decision.evaluatedAt,
+            trustEvidence: parseTrustEvidence(row.decision.trustEvidence),
           }
         : null,
       approval: row.approval

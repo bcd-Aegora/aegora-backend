@@ -13,6 +13,7 @@ import { WorkspacePermissions } from '../identity/workspace-permissions';
 import { canonicalPolicyHash } from './domain/canonical-policy-hash';
 import {
   evaluatePolicy,
+  providerTrustSnapshot,
   type PolicyEvaluationRequest,
   type PolicyEvaluationResult,
 } from './domain/evaluate-policy';
@@ -206,7 +207,10 @@ export class PoliciesService {
       policyHash: canonicalPolicyHash(rules),
       rules,
       request: input.request,
-      trust: { verified: input.providerVerified ?? true },
+      trust: providerTrustSnapshot({
+        verified: input.providerVerified ?? true,
+        adminVerified: input.providerVerified ?? true,
+      }),
       risk: {
         isDuplicate: false,
         spentTodayBaseUnits: input.spentTodayBaseUnits ?? '0',

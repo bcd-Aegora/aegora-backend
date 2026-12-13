@@ -3213,7 +3213,7 @@
           "walletProvider": {
             "type": "string",
             "maxLength": 64,
-            "example": "hardhat"
+            "example": "aegora-test-wallet"
           },
           "walletCustody": {
             "enum": [
@@ -3335,7 +3335,7 @@
             "type": "string",
             "nullable": true,
             "maxLength": 64,
-            "example": "hardhat"
+            "example": "aegora-test-wallet"
           },
           "walletCustody": {
             "nullable": true,
@@ -3351,7 +3351,7 @@
             "type": "string",
             "nullable": true,
             "maxLength": 64,
-            "example": "hardhat"
+            "example": "Base Sepolia"
           }
         }
       },
@@ -4173,6 +4173,38 @@
           "providerId"
         ]
       },
+      "ProviderTrustEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "description": "Fail-closed gate: ACTIVE catalog provider with admin verification."
+          },
+          "adminVerified": {
+            "type": "boolean",
+            "description": "Workspace admin marked this provider verified in the catalog."
+          },
+          "settledCount": {
+            "type": "number",
+            "description": "Successful settlements for this provider/service key."
+          },
+          "failedCount": {
+            "type": "number",
+            "description": "Failed settlements for this provider/service key."
+          },
+          "ownershipBound": {
+            "type": "boolean",
+            "description": "Catalog recipient binding present (non-empty payTo). Not a cryptographic ownership proof."
+          }
+        },
+        "required": [
+          "verified",
+          "adminVerified",
+          "settledCount",
+          "failedCount",
+          "ownershipBound"
+        ]
+      },
       "PreflightResponseDto": {
         "type": "object",
         "properties": {
@@ -4215,6 +4247,15 @@
           "correlationId": {
             "type": "string",
             "nullable": true
+          },
+          "trustEvidence": {
+            "description": "Provider trust evidence profile snapshotted at decision time (null on legacy rows).",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProviderTrustEvidenceDto"
+              }
+            ]
           }
         },
         "required": [
@@ -4227,7 +4268,8 @@
           "policyHash",
           "approvalId",
           "evaluatedAt",
-          "correlationId"
+          "correlationId",
+          "trustEvidence"
         ]
       },
       "CreateProviderDto": {

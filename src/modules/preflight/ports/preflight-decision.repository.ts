@@ -1,4 +1,5 @@
 import type { Decision } from '../../policies/domain/decision';
+import type { ProviderTrustSnapshot } from '../../policies/domain/evaluate-policy';
 import type { ReasonCode } from '../../policies/domain/reason-codes';
 import type { DecisionCounts } from '../domain/decision-counts';
 import type { PreflightResult } from '../domain/preflight-result';
@@ -38,6 +39,7 @@ export type PersistPreflightInput = {
   policyHash: string;
   decision: Decision;
   reasonCodes: ReasonCode[];
+  trustEvidence: ProviderTrustSnapshot;
   evaluatedAt: Date;
   /** When decision is REVIEW, create a pending approval that expires at this time. */
   approvalExpiresAt: Date | null;

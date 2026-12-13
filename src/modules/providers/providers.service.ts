@@ -8,6 +8,10 @@ import {
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { WorkspacePermissions } from '../identity/workspace-permissions';
+import {
+  providerTrustSnapshot,
+  type ProviderTrustSnapshot,
+} from '../policies/domain/evaluate-policy';
 import type { PaidServiceRecord, ProviderRecord } from './domain/provider';
 import { ProviderStatuses, ServiceStatuses } from './domain/provider-status';
 import type { ServiceAuditEventRecord } from './domain/service-audit';
@@ -285,29 +289,41 @@ export class ProvidersService {
   /**
    * Internal preflight trust lookup — fail closed.
    * Resolves service externalKey / service id, else provider id.
+   * Returns an evidence profile (successes, failures, ownership, admin verification).
    */
   async resolveProviderTrust(
     workspaceId: string,
     providerOrServiceKey: string,
-  ): Promise<{ verified: boolean }> {
+  ): Promise<ProviderTrustSnapshot> {
+    const metrics = await this.metrics.findByProviderKey(
+      workspaceId,
+      providerOrServiceKey,
+    );
+    const settledCount = metrics?.settledCount ?? 0;
+    const failedCount = metrics?.failedCount ?? 0;
+
     const service = await this.findServiceByKey(
       workspaceId,
       providerOrServiceKey,
     );
     if (service) {
       if (service.status !== ServiceStatuses.ACTIVE) {
-        return { verified: false };
+        return providerTrustSnapshot({ settledCount, failedCount });
       }
       const provider = await this.providers.findProviderById(
         workspaceId,
         service.providerId,
       );
-      return {
-        verified:
-          !!provider &&
-          provider.status === ProviderStatuses.ACTIVE &&
-          provider.verified,
-      };
+      const adminVerified = !!provider?.verified;
+      const providerActive = provider?.status === ProviderStatuses.ACTIVE;
+      const ownershipBound = isNonEmptyPayTo(service.payTo);
+      return providerTrustSnapshot({
+        verified: providerActive && adminVerified,
+        adminVerified,
+        settledCount,
+        failedCount,
+        ownershipBound,
+      });
     }
 
     const provider = await this.providers.findProviderById(
@@ -315,12 +331,17 @@ export class ProvidersService {
       providerOrServiceKey,
     );
     if (!provider) {
-      return { verified: false };
+      return providerTrustSnapshot({ settledCount, failedCount });
     }
-    return {
+    const adminVerified = provider.verified;
+    return providerTrustSnapshot({
       verified:
-        provider.status === ProviderStatuses.ACTIVE && provider.verified,
-    };
+        provider.status === ProviderStatuses.ACTIVE && adminVerified,
+      adminVerified,
+      settledCount,
+      failedCount,
+      ownershipBound: false,
+    });
   }
 
   private async findServiceByKey(
@@ -336,4 +357,13 @@ export class ProvidersService {
       (await this.providers.findServiceById(workspaceId, providerOrServiceKey))
     );
   }
+}
+
+function isNonEmptyPayTo(payTo: string | null | undefined): boolean {
+  const trimmed = payTo?.trim() ?? '';
+  if (!trimmed) {
+    return false;
+  }
+  // Zero address is not a useful recipient binding.
+  return !/^0x0{40}$/i.test(trimmed);
 }

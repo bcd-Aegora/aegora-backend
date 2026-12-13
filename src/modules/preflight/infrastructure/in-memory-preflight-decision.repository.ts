@@ -258,6 +258,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       approvalId,
       evaluatedAt: input.evaluatedAt.toISOString(),
       correlationId: input.correlationId,
+      trustEvidence: { ...input.trustEvidence },
     };
     this.byKey.set(mapKey, {
       requestId,

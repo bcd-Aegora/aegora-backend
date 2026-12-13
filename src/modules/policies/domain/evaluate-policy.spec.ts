@@ -1,6 +1,10 @@
 import { AgentStatuses } from '../../agents/domain/agent-status';
 import { Decisions } from './decision';
-import { evaluatePolicy, type PolicyEvaluationInput } from './evaluate-policy';
+import {
+  evaluatePolicy,
+  providerTrustSnapshot,
+  type PolicyEvaluationInput,
+} from './evaluate-policy';
 import type { PolicyRules } from './policy-rules';
 import { ReasonCodes } from './reason-codes';
 
@@ -37,7 +41,11 @@ function baseInput(
       providerId: 'prov_1',
       category: 'data',
     },
-    trust: { verified: true },
+    trust: providerTrustSnapshot({
+      verified: true,
+      adminVerified: true,
+      ownershipBound: true,
+    }),
     risk: {
       isDuplicate: false,
       spentTodayBaseUnits: '0',
@@ -183,7 +191,9 @@ describe('evaluatePolicy', () => {
   });
 
   it('blocks unverified providers', () => {
-    const result = evaluatePolicy(baseInput({ trust: { verified: false } }));
+    const result = evaluatePolicy(
+      baseInput({ trust: providerTrustSnapshot({ verified: false }) }),
+    );
     expect(result.reasonCodes).toContain(ReasonCodes.PROVIDER_NOT_VERIFIED);
   });
 
@@ -364,7 +374,7 @@ describe('evaluatePolicy', () => {
   it('never promotes REVIEW when any BLOCK reason exists', () => {
     const result = evaluatePolicy(
       baseInput({
-        trust: { verified: false },
+        trust: providerTrustSnapshot({ verified: false }),
         request: {
           amountBaseUnits: '150000',
           asset: 'USDC',

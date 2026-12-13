@@ -251,6 +251,7 @@ export class PreflightService {
       policyHash: evaluation.policyHash,
       decision: evaluation.decision,
       reasonCodes: evaluation.reasonCodes,
+      trustEvidence: trust,
       evaluatedAt,
       approvalExpiresAt,
     });

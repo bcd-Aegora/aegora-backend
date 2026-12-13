@@ -1,6 +1,36 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Decisions, type Decision } from '../../policies/domain/decision';
+import type { ProviderTrustSnapshot } from '../../policies/domain/evaluate-policy';
 import type { PreflightResult } from '../domain/preflight-result';
+
+export class ProviderTrustEvidenceDto {
+  @ApiProperty({
+    description:
+      'Fail-closed gate: ACTIVE catalog provider with admin verification.',
+  })
+  verified!: boolean;
+
+  @ApiProperty({
+    description: 'Workspace admin marked this provider verified in the catalog.',
+  })
+  adminVerified!: boolean;
+
+  @ApiProperty({
+    description: 'Successful settlements for this provider/service key.',
+  })
+  settledCount!: number;
+
+  @ApiProperty({
+    description: 'Failed settlements for this provider/service key.',
+  })
+  failedCount!: number;
+
+  @ApiProperty({
+    description:
+      'Catalog recipient binding present (non-empty payTo). Not a cryptographic ownership proof.',
+  })
+  ownershipBound!: boolean;
+}
 
 export class PreflightResponseDto {
   @ApiProperty()
@@ -32,6 +62,14 @@ export class PreflightResponseDto {
 
   @ApiProperty({ nullable: true, type: String })
   correlationId!: string | null;
+
+  @ApiPropertyOptional({
+    type: ProviderTrustEvidenceDto,
+    nullable: true,
+    description:
+      'Provider trust evidence profile snapshotted at decision time (null on legacy rows).',
+  })
+  trustEvidence!: ProviderTrustEvidenceDto | null;
 }
 
 export function toPreflightResponse(
@@ -48,5 +86,20 @@ export function toPreflightResponse(
     approvalId: result.approvalId,
     evaluatedAt: result.evaluatedAt,
     correlationId: result.correlationId,
+    trustEvidence: result.trustEvidence
+      ? toTrustEvidenceDto(result.trustEvidence)
+      : null,
+  };
+}
+
+function toTrustEvidenceDto(
+  trust: ProviderTrustSnapshot,
+): ProviderTrustEvidenceDto {
+  return {
+    verified: trust.verified,
+    adminVerified: trust.adminVerified,
+    settledCount: trust.settledCount,
+    failedCount: trust.failedCount,
+    ownershipBound: trust.ownershipBound,
   };
 }

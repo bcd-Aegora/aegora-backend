@@ -44,7 +44,7 @@ export class UpdateAgentDto {
   })
   walletAddress?: string | null;
 
-  @ApiPropertyOptional({ example: 'hardhat', nullable: true })
+  @ApiPropertyOptional({ example: 'aegora-test-wallet', nullable: true })
   @IsOptional()
   @IsString()
   @MaxLength(64)
@@ -59,7 +59,7 @@ export class UpdateAgentDto {
   @IsEnum(WALLET_CUSTODY_VALUES)
   walletCustody?: WalletCustody | null;
 
-  @ApiPropertyOptional({ example: 'hardhat', nullable: true })
+  @ApiPropertyOptional({ example: 'Base Sepolia', nullable: true })
   @IsOptional()
   @IsString()
   @MaxLength(64)
