@@ -13,6 +13,8 @@ describe('IdentityModule', () => {
       imports: [
         ConfigModule.forRoot({
           isGlobal: true,
+          // A developer's .env (JWT_ISSUER) must not change what this asserts.
+          ignoreEnvFile: true,
           validate: validateEnv,
         }),
         IdentityModule,
