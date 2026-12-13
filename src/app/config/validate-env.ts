@@ -175,7 +175,9 @@ export function validateEnv(config: Record<string, unknown>) {
   // rather than the V1 keys it lacks.
   validateProtocolV2(config, {
     paymentsOnChain: onChainManagerMode === 'rpc-v2',
-    evidenceOnChain: setting('EVIDENCE_ANCHOR_MODE') === 'rpc-v2',
+    evidenceOnChain: ['rpc-v2', 'rpc-v2-batch'].includes(
+      setting('EVIDENCE_ANCHOR_MODE'),
+    ),
     chainAdapter: validated.CHAIN_ADAPTER,
   });
 

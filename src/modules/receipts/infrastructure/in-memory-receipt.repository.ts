@@ -6,6 +6,7 @@ import type {
   CreateReceiptInput,
   ReceiptRepository,
   UpdateReceiptAnchorInput,
+  UpdateReceiptBatchInput,
 } from '../ports/receipt.repository';
 
 @Injectable()
@@ -73,6 +74,19 @@ export class InMemoryReceiptRepository implements ReceiptRepository {
     };
     this.byId.set(next.id, next);
     return this.clone(next);
+  }
+
+  async updateBatchAnchor(input: UpdateReceiptBatchInput): Promise<number> {
+    let count = 0;
+    for (const id of input.ids) {
+      const row = this.byId.get(id);
+      if (!row || row.anchorStatus === ReceiptAnchorStatuses.ANCHORED) {
+        continue;
+      }
+      await this.updateAnchor({ ...input, id });
+      count += 1;
+    }
+    return count;
   }
 
   async findById(id: string): Promise<ReceiptRecord | null> {

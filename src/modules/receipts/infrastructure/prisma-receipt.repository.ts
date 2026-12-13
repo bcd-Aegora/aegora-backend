@@ -8,6 +8,7 @@ import type {
   CreateReceiptInput,
   ReceiptRepository,
   UpdateReceiptAnchorInput,
+  UpdateReceiptBatchInput,
 } from '../ports/receipt.repository';
 
 type ReceiptRow = {
@@ -103,6 +104,19 @@ export class PrismaReceiptRepository implements ReceiptRepository {
       }
       throw error;
     }
+  }
+
+  async updateBatchAnchor(input: UpdateReceiptBatchInput): Promise<number> {
+    const result = await this.prisma.receipt.updateMany({
+      where: { id: { in: [...input.ids] }, anchorStatus: { not: 'ANCHORED' } },
+      data: {
+        anchorStatus: input.anchorStatus,
+        anchorReference: input.anchorReference,
+        anchorDetail: input.anchorDetail,
+        anchoredAt: input.anchoredAt,
+      },
+    });
+    return result.count;
   }
 
   async findById(id: string): Promise<ReceiptRecord | null> {

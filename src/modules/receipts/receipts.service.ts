@@ -11,6 +11,8 @@ import type { ReceiptRecord } from './domain/receipt';
 import {
   EVIDENCE_ANCHOR_PORT,
   type EvidenceAnchorPort,
+  type EvidenceBatchAnchor,
+  type EvidenceProof,
 } from './ports/evidence-anchor.port';
 import {
   RECEIPT_REPOSITORY,
@@ -34,6 +36,26 @@ export type IssueReceiptCommand = {
   network: string;
   providerId: string;
   correlationId: string | null;
+};
+
+/** Most receipts written under one Merkle root. */
+const MAX_BATCH_SIZE = 200;
+/** Marks a receipt as part of a batch: `batch:<merkleRoot>`, stored in `anchorDetail`. */
+const BATCH_PREFIX = 'batch:';
+
+export type ReceiptBatchSummary = {
+  status: ReceiptRecord['anchorStatus'] | 'NOTHING_PENDING';
+  count: number;
+  merkleRoot: string | null;
+  reference: string | null;
+  detail: string | null;
+};
+
+export type ReceiptProof = EvidenceProof & {
+  receiptHash: string;
+  paymentRequestId: string;
+  leafCount: number;
+  reference: string | null;
 };
 
 @Injectable()
@@ -155,6 +177,107 @@ export class ReceiptsService {
       WorkspacePermissions.PAYMENTS_READ,
     );
     return this.receipts.listByWorkspace(workspaceId);
+  }
+
+  /** Writes one Merkle root for the oldest receipts that are not anchored yet. */
+  async anchorPending(
+    workspaceId: string,
+    userSubject: string,
+  ): Promise<ReceiptBatchSummary> {
+    await this.workspaceAccess.assertCan(
+      userSubject,
+      workspaceId,
+      WorkspacePermissions.CHAIN_SYNC_MANAGE,
+    );
+    const batcher = this.requireBatcher();
+
+    const pending = (await this.receipts.listByWorkspace(workspaceId))
+      .filter((r) => r.anchorStatus !== ReceiptAnchorStatuses.ANCHORED)
+      .reverse()
+      .slice(0, MAX_BATCH_SIZE);
+    if (pending.length === 0) {
+      return {
+        status: 'NOTHING_PENDING',
+        count: 0,
+        merkleRoot: null,
+        reference: null,
+        detail: null,
+      };
+    }
+
+    const result = await batcher.anchorBatch(workspaceId, pending);
+    const anchored = result.status === ReceiptAnchorStatuses.ANCHORED;
+    await this.receipts.updateBatchAnchor({
+      ids: pending.map((r) => r.id),
+      anchorStatus: result.status,
+      anchorReference: result.reference,
+      anchorDetail: anchored
+        ? `${BATCH_PREFIX}${result.merkleRoot}`
+        : result.detail,
+      anchoredAt: anchored ? new Date() : null,
+    });
+    return {
+      status: result.status,
+      count: pending.length,
+      merkleRoot: result.merkleRoot,
+      reference: result.reference,
+      detail: result.detail,
+    };
+  }
+
+  /** The Merkle proof that one receipt belongs to an anchored batch. */
+  async getProof(
+    workspaceId: string,
+    userSubject: string,
+    receiptId: string,
+  ): Promise<ReceiptProof> {
+    const row = await this.getById(workspaceId, userSubject, receiptId);
+    const detail = row.anchorDetail;
+    if (
+      row.anchorStatus !== ReceiptAnchorStatuses.ANCHORED ||
+      !detail?.startsWith(BATCH_PREFIX)
+    ) {
+      throw new AppError(
+        ErrorCodes.RECEIPT_PROOF_NOT_AVAILABLE,
+        'This receipt is not part of an anchored batch',
+        404,
+      );
+    }
+    const batcher = this.requireBatcher();
+    const members = (await this.receipts.listByWorkspace(workspaceId)).filter(
+      (r) => r.anchorDetail === detail,
+    );
+    const proof = await batcher.proveReceipt(
+      workspaceId,
+      members,
+      row.paymentRequestId,
+    );
+    // A different root means a receipt in the batch changed or went missing.
+    if (`${BATCH_PREFIX}${proof.merkleRoot}` !== detail) {
+      throw new AppError(
+        ErrorCodes.RECEIPT_PROOF_NOT_AVAILABLE,
+        'The stored receipts no longer match the anchored batch',
+        409,
+      );
+    }
+    return {
+      ...proof,
+      receiptHash: row.receiptHash,
+      paymentRequestId: row.paymentRequestId,
+      leafCount: members.length,
+      reference: row.anchorReference,
+    };
+  }
+
+  private requireBatcher(): EvidenceBatchAnchor {
+    if (this.evidenceAnchor?.mode() !== 'rpc-v2-batch') {
+      throw new AppError(
+        ErrorCodes.RECEIPT_BATCHING_DISABLED,
+        'Receipt batching needs EVIDENCE_ANCHOR_MODE=rpc-v2-batch',
+        409,
+      );
+    }
+    return this.evidenceAnchor as EvidenceAnchorPort & EvidenceBatchAnchor;
   }
 
   private async applyAnchor(row: ReceiptRecord): Promise<ReceiptRecord> {

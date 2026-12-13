@@ -32,7 +32,17 @@ export type UpdateReceiptAnchorInput = {
   anchoredAt: Date | null;
 };
 
+export type UpdateReceiptBatchInput = {
+  ids: readonly string[];
+  anchorStatus: ReceiptAnchorStatus;
+  anchorReference: string | null;
+  anchorDetail: string | null;
+  anchoredAt: Date | null;
+};
+
 export type ReceiptRepository = {
+  /** One write for a whole batch. Receipts that are already ANCHORED are left alone. */
+  updateBatchAnchor(input: UpdateReceiptBatchInput): Promise<number>;
   create(input: CreateReceiptInput): Promise<ReceiptRecord>;
   updateAnchor(input: UpdateReceiptAnchorInput): Promise<ReceiptRecord | null>;
   findById(id: string): Promise<ReceiptRecord | null>;
