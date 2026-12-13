@@ -3,6 +3,10 @@ import { AppError } from '../../app/errors/app-error';
 import { ErrorCodes } from '../../app/errors/error-codes';
 import { formatGovernanceEvent } from '../../app/observability/governance-event-log';
 import { AgentsService } from '../agents/agents.service';
+import {
+  APPROVAL_ALERTS,
+  type ApprovalAlerts,
+} from '../approvals/ports/approval-alerts.port';
 import type { WorkspaceAccess } from '../identity/ports/workspace-access.port';
 import { WORKSPACE_ACCESS } from '../identity/ports/workspace-access.port';
 import { apiKeyMayActForAgent } from '../identity/api-key-principal';
@@ -67,6 +71,9 @@ export class PreflightService {
     @Inject(WORKSPACE_ACCESS) private readonly workspaceAccess: WorkspaceAccess,
     @Optional() @Inject(BUDGET_PORT) private readonly budget?: BudgetPort,
     @Optional() private readonly providers?: ProvidersService,
+    @Optional()
+    @Inject(APPROVAL_ALERTS)
+    private readonly approvalAlerts?: ApprovalAlerts,
   ) {}
 
   /** Every decision counts, including blocked requests that never reach payment. */
@@ -231,6 +238,7 @@ export class PreflightService {
         ? new Date(evaluatedAt.getTime() + DEFAULT_APPROVAL_TTL_MS)
         : null;
 
+    let createdApprovalId: string | null = null;
     const result = await this.decisions.persist({
       workspaceId: command.workspaceId,
       agentId: agent.id,
@@ -253,7 +261,30 @@ export class PreflightService {
       reasonCodes: evaluation.reasonCodes,
       evaluatedAt,
       approvalExpiresAt,
+      onApprovalCreated: (approvalId) => {
+        createdApprovalId = approvalId;
+      },
     });
+
+    if (createdApprovalId && approvalExpiresAt) {
+      // Not awaited: a slow mail server or webhook must not delay the decision.
+      void this.approvalAlerts
+        ?.requested({
+          workspaceId: command.workspaceId,
+          approvalId: createdApprovalId,
+          paymentRequestId: result.requestId,
+          agentName: agent.name,
+          amountBaseUnits: command.amountBaseUnits,
+          asset: command.asset.trim(),
+          network: command.network.trim(),
+          providerId: command.providerId.trim(),
+          reasonCodes: result.reasonCodes,
+          expiresAt: approvalExpiresAt,
+        })
+        .catch(() => {
+          this.logger.warn(`Approval alert failed for ${result.requestId}`);
+        });
+    }
 
     this.logger.log(
       formatGovernanceEvent({

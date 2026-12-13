@@ -68,6 +68,10 @@ class EnvironmentVariables {
   @IsIn(['disabled', 'mailgun'])
   INVITE_EMAIL_ADAPTER: 'disabled' | 'mailgun' = 'disabled';
 
+  /** Emails approvers when a payment needs review. Shares the Mailgun settings. */
+  @IsIn(['disabled', 'mailgun'])
+  APPROVAL_EMAIL_ADAPTER: 'disabled' | 'mailgun' = 'disabled';
+
   @IsOptional()
   @IsString()
   INVITE_EMAIL_FROM?: string;
@@ -210,7 +214,10 @@ export function validateEnv(config: Record<string, unknown>) {
     }
   }
 
-  if (validated.INVITE_EMAIL_ADAPTER === 'mailgun') {
+  const mailgunUser = (
+    ['INVITE_EMAIL_ADAPTER', 'APPROVAL_EMAIL_ADAPTER'] as const
+  ).find((key) => validated[key] === 'mailgun');
+  if (mailgunUser) {
     const missing = [
       ['INVITE_EMAIL_FROM', validated.INVITE_EMAIL_FROM],
       ['MAILGUN_API_KEY', validated.MAILGUN_API_KEY],
@@ -221,7 +228,7 @@ export function validateEnv(config: Record<string, unknown>) {
       .map(([name]) => name);
     if (missing.length > 0) {
       throw new Error(
-        `Invalid environment: INVITE_EMAIL_ADAPTER=mailgun requires ${missing.join(', ')}`,
+        `Invalid environment: ${mailgunUser}=mailgun requires ${missing.join(', ')}`,
       );
     }
     if (!/^https?:\/\//.test(validated.CONSOLE_BASE_URL!.trim())) {

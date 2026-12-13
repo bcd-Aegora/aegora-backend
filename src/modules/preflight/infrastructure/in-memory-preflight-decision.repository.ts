@@ -280,6 +280,7 @@ export class InMemoryPreflightDecisionRepository implements PreflightDecisionRep
       orderId: input.orderId,
       policyVersion: input.policyVersion,
     });
+    if (approvalId) input.onApprovalCreated?.(approvalId);
     return result;
   }
 }

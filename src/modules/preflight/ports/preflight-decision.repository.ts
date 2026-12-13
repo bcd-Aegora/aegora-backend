@@ -41,6 +41,8 @@ export type PersistPreflightInput = {
   evaluatedAt: Date;
   /** When decision is REVIEW, create a pending approval that expires at this time. */
   approvalExpiresAt: Date | null;
+  /** Called once, only by the call that actually created the approval. */
+  onApprovalCreated?: (approvalId: string) => void;
 };
 
 export type PreflightDecisionRepository = {
