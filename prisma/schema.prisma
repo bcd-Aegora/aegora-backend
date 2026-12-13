@@ -400,6 +400,9 @@ model PaidService {
   payTo       String        @map("pay_to")
   network     String
   category    String?
+  /// x402 endpoint. Set with maxPriceBaseUnits, or neither. Never edited.
+  endpointUrl       String? @map("endpoint_url")
+  maxPriceBaseUnits String? @map("max_price_base_units")
   status      ServiceStatus @default(ACTIVE)
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
@@ -410,6 +413,23 @@ model PaidService {
   @@index([workspaceId, status])
   @@index([providerId])
   @@map("paid_services")
+}
+
+/// One x402 attempt per payment request. A row without a nonce is closed: nothing was or will be sent.
+model X402Attempt {
+  paymentRequestId String    @id @map("payment_request_id")
+  payerAddress     String?   @map("payer_address")
+  nonce            String?
+  validBefore      DateTime? @map("valid_before")
+  httpStatus       Int?      @map("http_status")
+  contentType      String?   @map("content_type")
+  responseBody     String?   @map("response_body")
+  responseHash     String?   @map("response_hash")
+  deliveryError    String?   @map("delivery_error")
+  settlementTx     String?   @map("settlement_tx")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@map("x402_attempts")
 }
 
 enum ServiceAuditAction {

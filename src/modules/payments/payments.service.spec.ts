@@ -55,8 +55,11 @@ describe('PaymentsService', () => {
   let currentPayTo: string | null;
   let registryReadiness: RegistryReadinessResult;
   let readinessChecks: Array<Record<string, unknown>>;
+  /** Set to make the paid-service gate refuse. */
+  let gateRefusal: AppError | null;
 
   beforeEach(() => {
+    gateRefusal = null;
     governance = {
       agentStatus: AgentStatuses.ACTIVE,
       activePolicy: {
@@ -114,7 +117,74 @@ describe('PaymentsService', () => {
       undefined,
       receiptsService,
       serviceMetrics,
+      undefined,
+      undefined,
+      undefined,
+      {
+        assertPayable: () =>
+          gateRefusal ? Promise.reject(gateRefusal) : Promise.resolve(),
+      },
     );
+  });
+
+  it('leaves the request untouched when the paid-service gate refuses', async () => {
+    gateRefusal = new AppError(
+      ErrorCodes.PAYMENT_SETTLEMENT_DENIED,
+      'Service is not active',
+      409,
+    );
+    contexts.seed({
+      paymentRequestId: 'prq_gate',
+      workspaceId,
+      agentId: 'agt_1',
+      amountBaseUnits: '1000',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'fx',
+      category: null,
+      payToSnapshot: null,
+      evaluatedAt: now,
+      requestFingerprint: 'fp_gate',
+      decision: Decisions.ALLOW,
+      reasonCodes: [],
+      policyVersion: 1,
+      policyHash: 'hash',
+      approvalId: null,
+      correlationId: null,
+    });
+
+    await expect(
+      service.settle({
+        workspaceId,
+        userSubject,
+        paymentRequestId: 'prq_gate',
+        now,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.PAYMENT_SETTLEMENT_DENIED });
+    await expect(
+      authorizations.findByPaymentRequestId('prq_gate'),
+    ).resolves.toBeNull();
+    await expect(
+      transactions.findByPaymentRequestId('prq_gate'),
+    ).resolves.toBeNull();
+  });
+
+  it('submits a transaction once', async () => {
+    const row = await transactions.create({
+      workspaceId,
+      agentId: 'agt_1',
+      paymentRequestId: 'prq_once',
+      amountBaseUnits: '1',
+      asset: 'USDC',
+      network: 'eip155:84532',
+      providerId: 'prov_1',
+      createdBySubject: userSubject,
+      correlationId: null,
+    });
+    await expect(
+      transactions.markSubmitted(row.id, now),
+    ).resolves.not.toBeNull();
+    await expect(transactions.markSubmitted(row.id, now)).resolves.toBeNull();
   });
 
   it('settles ALLOW via stub after off-chain + PaymentManager authorize/consume', async () => {

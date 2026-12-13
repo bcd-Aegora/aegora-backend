@@ -72,6 +72,12 @@ describe('roleAllows Matrix A', () => {
       DEVELOPER: true,
       REVIEWER: false,
     },
+    [WorkspacePermissions.PROVIDERS_WRITE_URL_SERVICE]: {
+      OWNER: true,
+      ADMIN: true,
+      DEVELOPER: false,
+      REVIEWER: false,
+    },
     [WorkspacePermissions.PROVIDERS_READ]: {
       OWNER: true,
       ADMIN: true,

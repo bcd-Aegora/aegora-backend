@@ -103,7 +103,7 @@ export class InMemoryTransactionRepository implements TransactionRepository {
     submittedAt: Date,
   ): Promise<TransactionRecord | null> {
     const row = this.byId.get(id);
-    if (!row) {
+    if (!row || row.status !== TransactionStatuses.CREATED) {
       return null;
     }
     row.status = TransactionStatuses.SUBMITTED;

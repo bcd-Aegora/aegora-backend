@@ -434,4 +434,102 @@ describe('ProvidersService', () => {
       expect(paused).toHaveLength(1);
     });
   });
+
+  describe('URL services', () => {
+    const urlService = {
+      name: 'FX',
+      payTo: '0x00000000000000000000000000000000000000a1',
+      network: 'eip155:84532',
+      endpointUrl: 'https://service.example/rates',
+      maxPriceBaseUnits: '5000',
+    };
+    const developer = 'user-dev';
+
+    async function provider() {
+      workspaceAccess.seed({
+        workspaceId,
+        userSubject: developer,
+        role: 'DEVELOPER',
+      });
+      return service.createProvider({
+        workspaceId,
+        userSubject,
+        name: 'Acme',
+        verified: true,
+      });
+    }
+
+    it('lets an owner create one', async () => {
+      const p = await provider();
+      const paid = await service.createService({
+        ...urlService,
+        workspaceId,
+        userSubject,
+        providerId: p.id,
+        externalKey: 'fx',
+      });
+      expect(paid.endpointUrl).toBe(urlService.endpointUrl);
+      expect(paid.maxPriceBaseUnits).toBe('5000');
+      expect(
+        (await service.findUrlService(workspaceId, 'fx'))?.providerActive,
+      ).toBe(true);
+    });
+
+    it('refuses a developer for create and resume, but allows pause', async () => {
+      const p = await provider();
+      await expect(
+        service.createService({
+          ...urlService,
+          workspaceId,
+          userSubject: developer,
+          providerId: p.id,
+          externalKey: 'fx',
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.WORKSPACE_ROLE_DENIED });
+      expect(await service.listServices(workspaceId, userSubject)).toHaveLength(
+        0,
+      );
+
+      const paid = await service.createService({
+        ...urlService,
+        workspaceId,
+        userSubject,
+        providerId: p.id,
+        externalKey: 'fx',
+      });
+      await service.pauseService({
+        workspaceId,
+        userSubject: developer,
+        serviceId: paid.id,
+      });
+      await expect(
+        service.resumeService({
+          workspaceId,
+          userSubject: developer,
+          serviceId: paid.id,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.WORKSPACE_ROLE_DENIED });
+    });
+
+    it.each([
+      [{ maxPriceBaseUnits: undefined }],
+      [{ endpointUrl: undefined }],
+      [{ network: 'eip155:8453' }],
+      [{ endpointUrl: 'ftp://service.example/x' }],
+      [{ endpointUrl: 'https://10.0.0.1/x' }],
+      [{ maxPriceBaseUnits: '0' }],
+    ])('rejects %j', async (patch) => {
+      const p = await provider();
+      await expect(
+        service.createService({
+          ...urlService,
+          ...patch,
+          workspaceId,
+          userSubject,
+          providerId: p.id,
+          externalKey: 'fx',
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION_ERROR });
+    });
+  });
 });

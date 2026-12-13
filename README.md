@@ -93,7 +93,23 @@ Transaction outcomes:
 - `FAILED`: the chain shows nothing was paid (for example, the vault balance was too low). The budget is released.
 - `UNCERTAIN`: the outcome could not be read. The budget stays held until reconciliation reads the outcome from the chain. It never retries the payment.
 
-To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays. A used authorization becomes `SETTLED`. A revoked one, or one past its expiry by block time, becomes `FAILED`. Anything else is left as it is. The API also does this itself every minute for payments unfinished for more than 2 minutes. The stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
+To finish a transaction left `SUBMITTED` or `UNCERTAIN`, call `POST /v1/payments/transactions/{id}/reconcile` (needs `payments:execute`). It reads the chain and never pays. A used authorization becomes `SETTLED`. A revoked one, or one past its expiry by block time, becomes `FAILED`. Anything else is left as it is. The API also does this itself every minute for payments unfinished for more than 2 minutes. For services without a URL, the stub and x402 adapters answer `PAYMENT_RECONCILIATION_UNAVAILABLE`.
+
+### Paying a URL service (x402, testnet only)
+
+Aegora can call a third-party x402 service, pay it in Base Sepolia USDC and return what it sends back.
+
+1. An Owner or Admin registers a service with `endpointUrl` and `maxPriceBaseUnits` on network `eip155:84532`. Developers cannot create or resume one.
+2. `POST /v1/services/{serviceId}/quote` returns the current price.
+3. Run `POST /v1/preflight` with that amount, asset `USDC` and the service as `providerId`.
+4. `POST /v1/payments/settle` checks that the service still asks for the registered recipient and the preflighted amount, signs, calls it, and reads the result from the chain.
+5. `GET /v1/payments/transactions/{id}/delivery` returns the response. Treat it as untrusted data.
+
+It needs `PAYMENT_ADAPTER=x402`, `PAYMENT_MANAGER_MODE=inprocess`, `PAYMENT_SIGNER_MODE=env`, `PAYMENT_SIGNER_PRIVATE_KEY` and `BLOCKCHAIN_RPC_URL` for chain 84532. Other settings refuse the payment before anything is reserved or signed.
+
+Only the backend limits what this wallet pays: no contract does. Use a new key that never held real funds and keep its balance small.
+
+A payment can be `SETTLED` while delivery failed. Aegora does not pay again. Only `GET` to the registered URL is supported.
 
 ### Agent vault view
 
@@ -168,7 +184,7 @@ All routes are under `/v1` except health.
 | Workspaces and members | `POST /v1/workspaces`, `GET /v1/workspaces`, `GET /v1/workspaces/quota`, `PATCH` and `DELETE /v1/workspaces/:workspaceId`, `GET` and `POST /v1/workspaces/:workspaceId/members`, `PATCH` and `DELETE …/members/:membershipId`, `POST …/members/:membershipId/resend-invite` |
 | Agents | `POST /v1/agents`, `GET /v1/agents`, `GET` and `PATCH /v1/agents/:id`, `POST /v1/agents/:id/pause`, `…/resume`, `…/revoke`, `GET /v1/agents/:id/vault` |
 | Policies | `POST` and `GET /v1/agents/:agentId/policies`, `GET /v1/policies/:id`, `POST /v1/policies/simulate` |
-| Providers and services | `POST` and `GET /v1/providers`, `POST /v1/providers/:providerId/services`, `GET /v1/services`, `PATCH /v1/services/:serviceId`, `POST …/pause`, `…/resume`, `GET …/history` |
+| Providers and services | `POST` and `GET /v1/providers`, `POST /v1/providers/:providerId/services`, `GET /v1/services`, `POST /v1/services/:serviceId/quote`, `PATCH /v1/services/:serviceId`, `POST …/pause`, `…/resume`, `GET …/history` |
 | Preflight | `POST /v1/preflight`, `GET /v1/preflight/decision-counts` |
 | Approvals | `GET /v1/approvals`, `GET /v1/approvals/:id`, `GET /v1/approvals/:id/signing-payload`, `POST /v1/approvals/:id/approve`, `POST /v1/approvals/:id/reject` |
 | Payments | `POST /v1/payments/settle`, `GET /v1/payments/transactions`, `GET /v1/payments/transactions/:id`, `POST /v1/payments/transactions/:id/reconcile` |

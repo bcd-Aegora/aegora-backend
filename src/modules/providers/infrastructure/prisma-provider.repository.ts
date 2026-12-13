@@ -83,6 +83,8 @@ export class PrismaProviderRepository implements ProviderRepository {
           payTo: input.payTo.toLowerCase(),
           network: input.network,
           category: input.category ?? null,
+          endpointUrl: input.endpointUrl ?? null,
+          maxPriceBaseUnits: input.maxPriceBaseUnits ?? null,
         },
       });
       await tx.serviceAuditEvent.create({
@@ -272,6 +274,8 @@ function toService(row: {
   payTo: string;
   network: string;
   category: string | null;
+  endpointUrl: string | null;
+  maxPriceBaseUnits: string | null;
   status: string;
   createdAt: Date;
   updatedAt: Date;
@@ -285,6 +289,8 @@ function toService(row: {
     payTo: row.payTo,
     network: row.network,
     category: row.category,
+    endpointUrl: row.endpointUrl,
+    maxPriceBaseUnits: row.maxPriceBaseUnits,
     status: row.status as ServiceStatus,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

@@ -56,6 +56,12 @@ export class PaidServiceResponseDto {
   @ApiProperty({ nullable: true, type: String })
   category!: string | null;
 
+  @ApiProperty({ nullable: true, type: String })
+  endpointUrl!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  maxPriceBaseUnits!: string | null;
+
   @ApiProperty({ enum: Object.values(ServiceStatuses) })
   status!: ServiceStatus;
 
@@ -105,6 +111,8 @@ export function toPaidServiceResponse(
     payTo: row.payTo,
     network: row.network,
     category: row.category,
+    endpointUrl: row.endpointUrl,
+    maxPriceBaseUnits: row.maxPriceBaseUnits,
     status: row.status,
     settledCount: metrics?.settledCount ?? 0,
     failedCount: metrics?.failedCount ?? 0,

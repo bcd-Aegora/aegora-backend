@@ -119,3 +119,14 @@ describe('x402-sandbox-settlement', () => {
     });
   });
 });
+
+it('adds the token name and version for test USDC', () => {
+  const required = buildBoundPaymentRequired({
+    paymentRequestId: 'prq',
+    amountBaseUnits: '1',
+    network: 'eip155:84532',
+    payTo: '0x00000000000000000000000000000000000000a1',
+    assetAddress: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+  });
+  expect(required.accepts[0]!.extra).toEqual({ name: 'USDC', version: '2' });
+});
