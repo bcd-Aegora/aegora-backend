@@ -95,6 +95,10 @@ export type ReconcilePaymentCommand = {
   now?: Date;
 };
 
+/** A normal settlement is over well within this, so the sweep waits it out. */
+const RECONCILE_AFTER_MS = 2 * 60_000;
+const RECONCILE_PAGE_SIZE = 50;
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -436,6 +440,45 @@ export class PaymentsService {
         409,
       );
     }
+    return this.resolveFromRecord(row, command.now ?? new Date());
+  }
+
+  /**
+   * Run on a schedule: reconciles every payment left unfinished for longer
+   * than a settlement normally takes. Reads only, like {@link reconcile}.
+   */
+  async reconcileStuck(now: Date): Promise<void> {
+    if (!this.payments.findOutcome) return;
+    const submittedBefore = new Date(now.getTime() - RECONCILE_AFTER_MS);
+    let createdAfter: Date | null = null;
+    for (;;) {
+      const rows: TransactionRecord[] = await this.transactions.listUnfinished({
+        submittedBefore,
+        createdAfter,
+        limit: RECONCILE_PAGE_SIZE,
+      });
+      // One at a time, to go easy on the RPC endpoint.
+      for (const row of rows) {
+        try {
+          await this.resolveFromRecord(row, now);
+        } catch (error) {
+          this.logger.warn(
+            `Reconcile of transaction ${row.id} failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+      if (rows.length < RECONCILE_PAGE_SIZE) return;
+      createdAfter = rows[rows.length - 1].createdAt;
+    }
+  }
+
+  /** Records what the system of record shows for one unfinished payment. */
+  private async resolveFromRecord(
+    row: TransactionRecord,
+    now: Date,
+  ): Promise<TransactionRecord> {
     const context = await this.settlementContexts.findByPaymentRequestId(
       row.paymentRequestId,
     );
@@ -447,7 +490,7 @@ export class PaymentsService {
       );
     }
 
-    const result = await this.payments.findOutcome({
+    const result = await this.payments.findOutcome!({
       paymentRequestId: row.paymentRequestId,
       agentId: row.agentId,
       amountBaseUnits: row.amountBaseUnits,
@@ -456,7 +499,6 @@ export class PaymentsService {
       return this.withDecisionEvidence(row, context);
     }
 
-    const now = command.now ?? new Date();
     const completed = await this.transactions.complete({
       id: row.id,
       status:

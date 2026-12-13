@@ -1040,6 +1040,42 @@ describe('PaymentsService', () => {
         expect(await receipts.findByPaymentRequestId('prq_chain')).toBeNull();
       }
 
+      /** Far enough past submission for the sweep to look. */
+      const fiveMinutesOn = () => new Date(Date.now() + 5 * 60_000);
+
+      it('the sweep finishes a stuck payment without anyone asking', async () => {
+        const { row } = await leaveUnknown();
+        await chain.executePayment('prq_chain', 'agt_1', payTo, 50_000n);
+
+        await onChain.reconcileStuck(fiveMinutesOn());
+
+        const after = await transactions.findById(row.id);
+        expect(after?.status).toBe(TransactionStatuses.SETTLED);
+        expect(budget.commit).toHaveBeenCalledWith('prq_chain');
+      });
+
+      it('the sweep leaves a payment that was only just submitted', async () => {
+        const { row } = await leaveUnknown();
+        await chain.executePayment('prq_chain', 'agt_1', payTo, 50_000n);
+
+        await onChain.reconcileStuck(new Date());
+
+        const after = await transactions.findById(row.id);
+        expect(after?.status).toBe(TransactionStatuses.UNCERTAIN);
+        await expectUntouched();
+      });
+
+      it('the sweep never pays, and keeps the hold while the outcome is open', async () => {
+        const { row, execute } = await leaveUnknown();
+
+        await onChain.reconcileStuck(fiveMinutesOn());
+
+        const after = await transactions.findById(row.id);
+        expect(after?.status).toBe(TransactionStatuses.UNCERTAIN);
+        expect(execute).not.toHaveBeenCalled();
+        await expectUntouched();
+      });
+
       it('records SETTLED once the chain shows the payment', async () => {
         const { row } = await leaveUnknown();
         // The payment that timed out reaches the chain after all.
@@ -1171,6 +1207,10 @@ describe('PaymentsService', () => {
         expect(budget.commit).toHaveBeenCalledTimes(1);
       });
     });
+  });
+
+  it('the sweep does nothing when the adapter keeps no record', async () => {
+    await expect(service.reconcileStuck(new Date())).resolves.toBeUndefined();
   });
 
   it('cannot reconcile when the payment adapter keeps no record', async () => {

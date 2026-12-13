@@ -29,6 +29,15 @@ export type TransactionRepository = {
   ): Promise<TransactionRecord | null>;
   findById(id: string): Promise<TransactionRecord | null>;
   listByWorkspace(workspaceId: string): Promise<TransactionRecord[]>;
+  /**
+   * `SUBMITTED` or `UNCERTAIN` rows of every workspace, submitted at or before
+   * `submittedBefore`, oldest first. `createdAfter` continues a previous page.
+   */
+  listUnfinished(input: {
+    submittedBefore: Date;
+    createdAfter: Date | null;
+    limit: number;
+  }): Promise<TransactionRecord[]>;
   create(input: CreateTransactionInput): Promise<TransactionRecord>;
   markSubmitted(
     id: string,
