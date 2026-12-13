@@ -395,7 +395,7 @@ export class WebhooksService {
     const hook = await this.prisma.workspaceWebhook.findFirst({
       where: { id: webhookId, workspaceId },
     });
-    if (!hook) throw notFound();
+    if (!hook || !hook.active) throw notFound();
 
     const where = { id: deliveryId, webhookId, workspaceId };
     const claimed = await this.prisma.webhookDelivery.updateMany({

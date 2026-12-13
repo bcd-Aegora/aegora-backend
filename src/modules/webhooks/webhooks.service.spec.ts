@@ -515,6 +515,18 @@ describe('WebhooksService', () => {
     expect(hook.received).toHaveLength(2);
   });
 
+  it('does not resend to a webhook that is no longer active', async () => {
+    const { service, hook, rows, deliveries, created } =
+      await failingDelivery();
+    deliveries[0].status = 'FAILED';
+    rows.get(created.id)!.active = false;
+
+    await expect(
+      service.redeliver('ws_1', 'dev_1', created.id, deliveries[0].id),
+    ).rejects.toMatchObject({ httpStatus: 404 });
+    expect(hook.received).toHaveLength(1);
+  });
+
   it('does not let a reviewer resend a delivery', async () => {
     const { service, deliveries, created } = await failingDelivery();
     deliveries[0].status = 'FAILED';
