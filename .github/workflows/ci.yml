@@ -61,6 +61,12 @@ jobs:
         run: |
           npm ci
           npm test
+      - name: MCP server tests
+        if: steps.pkg.outputs.ready == 'true'
+        working-directory: packages/aegora-mcp
+        run: |
+          npm ci
+          npm test
       - run: npm run format:check --if-present
         if: steps.pkg.outputs.ready == 'true'
       - run: npm run lint

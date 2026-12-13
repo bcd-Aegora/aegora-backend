@@ -34,6 +34,17 @@ export type TransactionResult = {
   network: string;
 };
 
+export type ApprovalResult = {
+  id: string;
+  paymentRequestId: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  amountBaseUnits: string;
+  asset: string;
+  network: string;
+  providerId: string;
+  expiresAt: string;
+};
+
 export type ReceiptResult = {
   id: string;
   paymentRequestId: string;
@@ -67,6 +78,13 @@ export class AegoraClient {
 
   async settle(paymentRequestId: string): Promise<TransactionResult> {
     return this.request('POST', '/v1/payments/settle', { paymentRequestId });
+  }
+
+  async getApproval(approvalId: string): Promise<ApprovalResult> {
+    return this.request(
+      'GET',
+      `/v1/approvals/${encodeURIComponent(approvalId)}`,
+    );
   }
 
   async getReceiptByPaymentRequest(

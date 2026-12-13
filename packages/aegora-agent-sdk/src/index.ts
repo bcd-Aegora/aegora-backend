@@ -1,6 +1,7 @@
 export { AegoraClient } from './client';
 export type {
   AegoraClientOptions,
+  ApprovalResult,
   PreflightResult,
   ReceiptResult,
   TransactionResult,
